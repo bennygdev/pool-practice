@@ -48,6 +48,23 @@ body{
   transform: none;
 }
 
+#modeBtn{
+  position: absolute;
+  color: white;
+  background-color: #0a7d4f;
+  border: none;
+  border-radius: 8px;
+  padding: 6px 12px;
+  font-size: 14px;
+  top: 10px;
+  left: 105px;
+  z-index: 11;
+}
+
+#modeBtn:hover{
+  border: 3px solid #fff;
+}
+
 #help {
   position: absolute;
   top: 10px;

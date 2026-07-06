@@ -22,6 +22,7 @@ class GameUI{
   showPracticeHud(){
     this.show('gamelog');
     this.show('help');
+    this.show('modeBtn');
     const btn = document.getElementById('playBtn');
     btn.textContent = 'Re-rack';
     btn.classList.add('small');

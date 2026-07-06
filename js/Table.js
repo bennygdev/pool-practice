@@ -178,10 +178,11 @@ class ShortWall{
 }
 
 class Hole{
-    constructor(x, y, z, rotation) {
+    constructor(x, y, z, rotation, radius) {
        // The "wall" arch
         this.arch1 = new Arch({
             position: {x, y, z},
+            radius,
             no_of_boxes: 6,
             box_height: 0.06,
             box_autowidth: true,
@@ -190,15 +191,18 @@ class Hole{
         // the "floor" arch
         this.arch2 = new Arch({
             position: {x, y: y - 0.01, z},
+            radius,
             no_of_boxes: 6,
             box_height: 0.01,
             box_width: 0.025,
             box_thickness: 0.03
         });
-  
+
         this.arch1.body.quaternion.setFromAxisAngle(new CANNON.Vec3(0, 1, 0), Math.PI - rotation);
         this.arch2.body.quaternion.setFromAxisAngle(new CANNON.Vec3(0, 1, 0), -rotation);
-  
+
+        this.bodies = [this.arch1.body, this.arch2.body];
+
         world.addBody(this.arch1.body);
         world.addBody(this.arch2.body);
 
@@ -217,19 +221,34 @@ class Table{
     static FLOOR_MATERIAL = new CANNON.Material('floorMaterial');
     static WALL_MATERIAL = new CANNON.Material('wallMaterial');
 
+    // Snooker: tight pockets (as modelled). Billiards: wider, more forgiving
+    // pockets, with the cushion segments shortened to match the wider mouths.
+    static MODES = {
+        snooker:   { pocketRadius: Ball.RADIUS + 0.02,  longWallHalf: 0.61,  shortWallHalf: 0.605 },
+        billiards: { pocketRadius: Ball.RADIUS + 0.035, longWallHalf: 0.595, shortWallHalf: 0.59 },
+    };
+
     constructor(game){
         world = game.world;
         scene = game.scene;
         debug = game.debug;
         helper = game.helper;
 
-        this.createRigidBodies();
+        this.createRigidBodies(Table.MODES.snooker);
     }
 
-    createRigidBodies(){
-        this.felt = this.createFelt(); 
-        this.holes = this.createHoles();
-        this.walls = this.createWalls();
+    createRigidBodies(params){
+        this.felt = this.createFelt();
+        this.holes = this.createHoles(params.pocketRadius);
+        this.walls = this.createWalls(params.longWallHalf, params.shortWallHalf);
+    }
+
+    /** Swap the pocket/cushion rigid bodies for the given mode's layout. */
+    setMode(mode){
+        world.removeBody(this.felt);
+        this.holes.forEach(hole => hole.bodies.forEach(b => world.removeBody(b)));
+        this.walls.forEach(wall => world.removeBody(wall.body));
+        this.createRigidBodies(Table.MODES[mode]);
     }
 
     createFelt(){
@@ -259,44 +278,44 @@ class Table{
         return body;
     }
 
-    createHoles(){
+    createHoles(radius){
         const corner = { x: Table.LENGTH/2 + 0.015, z: Table.WIDTH/2 + 0.015, PIby4: Math.PI/4  }
         const middleZ = Table.WIDTH/2 + 0.048;
 
         const holes = [
             //corners of -z table side
-            new Hole(corner.x, 0, -corner.z,  corner.PIby4),
-            new Hole(-corner.x, 0, -corner.z, -corner.PIby4),
+            new Hole(corner.x, 0, -corner.z,  corner.PIby4, radius),
+            new Hole(-corner.x, 0, -corner.z, -corner.PIby4, radius),
             //middle holes
-            new Hole(0, 0, -middleZ, 0),
-            new Hole(0, 0,  middleZ, Math.PI),
+            new Hole(0, 0, -middleZ, 0, radius),
+            new Hole(0, 0,  middleZ, Math.PI, radius),
             //corners of +z table side
-            new Hole( corner.x, 0, corner.z,  3 * corner.PIby4 ),
-            new Hole(-corner.x, 0, corner.z, -3 * corner.PIby4 )
+            new Hole( corner.x, 0, corner.z,  3 * corner.PIby4, radius ),
+            new Hole(-corner.x, 0, corner.z, -3 * corner.PIby4, radius )
         ];
 
         return holes;
     }
 
-    createWalls(){
+    createWalls(longHalf, shortHalf){
         const pos = { x:Table.LENGTH/4 - 0.008, y:0.02, z:Table.WIDTH/2}
         //walls of -z
-        const wall1 = new LongWall( pos.x, pos.y, -pos.z, 0.61);
-        const wall2 = new LongWall(-pos.x, pos.y, -pos.z, 0.61);
+        const wall1 = new LongWall( pos.x, pos.y, -pos.z, longHalf);
+        const wall2 = new LongWall(-pos.x, pos.y, -pos.z, longHalf);
         wall2.body.quaternion.setFromAxisAngle(new CANNON.Vec3(0, 0, 1), Math.PI);
 
         //walls of +z
-        const wall3 = new LongWall( pos.x, pos.y, pos.z, 0.61);
-        const wall4 = new LongWall(-pos.x, pos.y, pos.z, 0.61);
+        const wall3 = new LongWall( pos.x, pos.y, pos.z, longHalf);
+        const wall4 = new LongWall(-pos.x, pos.y, pos.z, longHalf);
         wall3.body.quaternion.setFromAxisAngle(new CANNON.Vec3(1, 0, 0),  Math.PI);
         wall4.body.quaternion.setFromAxisAngle(new CANNON.Vec3(0, 1, 0), -Math.PI);
 
         //wall of +x
         pos.x = Table.LENGTH/2;
-        const wall5 = new ShortWall(pos.x, pos.y, 0, 0.605);
+        const wall5 = new ShortWall(pos.x, pos.y, 0, shortHalf);
 
         //wall of -x
-        const wall6 = new ShortWall(-pos.x, pos.y, 0, 0.605);
+        const wall6 = new ShortWall(-pos.x, pos.y, 0, shortHalf);
         wall6.body.quaternion.setFromAxisAngle(new CANNON.Vec3(0, 1, 0), -1.5 * Math.PI);
 
         const walls = [wall1, wall2, wall3, wall4, wall5, wall6];

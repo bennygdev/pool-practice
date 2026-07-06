@@ -12,6 +12,8 @@ import { GameState } from './GameState.js';
 
 class Game {
     constructor() {
+        this.mode = 'snooker';
+
         this.initThree();
         this.initWorld();
         this.initScene();
@@ -19,6 +21,35 @@ class Game {
         this.gameState = new GameState(this);
 
         if (this.helper) this.helper.wireframe = true;
+    }
+
+    /** Switch between snooker (tight pockets) and billiards (wide pockets, blue cloth). */
+    setMode(mode) {
+        if (this.mode === mode || !Table.MODES[mode]) return;
+        this.mode = mode;
+
+        this.table.setMode(mode);
+        this.setClothColor(mode === 'billiards' ? 0x2166cc : null);
+        this.gameState.aimAssist.setMode(mode);
+    }
+
+    /** Tint the cloth and cushions, or restore the original look (hex = null).
+        The GLB uses vertex colors on a shared white material, so tinting means
+        swapping in a dedicated flat-colored material for the cloth meshes. */
+    setClothColor(hex) {
+        if (!this.clothMeshes) return;
+        for (const mesh of this.clothMeshes) {
+            if (hex === null) {
+                if (mesh.userData.originalMaterial) mesh.material = mesh.userData.originalMaterial;
+            } else {
+                if (!mesh.userData.originalMaterial) mesh.userData.originalMaterial = mesh.material;
+                const material = mesh.userData.originalMaterial.clone();
+                material.vertexColors = false;
+                material.color.setHex(hex);
+                material.needsUpdate = true;
+                mesh.material = material;
+            }
+        }
     }
 
     initThree() {
@@ -175,9 +206,10 @@ class Game {
             // called when the resource is loaded
             gltf => {
 
-                this.table = gltf.scene;
-                this.table.position.set(-Table.LENGTH / 2, 0, Table.WIDTH / 2)
-                this.table.traverse(child => {
+                this.tableModel = gltf.scene;
+                this.tableModel.position.set(-Table.LENGTH / 2, 0, Table.WIDTH / 2)
+                this.clothMeshes = [];
+                this.tableModel.traverse(child => {
 
                     if (child.name == 'Cue') {
                         this.cue = child;
@@ -188,6 +220,9 @@ class Game {
                         this.edges = child;
                         child.receiveShadow = true;
                         child.castShadow = true;
+                    }
+                    if (child.name == 'Felt' || child.name == 'Edges') {
+                        this.clothMeshes.push(child);
                     }
                     if (child.isMesh) {
                         child.material.envMap = this.scene.environment;

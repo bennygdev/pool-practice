@@ -18,6 +18,7 @@ class GameState{
       this.ballsOnTable = [];
 
       document.getElementById('playBtn').onclick = this.startGame.bind(this);
+      document.getElementById('modeBtn').onclick = this.toggleMode.bind(this);
       document.addEventListener( 'keydown', this.keydown.bind(this));
       document.addEventListener( 'keyup', this.keyup.bind(this));
       document.addEventListener( 'click', this.onClick.bind(this));
@@ -29,6 +30,16 @@ class GameState{
 
     get canShoot(){
       return this.state === 'playing' && this.game.cueball.isSleeping;
+    }
+
+    toggleMode(){
+      const next = this.game.mode === 'snooker' ? 'billiards' : 'snooker';
+      this.game.setMode(next);
+      document.getElementById('modeBtn').textContent = next === 'snooker' ? 'Snooker' : 'Billiards';
+      this.aimAssist.clear();
+      this.ui.log(next === 'billiards'
+        ? 'Billiards mode — wide pockets, blue cloth'
+        : 'Snooker mode — tight pockets');
     }
 
     startGame(){

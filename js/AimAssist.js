@@ -22,15 +22,21 @@ class AimAssist {
         const cx = Table.LENGTH / 2 + 0.015;
         const cz = Table.WIDTH / 2 + 0.015;
         const mz = Table.WIDTH / 2 + 0.048;
+        const diag = Math.SQRT1_2;
 
+        // dir = unit vector pointing from the table into the pocket mouth.
+        // A shot is only makeable if the object ball approaches roughly
+        // along dir; how roughly depends on the mode's pocket size.
         this.pockets = [
-            { name: 'corner pocket', x: -cx, z: -cz },
-            { name: 'corner pocket', x:  cx, z: -cz },
-            { name: 'corner pocket', x: -cx, z:  cz },
-            { name: 'corner pocket', x:  cx, z:  cz },
-            { name: 'side pocket',   x: 0,   z: -mz },
-            { name: 'side pocket',   x: 0,   z:  mz },
+            { name: 'corner pocket', x: -cx, z: -cz, corner: true, dir: { x: -diag, z: -diag } },
+            { name: 'corner pocket', x:  cx, z: -cz, corner: true, dir: { x:  diag, z: -diag } },
+            { name: 'corner pocket', x: -cx, z:  cz, corner: true, dir: { x: -diag, z:  diag } },
+            { name: 'corner pocket', x:  cx, z:  cz, corner: true, dir: { x:  diag, z:  diag } },
+            { name: 'side pocket',   x: 0,   z: -mz, corner: false, dir: { x: 0, z: -1 } },
+            { name: 'side pocket',   x: 0,   z:  mz, corner: false, dir: { x: 0, z:  1 } },
         ];
+
+        this.setMode(game.mode || 'snooker');
 
         // Lines (in ball-center coordinates) where a ball reflects off a cushion
         this.cushions = [
@@ -39,6 +45,19 @@ class AimAssist {
             { axis: 'x', v:   Table.LENGTH / 2 - 0.08 - Ball.RADIUS },
             { axis: 'x', v: -(Table.LENGTH / 2 - 0.08 - Ball.RADIUS) },
         ];
+    }
+
+    /** Set the acceptable approach-angle window for each pocket type.
+        Snooker jaws are tight; billiards pockets take much wider approaches. */
+    setMode(mode){
+        const deg = a => Math.cos(a * Math.PI / 180);
+        const limits = mode === 'billiards'
+            ? { corner: deg(50), side: deg(40) }
+            : { corner: deg(35), side: deg(30) };
+
+        for (const pocket of this.pockets){
+            pocket.minApproach = pocket.corner ? limits.corner : limits.side;
+        }
     }
 
     /** True if a ball of diameter D swept from `from` along `dir` (unit 2D)
@@ -68,6 +87,10 @@ class AimAssist {
         if (distCP < 1e-6) return null;
         ux /= distCP; uz /= distCP;
 
+        // The ball must enter the pocket mouth, not skim along the jaws
+        const approach = ux * pocket.dir.x + uz * pocket.dir.z;
+        if (approach < pocket.minApproach) return null;
+
         // Ghost ball position: one diameter behind the object ball
         const G = { x: C.x - ux * D, z: C.z - uz * D };
 
@@ -90,7 +113,7 @@ class AimAssist {
             aimDir: { x: ax, z: az },
             cut,
             travel: distQG + distCP,
-            score: cut * cut / (1 + distQG + distCP),
+            score: approach * cut * cut / (1 + distQG + distCP),
             cuePath: [Q, G],
             objectPath: [C, P],
         };
@@ -136,13 +159,17 @@ class AimAssist {
         vx /= distHP; vz /= distHP;
         if (this.sweepBlocked(H, { x: vx, z: vz }, distHP - 0.02, [cue, ball])) return null;
 
+        // Final leg must still enter the pocket mouth cleanly
+        const approach = vx * pocket.dir.x + vz * pocket.dir.z;
+        if (approach < pocket.minApproach) return null;
+
         return {
             ball, pocket,
             bank: true,
             aimDir: result.aimDir,
             cut: result.cut,
             travel: result.distQG + tC + distHP,
-            score: 0.2 * result.cut * result.cut / (1 + result.distQG + tC + distHP),
+            score: 0.2 * approach * result.cut * result.cut / (1 + result.distQG + tC + distHP),
             cuePath: [result.Q, result.G],
             objectPath: [C, H, P],
         };
@@ -198,7 +225,8 @@ class AimAssist {
         if (!best) return null;
 
         best.cutDeg = Math.round(Math.acos(Math.min(1, best.cut)) * 180 / Math.PI);
-        best.power = Math.min(1, 0.35 + 0.22 * best.travel);
+        // Cap the suggested power: hard shots rattle out of tight pockets
+        best.power = Math.min(0.9, 0.35 + 0.22 * best.travel);
         best.label = `${best.ball.id} ball → ${best.pocket.name}${best.bank ? ' (bank)' : ''}`;
 
         this.drawShot(best);
