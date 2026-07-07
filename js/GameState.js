@@ -22,6 +22,31 @@ class GameState{
       document.addEventListener( 'keydown', this.keydown.bind(this));
       document.addEventListener( 'keyup', this.keyup.bind(this));
       document.addEventListener( 'click', this.onClick.bind(this));
+
+      document.getElementById('lineBtn').onclick = this.toggleAimLine.bind(this);
+      document.getElementById('recommendBtn').onclick = this.recommendShot.bind(this);
+      document.getElementById('cancelBtn').onclick = this.cancelCharge.bind(this);
+      this.bindHoldRepeat('aimLeftBtn', 1);
+      this.bindHoldRepeat('aimRightBtn', -1);
+    }
+
+    /** Tap-and-hold an aim button to nudge the aim, mirroring arrow-key repeat. */
+    bindHoldRepeat(btnId, direction){
+      const btn = document.getElementById(btnId);
+      let interval = null;
+      const start = evt => {
+        evt.preventDefault();
+        this.adjustAim(direction, false);
+        interval = setInterval(() => this.adjustAim(direction, false), 60);
+      };
+      const stop = () => {
+        clearInterval(interval);
+        interval = null;
+      };
+      btn.addEventListener('pointerdown', start);
+      btn.addEventListener('pointerup', stop);
+      btn.addEventListener('pointerleave', stop);
+      btn.addEventListener('pointercancel', stop);
     }
 
     showPlayBtn(){
@@ -59,10 +84,7 @@ class GameState{
       switch (evt.code){
         case 'Space':
           evt.preventDefault();
-          if (!this.charging && this.canShoot){
-            this.charging = true;
-            this.ui.strengthBar.visible = true;
-          }
+          if (!this.charging && this.canShoot) this.startCharge();
           break;
         case 'ArrowLeft':
           evt.preventDefault();
@@ -72,13 +94,9 @@ class GameState{
           evt.preventDefault();
           this.adjustAim(-1, evt.shiftKey);
           break;
-        case 'KeyT': {
-          const cue = this.game.cueball;
-          cue.showTargetLine = !cue.showTargetLine;
-          this.aimAssist.setVisible(cue.showTargetLine);
-          this.ui.log(`Aiming lines ${cue.showTargetLine ? 'on' : 'off'}`);
+        case 'KeyT':
+          this.toggleAimLine();
           break;
-        }
         case 'KeyA':
           this.recommendShot();
           break;
@@ -90,6 +108,13 @@ class GameState{
 
     keyup( evt ){
       if (evt.code === 'Space') this.releaseShot();
+    }
+
+    toggleAimLine(){
+      const cue = this.game.cueball;
+      cue.showTargetLine = !cue.showTargetLine;
+      this.aimAssist.setVisible(cue.showTargetLine);
+      this.ui.log(`Aiming lines ${cue.showTargetLine ? 'on' : 'off'}`);
     }
 
     onClick( evt ){
@@ -111,9 +136,14 @@ class GameState{
       raycaster.setFromCamera( mouse, this.game.camera );
 
       if (raycaster.intersectObject( this.game.cueball.mesh ).length > 0){
-        this.charging = true;
-        this.ui.strengthBar.visible = true;
+        this.startCharge();
       }
+    }
+
+    startCharge(){
+      this.charging = true;
+      this.ui.strengthBar.visible = true;
+      this.ui.show('cancelBtn');
     }
 
     /** Rotate the aim (camera around the cue ball) by a small, precise step. */
@@ -183,6 +213,7 @@ class GameState{
       if (!this.charging) return;
       this.charging = false;
       this.ui.strengthBar.visible = false;
+      this.ui.hide('cancelBtn');
       this.aimAssist.clear();
       this.game.strikeCueball(this.ui.strengthBar.strength);
     }
@@ -191,6 +222,7 @@ class GameState{
       if (!this.charging) return;
       this.charging = false;
       this.ui.strengthBar.visible = false;
+      this.ui.hide('cancelBtn');
     }
 
     whiteBallEnteredHole() {

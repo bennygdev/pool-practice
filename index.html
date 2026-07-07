@@ -26,13 +26,22 @@
     <div id="help" class="hide">
       <h5>Controls</h5>
       <ul>
-        <li>Drag — aim / orbit camera</li>
+        <li>Drag / swipe — aim / orbit camera</li>
+        <li>Pinch — zoom</li>
         <li>← / → — fine aim (hold Shift: finest)</li>
-        <li>Hold Space or click cue ball — charge, release to shoot</li>
+        <li>Hold Space or tap cue ball — charge, release to shoot</li>
         <li>Esc — cancel shot</li>
         <li>T — toggle target-ball line</li>
         <li>A — recommend best shot</li>
       </ul>
+    </div>
+
+    <div id="mobileControls" class="hide">
+      <button type="button" id="aimLeftBtn" aria-label="Fine aim left">&#9664;</button>
+      <button type="button" id="lineBtn" aria-label="Toggle aim line">Line</button>
+      <button type="button" id="recommendBtn" aria-label="Recommend shot">&#9733;</button>
+      <button type="button" id="cancelBtn" class="hide" aria-label="Cancel shot">&#10005;</button>
+      <button type="button" id="aimRightBtn" aria-label="Fine aim right">&#9654;</button>
     </div>
 
     <ul id="gamelog" class="gamelog list-unstyled hide">

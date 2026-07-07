@@ -23,6 +23,7 @@ class GameUI{
     this.show('gamelog');
     this.show('help');
     this.show('modeBtn');
+    this.show('mobileControls');
     const btn = document.getElementById('playBtn');
     btn.textContent = 'Re-rack';
     btn.classList.add('small');

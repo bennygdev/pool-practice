@@ -88,6 +88,52 @@ body{
   padding-left: 16px;
 }
 
+#mobileControls {
+  position: absolute;
+  bottom: 70px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 10px;
+  z-index: 11;
+  touch-action: manipulation;
+}
+
+#mobileControls button {
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  border: none;
+  background-color: rgba(0, 0, 0, 0.55);
+  color: #fff;
+  font-size: 16px;
+}
+
+#mobileControls button:active {
+  background-color: rgba(0, 0, 0, 0.8);
+}
+
+#cancelBtn {
+  background-color: rgba(153, 0, 0, 0.75) !important;
+}
+
+@media (max-width: 600px) {
+  #help {
+    top: 45px;
+    left: 10px;
+    right: 10px;
+    width: auto;
+    font-size: 11px;
+  }
+}
+
+/* Touch button bar is only useful without a keyboard — hide past tablet width. */
+@media (min-width: 1025px) {
+  #mobileControls {
+    display: none !important;
+  }
+}
+
 #message {
   position: absolute;
   padding-top: 15%;
