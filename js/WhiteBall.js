@@ -72,7 +72,7 @@ class WhiteBall extends Ball{
     }
 
     updateGuideLine() {
-        if (this.game.gameState.state !== 'playing'){
+        if (this.game.gameState.state !== 'playing' || (this.game.freeCam && this.game.freeCam.enabled)){
             this.guideLine.visible = false;
             this.targetLine.visible = false;
             this.dot.visible = false;

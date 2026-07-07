@@ -1,5 +1,6 @@
 import { GameUI } from './GameUI.js';
 import { AimAssist } from './AimAssist.js';
+import { FreeCam } from './FreeCam.js';
 import { Vector3, Raycaster, Vector2 } from '../../libs/three137/three.module.js';
 
 const Y_AXIS = new Vector3(0, 1, 0);
@@ -12,6 +13,8 @@ class GameState{
       this.game = game;
       this.ui = new GameUI();
       this.aimAssist = new AimAssist(game);
+      this.freeCam = new FreeCam(game);
+      game.freeCam = this.freeCam;
 
       this.state = 'notstarted';
       this.charging = false;
@@ -19,6 +22,7 @@ class GameState{
 
       document.getElementById('playBtn').onclick = this.startGame.bind(this);
       document.getElementById('modeBtn').onclick = this.toggleMode.bind(this);
+      document.getElementById('freecamBtn').onclick = this.toggleFreeCam.bind(this);
       document.addEventListener( 'keydown', this.keydown.bind(this));
       document.addEventListener( 'keyup', this.keyup.bind(this));
       document.addEventListener( 'click', this.onClick.bind(this));
@@ -28,6 +32,53 @@ class GameState{
       document.getElementById('cancelBtn').onclick = this.cancelCharge.bind(this);
       this.bindHoldRepeat('aimLeftBtn', 1);
       this.bindHoldRepeat('aimRightBtn', -1);
+
+      // On-screen fly pad (mainly for touch devices without a keyboard).
+      this.bindMoveButton('fcForward', 'f');
+      this.bindMoveButton('fcBack', 'b');
+      this.bindMoveButton('fcLeft', 'l');
+      this.bindMoveButton('fcRight', 'r');
+      this.bindMoveButton('fcUp', 'u');
+      this.bindMoveButton('fcDown', 'd');
+    }
+
+    /** Press-and-hold an on-screen pad button to fly the free camera. */
+    bindMoveButton(id, key){
+      const btn = document.getElementById(id);
+      if (!btn) return;
+      const down = evt => { evt.preventDefault(); this.freeCam.move[key] = 1; };
+      const up = () => { this.freeCam.move[key] = 0; };
+      btn.addEventListener('pointerdown', down);
+      btn.addEventListener('pointerup', up);
+      btn.addEventListener('pointerleave', up);
+      btn.addEventListener('pointercancel', up);
+    }
+
+    canEnterFreeCam(){
+      return this.state === 'playing' && !this.charging;
+    }
+
+    /** Toggle ball-in-hand free camera mode. */
+    toggleFreeCam(){
+      const btn = document.getElementById('freecamBtn');
+      if (this.freeCam.enabled){
+        this.freeCam.disable();
+        this.ui.hide('freecamControls');
+        this.ui.show('mobileControls');
+        btn.textContent = 'Free Cam';
+        btn.classList.remove('active');
+        this.ui.log('Free cam off');
+      } else {
+        if (!this.canEnterFreeCam()) return;
+        this.aimAssist.clear();
+        this.freeCam.enable();
+        this.ui.show('freecamControls');
+        // The aim pad is useless (and overlaps the fly pad) while placing.
+        this.ui.hide('mobileControls');
+        btn.textContent = 'Exit Cam';
+        btn.classList.add('active');
+        this.ui.log('Free cam — move to look, drag the cue ball to place it');
+      }
     }
 
     /** Tap-and-hold an aim button to nudge the aim, mirroring arrow-key repeat. */
@@ -54,7 +105,7 @@ class GameState{
     }
 
     get canShoot(){
-      return this.state === 'playing' && this.game.cueball.isSleeping;
+      return this.state === 'playing' && this.game.cueball.isSleeping && !this.freeCam.enabled;
     }
 
     toggleMode(){
@@ -68,6 +119,7 @@ class GameState{
     }
 
     startGame(){
+      if (this.freeCam.enabled) this.toggleFreeCam();
       this.game.reset();
       this.aimAssist.clear();
       this.ballsOnTable = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15];
@@ -79,6 +131,17 @@ class GameState{
     }
 
     keydown( evt ){
+      if (evt.code === 'KeyF'){
+        evt.preventDefault();
+        this.toggleFreeCam();
+        return;
+      }
+      if (this.freeCam.enabled){
+        if (evt.code === 'Escape'){ this.toggleFreeCam(); return; }
+        this.freeCam.onKeyDown(evt);
+        return;
+      }
+
       if (this.state !== 'playing') return;
 
       switch (evt.code){
@@ -107,6 +170,7 @@ class GameState{
     }
 
     keyup( evt ){
+      if (this.freeCam.enabled){ this.freeCam.onKeyUp(evt); return; }
       if (evt.code === 'Space') this.releaseShot();
     }
 
@@ -118,7 +182,7 @@ class GameState{
     }
 
     onClick( evt ){
-      if (this.state !== 'playing') return;
+      if (this.state !== 'playing' || this.freeCam.enabled) return;
       // Ignore clicks on UI elements
       if (evt.target.closest('button') || evt.target.closest('#help') || evt.target.closest('.gamelog')) return;
 

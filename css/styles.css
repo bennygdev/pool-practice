@@ -65,6 +65,63 @@ body{
   border: 3px solid #fff;
 }
 
+#freecamBtn{
+  position: absolute;
+  color: white;
+  background-color: #6a2fb5;
+  border: none;
+  border-radius: 8px;
+  padding: 6px 12px;
+  font-size: 14px;
+  top: 10px;
+  left: 200px;
+  z-index: 11;
+}
+
+#freecamBtn:hover{
+  border: 3px solid #fff;
+}
+
+#freecamBtn.active{
+  background-color: #9900aa;
+}
+
+/* On-screen fly pad, shown only in free-cam mode. */
+#freecamControls {
+  position: absolute;
+  bottom: 24px;
+  right: 16px;
+  display: grid;
+  grid-template-columns: repeat(3, 48px);
+  grid-template-rows: repeat(2, 48px);
+  gap: 6px;
+  z-index: 11;
+  touch-action: none;
+}
+
+/* ▲ back ▼ ◀ ▶  laid out as a d-pad, with +/- for altitude */
+#fcForward { grid-column: 2; grid-row: 1; }
+#fcLeft    { grid-column: 1; grid-row: 2; }
+#fcBack    { grid-column: 2; grid-row: 2; }
+#fcRight   { grid-column: 3; grid-row: 2; }
+#fcUp      { grid-column: 3; grid-row: 1; }
+#fcDown    { grid-column: 1; grid-row: 1; }
+
+#freecamControls button {
+  width: 48px;
+  height: 48px;
+  border-radius: 10px;
+  border: none;
+  background-color: rgba(0, 0, 0, 0.55);
+  color: #fff;
+  font-size: 18px;
+  touch-action: none;
+}
+
+#freecamControls button:active {
+  background-color: rgba(153, 0, 170, 0.85);
+}
+
 #help {
   position: absolute;
   top: 10px;

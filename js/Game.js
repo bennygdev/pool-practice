@@ -223,7 +223,10 @@ class Game {
                         child.receiveShadow = true;
                         child.castShadow = true;
                     }
-                    if (child.name == 'Felt' || child.name == 'Edges') {
+                    // Only the green cloth (Felt node = playing bed + cushions)
+                    // gets recoloured for billiards. The 'Edges' node is the
+                    // brown wooden rail, which must stay natural.
+                    if (child.name == 'Felt') {
                         this.clothMeshes.push(child);
                     }
                     if (child.isMesh) {
@@ -295,8 +298,12 @@ class Game {
 
     render() {
         const dt = this.clock.getDelta();
-        this.controls.target.copy(this.cueball.mesh.position);
-        this.controls.update();
+        if (this.freeCam && this.freeCam.enabled) {
+            this.freeCam.update(dt);
+        } else {
+            this.controls.target.copy(this.cueball.mesh.position);
+            this.controls.update();
+        }
         if (this.helper) this.helper.update();
         this.gameState.update(dt);
         // Advance the simulation by real elapsed time using fixed substeps,

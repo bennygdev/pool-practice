@@ -22,6 +22,7 @@
 	<body>
     <button type="button" id="playBtn" class="hide">Practice</button>
     <button type="button" id="modeBtn" class="hide">Snooker</button>
+    <button type="button" id="freecamBtn" class="hide">Free Cam</button>
 
     <div id="help" class="hide">
       <h5>Controls</h5>
@@ -33,7 +34,17 @@
         <li>Esc — cancel shot</li>
         <li>T — toggle target-ball line</li>
         <li>A — recommend best shot</li>
+        <li>F — free cam: WASD/arrows fly, drag to look, drag cue ball to place (Esc/F to exit)</li>
       </ul>
+    </div>
+
+    <div id="freecamControls" class="hide">
+      <button type="button" id="fcForward" aria-label="Move forward">&#9650;</button>
+      <button type="button" id="fcLeft" aria-label="Move left">&#9664;</button>
+      <button type="button" id="fcBack" aria-label="Move back">&#9660;</button>
+      <button type="button" id="fcRight" aria-label="Move right">&#9654;</button>
+      <button type="button" id="fcUp" aria-label="Move up">&plus;</button>
+      <button type="button" id="fcDown" aria-label="Move down">&minus;</button>
     </div>
 
     <div id="mobileControls" class="hide">
