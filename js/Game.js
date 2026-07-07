@@ -23,33 +23,116 @@ class Game {
         if (this.helper) this.helper.wireframe = true;
     }
 
-    /** Switch between snooker (tight pockets) and billiards (wide pockets, blue cloth). */
+    /** Switch between snooker (tight pockets) and billiards (wide, rounded
+        pockets + blue cloth). Each mode has its own table model; the physics
+        cushions/pockets are swapped separately by Table.setMode. */
     setMode(mode) {
         if (this.mode === mode || !Table.MODES[mode]) return;
         this.mode = mode;
 
         this.table.setMode(mode);
-        this.setClothColor(mode === 'billiards' ? 0x2166cc : null);
         this.gameState.aimAssist.setMode(mode);
+        if (this.billiardsModel) this.swapTableModel(mode);
     }
 
-    /** Tint the cloth and cushions, or restore the original look (hex = null).
-        The GLB uses vertex colors on a shared white material, so tinting means
-        swapping in a dedicated flat-colored material for the cloth meshes. */
-    setClothColor(hex) {
-        if (!this.clothMeshes) return;
-        for (const mesh of this.clothMeshes) {
-            if (hex === null) {
-                if (mesh.userData.originalMaterial) mesh.material = mesh.userData.originalMaterial;
-            } else {
-                if (!mesh.userData.originalMaterial) mesh.userData.originalMaterial = mesh.material;
-                const material = mesh.userData.originalMaterial.clone();
-                material.vertexColors = false;
-                material.color.setHex(hex);
-                material.needsUpdate = true;
-                mesh.material = material;
+    /** Build the billiards table as a clone of the loaded model: same wood, blue
+        cloth, and pocket openings widened/rounded by pushing the rim vertices
+        outward. Kept hidden until billiards is selected. */
+    buildBilliardsModel() {
+        const clone = this.tableModel.clone(true);
+        const deformNames = ['Felt', 'Pockets', 'Edges', 'Bottoms'];
+
+        clone.traverse(child => {
+            if (!child.isMesh) return;
+            // Independent geometry for the meshes we reshape, and independent
+            // materials so the two models can cross-fade without affecting each
+            // other.
+            if (deformNames.includes(child.name)) child.geometry = child.geometry.clone();
+            child.material = child.material.clone();
+            if (child.name === 'Felt') {
+                child.material.vertexColors = false;
+                child.material.color.setHex(0x2166cc);
             }
+            child.material.needsUpdate = true;
+        });
+
+        clone.visible = false;
+        this.scene.add(clone);
+        this.deformPockets(clone);
+
+        this.snookerModel = this.tableModel;
+        this.billiardsModel = clone;
+    }
+
+    /** Widen and round the six pocket mouths by displacing nearby cloth/rail
+        vertices radially outward from each pocket centre, tapering to zero at
+        the influence radius so the rest of the bed stays flat. */
+    deformPockets(root) {
+        const R_INF = 0.11;      // influence radius around each pocket
+        const MAX_PUSH = 0.028;  // how far the rim is pushed outward (metres)
+        const names = ['Felt', 'Pockets', 'Edges', 'Bottoms'];
+        // Approximate pocket centres in world space (4 corners + 2 middles).
+        const approx = [
+            [1.3866, 0.7008], [-1.3866, 0.7008], [1.3866, -0.7008],
+            [-1.3866, -0.7008], [0, 0.7338], [0, -0.7338]
+        ];
+
+        const meshes = [];
+        root.traverse(c => { if (c.isMesh && names.includes(c.name)) meshes.push(c); });
+        root.updateWorldMatrix(true, true);
+
+        const v = new THREE.Vector3();
+        const felt = meshes.find(m => m.name === 'Felt');
+        const fp = felt.geometry.getAttribute('position');
+        const fm = felt.matrixWorld;
+
+        // Refine each centre to the centroid of the felt's hole rim.
+        const centers = approx.map(([cx, cz]) => {
+            let sx = 0, sz = 0, n = 0;
+            for (let i = 0; i < fp.count; i++) {
+                v.set(fp.getX(i), fp.getY(i), fp.getZ(i)).applyMatrix4(fm);
+                if (v.y > 0.02) continue;
+                if (Math.hypot(v.x - cx, v.z - cz) < 0.06) { sx += v.x; sz += v.z; n++; }
+            }
+            return n ? { x: sx / n, z: sz / n } : { x: cx, z: cz };
+        });
+
+        for (const m of meshes) {
+            const p = m.geometry.getAttribute('position');
+            const mw = m.matrixWorld;
+            const inv = mw.clone().invert();
+            for (let i = 0; i < p.count; i++) {
+                v.set(p.getX(i), p.getY(i), p.getZ(i)).applyMatrix4(mw);
+                let best = null, bestR = Infinity;
+                for (const c of centers) {
+                    const r = Math.hypot(v.x - c.x, v.z - c.z);
+                    if (r < bestR) { bestR = r; best = c; }
+                }
+                if (bestR < R_INF && bestR > 1e-5) {
+                    const f = 1 - bestR / R_INF;
+                    const push = MAX_PUSH * f * f;
+                    v.x += (v.x - best.x) / bestR * push;
+                    v.z += (v.z - best.z) / bestR * push;
+                }
+                v.applyMatrix4(inv);
+                p.setXYZ(i, v.x, v.y, v.z);
+            }
+            p.needsUpdate = true;
+            m.geometry.computeVertexNormals();
         }
+    }
+
+    /** Instantly swap to the table model for `mode`. A hard cut avoids the
+        z-fighting you get from two overlapping tables blended together. */
+    swapTableModel(mode) {
+        const incoming = mode === 'billiards' ? this.billiardsModel : this.snookerModel;
+        const outgoing = mode === 'billiards' ? this.snookerModel : this.billiardsModel;
+
+        // The aim/target lines raycast against the active model's felt.
+        this.edges = incoming.getObjectByName('Felt');
+
+        incoming.visible = true;
+        outgoing.visible = false;
     }
 
     initThree() {
@@ -210,7 +293,6 @@ class Game {
 
                 this.tableModel = gltf.scene;
                 this.tableModel.position.set(-Table.LENGTH / 2, 0, Table.WIDTH / 2)
-                this.clothMeshes = [];
                 this.tableModel.traverse(child => {
 
                     if (child.name == 'Cue') {
@@ -223,17 +305,14 @@ class Game {
                         child.receiveShadow = true;
                         child.castShadow = true;
                     }
-                    // Only the green cloth (Felt node = playing bed + cushions)
-                    // gets recoloured for billiards. The 'Edges' node is the
-                    // brown wooden rail, which must stay natural.
-                    if (child.name == 'Felt') {
-                        this.clothMeshes.push(child);
-                    }
                     if (child.isMesh) {
                         child.material.envMap = this.scene.environment;
                     }
                 })
                 this.scene.add(gltf.scene);
+
+                // Build the billiards variant (blue cloth, wider/rounder pockets).
+                this.buildBilliardsModel();
 
                 this.loadingBar.visible = false;
 
@@ -298,6 +377,7 @@ class Game {
 
     render() {
         const dt = this.clock.getDelta();
+
         if (this.freeCam && this.freeCam.enabled) {
             this.freeCam.update(dt);
         } else {
