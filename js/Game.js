@@ -138,9 +138,9 @@ class Game {
         // Allow sleeping
         w.allowSleep = true;
 
-        // Small fixed step so a full-power cue ball (~8 m/s) moves less than one
+        // Small fixed step so a full-power cue ball (~11 m/s) moves less than one
         // ball radius per step — prevents tunnelling through balls and cushions.
-        w.fixedTimeStep = 1.0 / 360.0; // seconds
+        w.fixedTimeStep = 1.0 / 480.0; // seconds
 
         this.setCollisionBehaviour(w);
 
@@ -150,9 +150,11 @@ class Game {
     }
 
     setCollisionBehaviour(world) {
-        // Ball-ball contact: phenolic balls are slick and very elastic
+        // Ball-ball contact: phenolic balls are slick and very elastic.
+        // Restitution set near the real ~0.94 COR; the solver bleeds a little,
+        // so effective transfer lands around 0.85 at speed.
         world.defaultContactMaterial.friction = 0.06;
-        world.defaultContactMaterial.restitution = 0.92;
+        world.defaultContactMaterial.restitution = 0.94;
 
         const ball_floor = new CANNON.ContactMaterial(
             Ball.MATERIAL,
@@ -298,8 +300,9 @@ class Game {
         if (this.helper) this.helper.update();
         this.gameState.update(dt);
         // Advance the simulation by real elapsed time using fixed substeps,
-        // so physics speed is independent of the display refresh rate.
-        this.world.step(this.world.fixedTimeStep, dt, 20);
+        // so physics speed is independent of the display refresh rate. At the
+        // 1/480 step, 30 substeps keeps up with real time down to ~16fps.
+        this.world.step(this.world.fixedTimeStep, dt, 30);
         this.balls.forEach(ball => ball.update());
         this.renderer.render(this.scene, this.camera);
     }

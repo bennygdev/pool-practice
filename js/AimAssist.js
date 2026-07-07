@@ -225,8 +225,10 @@ class AimAssist {
         if (!best) return null;
 
         best.cutDeg = Math.round(Math.acos(Math.min(1, best.cut)) * 180 / Math.PI);
-        // Cap the suggested power: hard shots rattle out of tight pockets
-        best.power = Math.min(0.9, 0.35 + 0.22 * best.travel);
+        // Cap the suggested power: hard shots rattle out of tight pockets.
+        // Rescaled after the max-impulse boost so recommended pots still arrive
+        // at the same calibrated pace rather than 36% harder.
+        best.power = Math.min(0.66, 0.26 + 0.16 * best.travel);
         best.label = `${best.ball.id} ball → ${best.pocket.name}${best.bank ? ' (bank)' : ''}`;
 
         this.drawShot(best);

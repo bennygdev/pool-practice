@@ -51,8 +51,10 @@ class StrengthBar{
 		}
 	}
 
+	// Max impulse (N·s). At ball mass 0.17kg this is ~11 m/s at full power,
+	// a proper hard break; the cloth damping bleeds it back over distance.
 	get strength(){
-		return this._strength * 1.4;
+		return this._strength * 1.9;
 	}
 
 	set strength(strength){
