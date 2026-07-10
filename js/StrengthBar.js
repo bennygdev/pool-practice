@@ -31,6 +31,9 @@ class StrengthBar{
 
 		this._strength = 0;
 		this._direction = 1;
+		// When false the bar is a passive display (the cue stick drag sets the
+		// strength directly) instead of the self-charging ping-pong meter.
+		this.auto = true;
 
 		document.body.appendChild(this.domElement);
 	}
@@ -38,7 +41,7 @@ class StrengthBar{
 	// Charge is time-based (frame-rate independent) and ping-pongs between
 	// 0 and 1 so an overshot power level can be caught on the way back down.
 	update(dt = 1/60){
-		if (this.visible){
+		if (this.visible && this.auto){
 			let value = this._strength + this._direction * dt / CHARGE_TIME;
 			if (value >= 1){
 				value = 1;

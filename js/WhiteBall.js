@@ -16,6 +16,10 @@ class WhiteBall extends Ball{
         this.targetLine = this.createLine(0x66ff88);
         this.showTargetLine = true;
 
+        // Line from the cue ball to first contact (independently toggleable
+        // in cue-stick mode, where the stick itself is the primary aim).
+        this.showGuideLine = true;
+
         game.scene.add(this.targetLine);
 
         this.dot = this.createIntersectionDot();
@@ -282,7 +286,7 @@ class WhiteBall extends Ball{
 
         this.guideLine.position.copy(this.mesh.position);
         this.guideLine.rotation.y = angle;
-        this.guideLine.visible = true;
+        this.guideLine.visible = this.showGuideLine;
 
         this.guideLine.getWorldDirection(this.forward);
         this.forward.negate();
@@ -325,7 +329,7 @@ class WhiteBall extends Ball{
 
             // Contact point is midway between ghost center and ball center
             this.dot.position.set((gx + cx) / 2, Ball.RADIUS, (gz + cz) / 2);
-            this.dot.visible = true;
+            this.dot.visible = this.showGuideLine;
 
             if (this.showTargetLine){
                 // The object ball departs along the line ghost-center -> ball-center,
@@ -373,15 +377,17 @@ class WhiteBall extends Ball{
         this.setLineDashScale(this.guideLine);
     }
 
-    hit(strength) {
+    hit(strength, elevation = 0) {
         this.rigidBody.wakeUp();
 
         // Shot direction, flattened to the table plane.
         const dir = new CANNON.Vec3(this.forward.x, 0, this.forward.z);
         dir.normalize();
 
+        // An elevated (jacked-up) cue drives part of the stroke down into the
+        // cloth instead of forward, so the useful impulse shrinks.
         const impulse = new CANNON.Vec3();
-        dir.scale(strength, impulse);
+        dir.scale(strength * Math.cos(elevation), impulse);
 
         // Only side english is applied as real spin at strike (a horizontal tip
         // offset), because that spin about the vertical axis survives to affect

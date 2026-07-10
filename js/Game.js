@@ -207,8 +207,8 @@ class Game {
         if (this.camera.position.x > 0) this.camera.position.set(-3, 1.5, 0);
     }
 
-    strikeCueball(strength) {
-        this.cueball.hit(strength);
+    strikeCueball(strength, elevation = 0) {
+        this.cueball.hit(strength, elevation);
     }
 
     initWorld() {

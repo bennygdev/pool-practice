@@ -2,6 +2,7 @@ import { GameUI } from './GameUI.js';
 import { AimAssist } from './AimAssist.js';
 import { FreeCam } from './FreeCam.js';
 import { SpinControl } from './SpinControl.js';
+import { CueStick } from './CueStick.js';
 import { Vector3, Raycaster, Vector2 } from '../../libs/three137/three.module.js';
 
 const Y_AXIS = new Vector3(0, 1, 0);
@@ -17,6 +18,7 @@ class GameState{
       this.freeCam = new FreeCam(game);
       game.freeCam = this.freeCam;
       this.spinControl = new SpinControl((x, y) => this.game.cueball.setSpin(x, y));
+      this.cueStick = new CueStick(game, this);
 
       this.state = 'notstarted';
       this.charging = false;
@@ -25,6 +27,12 @@ class GameState{
       document.getElementById('playBtn').onclick = this.startGame.bind(this);
       document.getElementById('modeBtn').onclick = this.toggleMode.bind(this);
       document.getElementById('freecamBtn').onclick = this.toggleFreeCam.bind(this);
+      document.getElementById('cueBtn').onclick = this.toggleCueMode.bind(this);
+      document.getElementById('cueLineChk').onchange = evt => this.setGuideLine(evt.target.checked);
+      document.getElementById('objLineChk').onchange = evt => this.setTargetLine(evt.target.checked);
+      document.getElementById('cuePanelToggle').onclick = this.toggleCuePanelDrawer.bind(this);
+      // Phones don't have room for the open panel — start it as a closed drawer.
+      if (window.matchMedia('(max-width: 600px)').matches) this.toggleCuePanelDrawer();
       document.addEventListener( 'keydown', this.keydown.bind(this));
       document.addEventListener( 'keyup', this.keyup.bind(this));
       document.addEventListener( 'click', this.onClick.bind(this));
@@ -68,6 +76,7 @@ class GameState{
         this.ui.hide('freecamControls');
         this.ui.show('mobileControls');
         this.ui.show('spinControl');
+        if (this.cueStick.enabled) this.ui.show('cuePanel');
         btn.textContent = 'Free Cam';
         btn.classList.remove('active');
         this.ui.log('Free cam off');
@@ -79,6 +88,7 @@ class GameState{
         // The aim pad and spin control aren't useful while placing the ball.
         this.ui.hide('mobileControls');
         this.ui.hide('spinControl');
+        this.ui.hide('cuePanel');
         btn.textContent = 'Exit Cam';
         btn.classList.add('active');
         this.ui.log('Free cam — move to look, drag the cue ball to place it');
@@ -109,7 +119,46 @@ class GameState{
     }
 
     get canShoot(){
-      return this.state === 'playing' && this.game.cueball.isSleeping && !this.freeCam.enabled;
+      return this.state === 'playing' && this.game.cueball.isSleeping &&
+             !this.freeCam.enabled && this.cueStick.state !== 'striking';
+    }
+
+    /** Toggle cue-stick mode: aim and shoot with the stick itself (drag it
+        back and release), with its own line settings and cue elevation. */
+    toggleCueMode(){
+      const btn = document.getElementById('cueBtn');
+      this.cueStick.setEnabled(!this.cueStick.enabled);
+      if (this.cueStick.enabled){
+        this.ui.show('cuePanel');
+        btn.classList.add('active');
+        this.ui.log('Cue stick — grab the stick, pull back and release to shoot');
+      } else {
+        this.ui.hide('cuePanel');
+        btn.classList.remove('active');
+        this.ui.log('Cue stick mode off');
+      }
+    }
+
+    /** Expand/collapse the cue-settings drawer (header stays tappable). */
+    toggleCuePanelDrawer(){
+      const panel = document.getElementById('cuePanel');
+      const collapsed = panel.classList.toggle('collapsed');
+      document.getElementById('cuePanelArrow').innerHTML = collapsed ? '&#9656;' : '&#9662;';
+    }
+
+    setGuideLine(value){
+      this.game.cueball.showGuideLine = value;
+      const chk = document.getElementById('cueLineChk');
+      if (chk.checked !== value) chk.checked = value;
+      this.ui.log(`Cue-ball line ${value ? 'on' : 'off'}`);
+    }
+
+    setTargetLine(value){
+      this.game.cueball.showTargetLine = value;
+      this.aimAssist.setVisible(value);
+      const chk = document.getElementById('objLineChk');
+      if (chk.checked !== value) chk.checked = value;
+      this.ui.log(`Object-ball line ${value ? 'on' : 'off'}`);
     }
 
     toggleMode(){
@@ -166,6 +215,9 @@ class GameState{
         case 'KeyT':
           this.toggleAimLine();
           break;
+        case 'KeyC':
+          this.toggleCueMode();
+          break;
         case 'KeyA':
           this.recommendShot();
           break;
@@ -181,10 +233,7 @@ class GameState{
     }
 
     toggleAimLine(){
-      const cue = this.game.cueball;
-      cue.showTargetLine = !cue.showTargetLine;
-      this.aimAssist.setVisible(cue.showTargetLine);
-      this.ui.log(`Aiming lines ${cue.showTargetLine ? 'on' : 'off'}`);
+      this.setTargetLine(!this.game.cueball.showTargetLine);
     }
 
     onClick( evt ){
@@ -205,6 +254,9 @@ class GameState{
       const raycaster = new Raycaster();
       raycaster.setFromCamera( mouse, this.game.camera );
 
+      // In cue-stick mode the stick's own drag is the trigger, not the ball.
+      if (this.cueStick.enabled) return;
+
       if (raycaster.intersectObject( this.game.cueball.mesh ).length > 0){
         this.startCharge();
       }
@@ -212,6 +264,7 @@ class GameState{
 
     startCharge(){
       this.charging = true;
+      this.ui.strengthBar.auto = true;
       this.ui.strengthBar.visible = true;
       this.ui.show('cancelBtn');
     }
@@ -284,8 +337,20 @@ class GameState{
       this.charging = false;
       this.ui.strengthBar.visible = false;
       this.ui.hide('cancelBtn');
+      const strength = this.ui.strengthBar.strength;
+      if (this.cueStick.enabled){
+        // The stick plays the stroke and fires at the moment of tip contact.
+        this.cueStick.strikeFromCharge(strength);
+      } else {
+        this.fireShot(strength, 0);
+      }
+    }
+
+    /** Actually strike the cue ball (called directly, or by the cue stick at
+        the end of its stroke animation). */
+    fireShot(strength, elevation = 0){
       this.aimAssist.clear();
-      this.game.strikeCueball(this.ui.strengthBar.strength);
+      this.game.strikeCueball(strength, elevation);
       // Watch this shot and coach a near-miss when the table settles.
       this.coach = { firstBall: null, minDist: Infinity };
     }
@@ -388,6 +453,7 @@ class GameState{
 
     update(dt){
       this.ui.update(dt);
+      this.cueStick.update(dt);
       if (this.coach && this.state === 'playing') this.updateShotCoach();
     }
 }

@@ -8,6 +8,11 @@ class SpinControl {
     constructor(onChange) {
         this.onChange = onChange;
         this.spin = { x: 0, y: 0 };
+        // Lowest reachable contact height, -1..1. The cue stick raises this
+        // when an obstruction (rail or ball behind) blocks the low tip
+        // placements at the current elevation; -1 means the whole ball is
+        // reachable. Raising the cue elevation lowers it again.
+        this.yMin = -1;
 
         this.canvas = document.getElementById('spinCanvas');
         this.ctx = this.canvas.getContext('2d');
@@ -38,6 +43,7 @@ class SpinControl {
             if (m > 1) { nx /= m; ny /= m; } // clamp inside the ball
             this.spin.x = nx;
             this.spin.y = -ny; // screen-up is positive (follow)
+            this.applyYMin();
             this.draw();
             if (this.onChange) this.onChange(this.spin.x, this.spin.y);
         };
@@ -50,8 +56,26 @@ class SpinControl {
     setSpin(x, y) {
         this.spin.x = x;
         this.spin.y = y;
+        this.applyYMin();
         this.draw();
-        if (this.onChange) this.onChange(x, y);
+        if (this.onChange) this.onChange(this.spin.x, this.spin.y);
+    }
+
+    /** Keep the mark inside the reachable (unblocked) part of the ball. */
+    applyYMin() {
+        if (this.spin.y < this.yMin) this.spin.y = this.yMin;
+        const maxX = Math.sqrt(Math.max(0, 1 - this.spin.y * this.spin.y));
+        this.spin.x = Math.max(-maxX, Math.min(maxX, this.spin.x));
+    }
+
+    /** Called by the cue stick as its elevation restriction changes. */
+    setYMin(y) {
+        if (Math.abs(y - this.yMin) < 0.01) return;
+        this.yMin = y;
+        const before = this.spin.y;
+        this.applyYMin();
+        this.draw();
+        if (this.spin.y !== before && this.onChange) this.onChange(this.spin.x, this.spin.y);
     }
 
     draw() {
@@ -77,6 +101,24 @@ class SpinControl {
         ctx.moveTo(cx - r, cy); ctx.lineTo(cx + r, cy);
         ctx.moveTo(cx, cy - r); ctx.lineTo(cx, cy + r);
         ctx.stroke();
+
+        // Unreachable zone when something blocks the low tip placements:
+        // everything below the yMin line can't be struck, so shade it out.
+        if (this.yMin > -0.999) {
+            ctx.save();
+            ctx.beginPath();
+            ctx.arc(cx, cy, r, 0, Math.PI * 2);
+            ctx.clip();
+            const lineY = cy - this.yMin * r;
+            ctx.fillStyle = 'rgba(190, 40, 40, 0.28)';
+            ctx.fillRect(cx - r, lineY, 2 * r, cy + r - lineY);
+            ctx.strokeStyle = 'rgba(190, 40, 40, 0.7)';
+            ctx.beginPath();
+            ctx.moveTo(cx - r, lineY);
+            ctx.lineTo(cx + r, lineY);
+            ctx.stroke();
+            ctx.restore();
+        }
 
         // The red contact mark
         const dx = cx + this.spin.x * r;

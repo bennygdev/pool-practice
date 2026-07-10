@@ -86,6 +86,90 @@ body{
   background-color: #9900aa;
 }
 
+#cueBtn{
+  position: absolute;
+  color: white;
+  background-color: #b5541b;
+  border: none;
+  border-radius: 8px;
+  padding: 6px 12px;
+  font-size: 14px;
+  top: 10px;
+  left: 295px;
+  z-index: 11;
+}
+
+#cueBtn:hover{
+  border: 3px solid #fff;
+}
+
+#cueBtn.active{
+  background-color: #e07a2a;
+}
+
+/* Cue-stick mode settings: the two aim-line toggles and cue elevation. */
+#cuePanel{
+  position: absolute;
+  top: 48px;
+  left: 10px;
+  z-index: 11;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 180px;
+  padding: 10px;
+  border-radius: 8px;
+  background-color: rgba(0, 0, 0, 0.55);
+  color: #dadada;
+  font-size: 12px;
+}
+
+/* Drawer header: always visible, tap to expand/collapse the settings. */
+#cuePanelToggle{
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  background: none;
+  border: none;
+  padding: 0;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+#cuePanelBody{
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+#cuePanel.collapsed{
+  width: auto;
+}
+
+#cuePanel.collapsed #cuePanelBody{
+  display: none;
+}
+
+#cuePanel label{
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+
+#elevLabel{
+  margin-top: 2px;
+}
+
+#elevSlider{
+  width: 100%;
+  margin: 0;
+}
+
 /* Cue-ball spin selector, bottom-right during normal play. */
 #spinControl {
   position: absolute;
@@ -227,6 +311,18 @@ body{
     right: 10px;
     width: auto;
     font-size: 11px;
+  }
+
+  #cuePanel {
+    width: 150px;
+    font-size: 11px;
+    padding: 8px;
+  }
+
+  /* When the cue-stick panel is open (and expanded) it owns the top-left
+     corner — slide the help sheet down so the two don't stack on each other. */
+  #cuePanel:not(.hide):not(.collapsed) ~ #help {
+    top: 185px;
   }
 }
 

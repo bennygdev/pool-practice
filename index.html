@@ -23,6 +23,17 @@
     <button type="button" id="playBtn" class="hide">Practice</button>
     <button type="button" id="modeBtn" class="hide">Snooker</button>
     <button type="button" id="freecamBtn" class="hide">Free Cam</button>
+    <button type="button" id="cueBtn" class="hide">Cue Stick</button>
+
+    <div id="cuePanel" class="hide">
+      <button type="button" id="cuePanelToggle">Cue settings <span id="cuePanelArrow">&#9662;</span></button>
+      <div id="cuePanelBody">
+        <label><input type="checkbox" id="cueLineChk" checked> Cue-ball line</label>
+        <label><input type="checkbox" id="objLineChk" checked> Object-ball line</label>
+        <div id="elevLabel">Elevation: 0&deg;</div>
+        <input type="range" id="elevSlider" min="0" max="60" step="1" value="0" aria-label="Cue elevation">
+      </div>
+    </div>
 
     <div id="help" class="hide">
       <h5>Controls</h5>
@@ -33,6 +44,7 @@
         <li>Hold Space or tap cue ball — charge, release to shoot</li>
         <li>Esc — cancel shot</li>
         <li>T — toggle target-ball line</li>
+        <li>C — cue stick mode: drag the stick back, release to shoot; panel sets lines &amp; elevation</li>
         <li>A — recommend best shot</li>
         <li>Spin — click the cue ball (bottom-right) or pick Follow / Stop / Draw</li>
         <li>F — free cam: WASD/arrows fly, drag to look, drag cue ball to place (Esc/F to exit)</li>

@@ -24,6 +24,7 @@ class GameUI{
     this.show('help');
     this.show('modeBtn');
     this.show('freecamBtn');
+    this.show('cueBtn');
     this.show('mobileControls');
     this.show('spinControl');
     const btn = document.getElementById('playBtn');
