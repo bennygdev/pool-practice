@@ -191,6 +191,12 @@ class GameState{
         this.toggleFreeCam();
         return;
       }
+      if (evt.code === 'KeyM'){
+        const muted = !this.game.sound.muted;
+        this.game.sound.setMuted(muted);
+        this.ui.log(muted ? 'Sound off' : 'Sound on');
+        return;
+      }
       if (this.freeCam.enabled){
         if (evt.code === 'Escape'){ this.toggleFreeCam(); return; }
         this.freeCam.onKeyDown(evt);

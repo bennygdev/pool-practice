@@ -6,6 +6,12 @@
       "runtimeExecutable": "python",
       "runtimeArgs": ["-m", "http.server", "8138"],
       "port": 8138
+    },
+    {
+      "name": "pool-practice-preview",
+      "runtimeExecutable": "python",
+      "runtimeArgs": ["-m", "http.server", "8139"],
+      "port": 8139
     }
   ]
 }

@@ -61,6 +61,10 @@ class Ball{
         this.world.addBody(this.rigidBody);
         this.reset();
 
+        // Sound on impact — ball/ball, cushions, and drops. The cue ball adds
+        // its own separate collide listener for spin; cannon runs both.
+        this.rigidBody.addEventListener('collide', (e) => this.game.onBallCollide(this, e));
+
         this.name = `ball${id}`;
     }
 
@@ -81,6 +85,11 @@ class Ball{
     }
 
     onEnterHole() {
+      // Read the fall speed before zeroing it, so a ball trickling in sounds
+      // softer than one slammed home.
+      const v = this.rigidBody.velocity;
+      if (this.game.sound) this.game.sound.pocket(Math.hypot(v.x, v.y, v.z));
+
       this.rigidBody.velocity = new CANNON.Vec3(0);
       this.rigidBody.angularVelocity = new CANNON.Vec3(0);
       this.world.removeBody(this.rigidBody);

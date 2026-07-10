@@ -9,10 +9,15 @@ import { Ball } from './Ball.js';
 import { WhiteBall } from './WhiteBall.js';
 import { Table } from './Table.js';
 import { GameState } from './GameState.js';
+import { SoundManager } from './SoundManager.js';
 
 class Game {
     constructor() {
         this.mode = 'snooker';
+
+        // Created before the balls so each ball can register its collision
+        // sounds against it.
+        this.sound = new SoundManager();
 
         this.initThree();
         this.initWorld();
@@ -209,6 +214,30 @@ class Game {
 
     strikeCueball(strength, elevation = 0) {
         this.cueball.hit(strength, elevation);
+    }
+
+    /** Every ball routes its cannon `collide` events here. The impact velocity
+        along the contact normal is exactly how hard the two surfaces met, so it
+        drives both which voice plays and how loud. The other body's material
+        name tells cushions and the bed apart from ball-on-ball. */
+    onBallCollide(ball, e) {
+        if (!this.sound) return;
+
+        const speed = Math.abs(e.contact.getImpactVelocityAlongNormal());
+        const other = e.body;
+        const name = other.material && other.material.name;
+
+        if (name === 'wallMaterial') {
+            this.sound.collision('cushion', speed);
+        } else if (name === 'ballMaterial') {
+            // Fires on both balls in the same step; the id pair de-dupes it.
+            const a = ball.rigidBody.id, b = other.id;
+            const key = a < b ? `${a}-${b}` : `${b}-${a}`;
+            this.sound.collision('ball', speed, key);
+        }
+        // The pocket sound is played from Ball.onEnterHole, not off floor
+        // contacts — every resting ball touches the bed, and the real "in the
+        // hole" moment is a cleaner trigger than a hard bed landing.
     }
 
     initWorld() {
