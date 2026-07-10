@@ -129,6 +129,7 @@ class GameState{
       this.aimAssist.clear();
       this.ballsOnTable = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15];
       this.charging = false;
+      this.coach = null;
       this.state = 'playing';
       this.ui.hide('message');
       this.ui.showPracticeHud();
@@ -285,6 +286,81 @@ class GameState{
       this.ui.hide('cancelBtn');
       this.aimAssist.clear();
       this.game.strikeCueball(this.ui.strengthBar.strength);
+      // Watch this shot and coach a near-miss when the table settles.
+      this.coach = { firstBall: null, minDist: Infinity };
+    }
+
+    /** Shot coach: after a miss, work out whether it was pace or angle and
+        say so. Tracks the first object ball hit, matches its departure line
+        to the nearest pocket, and judges the outcome once the table settles.
+        Stays silent unless the player was clearly going for a pocket. */
+    updateShotCoach(){
+      const c = this.coach;
+      const balls = this.game.balls;
+
+      if (!c.firstBall){
+        for (const ball of balls){
+          if (ball.id === 0 || ball.fallen) continue;
+          const v = ball.rigidBody.velocity;
+          const sp = Math.hypot(v.x, v.z);
+          if (sp < 0.05) continue;
+
+          const start = { x: ball.rigidBody.position.x, z: ball.rigidBody.position.z };
+          const dir = { x: v.x / sp, z: v.z / sp };
+          // Which pocket was this heading for? Only coach a clear attempt.
+          let target = null;
+          for (const pocket of this.aimAssist.pockets){
+            const T = this.aimAssist.pocketTarget(pocket, start);
+            let px = T.x - start.x, pz = T.z - start.z;
+            const dist = Math.hypot(px, pz);
+            if (dist < 1e-6) continue;
+            px /= dist; pz /= dist;
+            const ang = Math.acos(Math.max(-1, Math.min(1, px * dir.x + pz * dir.z))) * 180 / Math.PI;
+            if (ang < 12 && (!target || ang < target.ang)){
+              target = { pocket, T, ang, dist, px, pz };
+            }
+          }
+          if (!target){ this.coach = null; return; }
+          c.firstBall = ball;
+          c.start = start;
+          c.dir = dir;
+          c.target = target;
+          break;
+        }
+        if (!c.firstBall) return;
+      }
+
+      const ball = c.firstBall;
+      if (ball.fallen){ this.coach = null; return; } // potted — the log says so already
+
+      const p = ball.rigidBody.position;
+      const d = Math.hypot(p.x - c.target.T.x, p.z - c.target.T.z);
+      if (d < c.minDist) c.minDist = d;
+
+      if (!balls.every(b => b.fallen || b.isSleeping)) return;
+
+      // Table settled and the ball didn't drop — deliver the verdict.
+      this.coach = null;
+      const t = c.target;
+      const name = `${ball.id} ball`;
+      if (c.minDist < 0.12){
+        this.ui.log(`${name} rattled the ${t.pocket.name} — try a touch less power`);
+      } else if (t.ang <= 2.5){
+        const travelled = Math.hypot(p.x - c.start.x, p.z - c.start.z);
+        if (travelled < t.dist - 0.1){
+          this.ui.log(`${name} — right line, not enough power`);
+        } else {
+          this.ui.log(`${name} — so close, a hair off the ${t.pocket.name}`);
+        }
+      } else {
+        // Thicker or thinner? Compare pocket line vs departure, relative to
+        // the cue ball's travel direction at impact.
+        const cueDir = this.game.cueball.shotDir;
+        const pocketDot = t.px * cueDir.x + t.pz * cueDir.z;
+        const departDot = c.dir.x * cueDir.x + c.dir.z * cueDir.z;
+        const hint = pocketDot > departDot ? 'hit it fuller' : 'hit it thinner';
+        this.ui.log(`${name} missed the ${t.pocket.name} by ~${Math.round(t.ang)}° — power looked fine, ${hint}`);
+      }
     }
 
     cancelCharge(){
@@ -312,6 +388,7 @@ class GameState{
 
     update(dt){
       this.ui.update(dt);
+      if (this.coach && this.state === 'playing') this.updateShotCoach();
     }
 }
 

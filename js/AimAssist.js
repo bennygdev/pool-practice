@@ -4,6 +4,27 @@ import { Table } from './Table.js';
 
 const D = Ball.RADIUS * 2; // ball diameter
 
+// Pace model shared by the aim (throw compensation needs the expected contact
+// speed) and the recommended power: A = v² eaten per metre of pot-pace roll,
+// the object ball keeps ~5/7 through its slide, the strike settles to ~0.6 of
+// launch speed. POT_MARGIN is how much roll past the pocket to allow for.
+const A = 0.65;
+const POT_MARGIN = 0.4;
+const SLIDE_KEEP = 0.69;
+const SETTLE = 0.6;
+
+/** Cue speed at object-ball contact for a pot: enough that the object ball
+    reaches the pocket dOb away with margin, through a cut of cosine `cut`. */
+function contactSpeed(dOb, cut){
+    const vOb = Math.sqrt(A * (dOb + POT_MARGIN));
+    return vOb / (SLIDE_KEEP * Math.max(0.2, cut));
+}
+
+// Ball-centre "hug" lines when resting against a cushion (measured in-engine).
+const RAIL_Z = 0.6572;  // long rails at z = ±RAIL_Z
+const RAIL_X = 1.2889;  // short rails at x = ±RAIL_X
+const RAIL_STANDOFF = 0.055; // how far off the rail a ball still counts as a rail ball
+
 /**
  * Finds the best pottable shot from the current position using ghost-ball
  * geometry: to pot a ball into a pocket, the cue ball must arrive at the
@@ -51,8 +72,10 @@ class AimAssist {
         Snooker jaws are tight; billiards pockets take much wider approaches. */
     setMode(mode){
         const deg = a => Math.cos(a * Math.PI / 180);
+        // Windows verified against the in-engine acceptance maps: beyond these
+        // approach offsets the accepting band narrows to jaw-rattle territory.
         const limits = mode === 'billiards'
-            ? { corner: deg(50), side: deg(40) }
+            ? { corner: deg(42), side: deg(35) }
             : { corner: deg(35), side: deg(30) };
 
         for (const pocket of this.pockets){
@@ -61,8 +84,11 @@ class AimAssist {
     }
 
     /** True if a ball of diameter D swept from `from` along `dir` (unit 2D)
-        hits any ball (other than those in `exclude`) before travelling maxT. */
+        hits any ball (other than those in `exclude`) before travelling maxT.
+        A small margin is added: paths that merely graze another ball still
+        get deflected enough to miss a pot, so treat them as blocked. */
     sweepBlocked(from, dir, maxT, exclude){
+        const reach = D + 0.012;
         for (const ball of this.game.balls){
             if (ball.fallen || exclude.includes(ball)) continue;
             const wx = ball.mesh.position.x - from.x;
@@ -70,17 +96,40 @@ class AimAssist {
             const proj = wx * dir.x + wz * dir.z;
             if (proj <= 0) continue;
             const perpSq = wx * wx + wz * wz - proj * proj;
-            if (perpSq >= D * D) continue;
-            const t = proj - Math.sqrt(D * D - perpSq);
+            if (perpSq >= reach * reach) continue;
+            const t = proj - Math.sqrt(reach * reach - perpSq);
             if (t < maxT - 1e-4) return true;
         }
         return false;
     }
 
+    /** Effective aim point inside a pocket for an approach from C. Aiming at
+        the hole centre only works dead on the pocket line — the jaw wedges
+        block it for off-line approaches. Mapped in-engine: the accepting band
+        shifts ~1.35 mm/degree of approach offset for corners, ~1 mm/degree
+        (saturating at ±15 mm) for middles, in both table modes. */
+    pocketTarget(pocket, C){
+        let px = pocket.x, pz = pocket.z;
+        for (let i = 0; i < 2; i++){ // second pass stabilises short legs
+            let dx = px - C.x, dz = pz - C.z;
+            const len = Math.hypot(dx, dz) || 1;
+            dx /= len; dz /= len;
+            const alphaDeg = Math.atan2(
+                pocket.dir.x * dz - pocket.dir.z * dx,
+                pocket.dir.x * dx + pocket.dir.z * dz
+            ) * 180 / Math.PI;
+            const off = (pocket.corner
+                ? 1.35 * alphaDeg
+                : Math.max(-15, Math.min(15, alphaDeg))) / 1000;
+            px = pocket.x - dz * off;
+            pz = pocket.z + dx * off;
+        }
+        return { x: px, z: pz };
+    }
+
     evaluateDirect(ball, pocket, cue){
-        const Q = { x: cue.mesh.position.x, z: cue.mesh.position.z };
         const C = { x: ball.mesh.position.x, z: ball.mesh.position.z };
-        const P = { x: pocket.x, z: pocket.z };
+        const P = this.pocketTarget(pocket, C);
 
         let ux = P.x - C.x, uz = P.z - C.z;
         const distCP = Math.hypot(ux, uz);
@@ -91,32 +140,123 @@ class AimAssist {
         const approach = ux * pocket.dir.x + uz * pocket.dir.z;
         if (approach < pocket.minApproach) return null;
 
-        // Ghost ball position: one diameter behind the object ball
-        const G = { x: C.x - ux * D, z: C.z - uz * D };
+        // A near-rail ball heading along its rail into the corner belongs to
+        // evaluateRailShot, which knows the cushion-squeeze limits; the plain
+        // ghost line here would scrape the cushion and kick out.
+        if (pocket.corner){
+            if (Math.abs(C.z - Math.sign(C.z) * RAIL_Z) < RAIL_STANDOFF &&
+                Math.sign(pocket.z) === Math.sign(C.z) && Math.abs(uz) < 0.34) return null;
+            if (Math.abs(C.x - Math.sign(C.x) * RAIL_X) < RAIL_STANDOFF &&
+                Math.sign(pocket.x) === Math.sign(C.x) && Math.abs(ux) < 0.34) return null;
+        }
 
-        let ax = G.x - Q.x, az = G.z - Q.z;
-        const distQG = Math.hypot(ax, az);
-        if (distQG < 1e-3) return null;
-        ax /= distQG; az /= distQG;
+        // Ghost/cut/clearance math, including collision-throw compensation
+        const res = this.evaluateDirectLike(ball, { x: ux, z: uz }, cue, distCP);
+        if (!res) return null;
 
-        // Cut angle: the cue ball can only push the object ball forward
-        const cut = ax * ux + az * uz;
-        if (cut < 0.15) return null; // steeper than ~81 degrees: not makeable
-
-        // Cue ball path must be clear, object ball path must be clear
-        if (this.sweepBlocked(Q, { x: ax, z: az }, distQG, [cue, ball])) return null;
+        // Object ball path must be clear too
         if (this.sweepBlocked(C, { x: ux, z: uz }, distCP - 0.02, [cue, ball])) return null;
 
         return {
             ball, pocket,
             bank: false,
-            aimDir: { x: ax, z: az },
-            cut,
-            travel: distQG + distCP,
-            score: approach * cut * cut / (1 + distQG + distCP),
-            cuePath: [Q, G],
+            aimDir: res.aimDir,
+            cut: res.cut,
+            travel: res.distQG + distCP,
+            score: approach * res.cut * res.cut / (1 + res.distQG + distCP),
+            cuePath: [res.Q, res.G],
             objectPath: [C, P],
         };
+    }
+
+    /** Extra away-from-rail deflection when striking a ball pressed against a
+        cushion, by cut angle (degrees). Measured in-engine on hugging balls. */
+    static railSqueezeDeg(cutDeg){
+        const T = [[15, 0], [28, 6.2], [44, 6.9], [60, 7.4], [75, 14]];
+        if (cutDeg <= T[0][0]) return 0;
+        for (let i = 1; i < T.length; i++){
+            if (cutDeg <= T[i][0]){
+                const f = (cutDeg - T[i - 1][0]) / (T[i][0] - T[i - 1][0]);
+                return T[i - 1][1] + f * (T[i][1] - T[i - 1][1]);
+            }
+        }
+        return T[T.length - 1][1];
+    }
+
+    /** Pot for a ball sitting on/near a cushion, rolled ALONG the rail into
+        the adjacent corner pocket. Mapped in-engine: these drop when aimed
+        (near-)parallel to the rail — converging on the hug line at the jaw —
+        while aiming at the hole centre kicks them off the cushion. The rail
+        forgives thin contact, so the steep-cut limit doesn't apply. */
+    evaluateRailShot(ball, pocket, cue){
+        if (!pocket.corner) return null;
+        const C = { x: ball.mesh.position.x, z: ball.mesh.position.z };
+        const sx = Math.sign(pocket.x), sz = Math.sign(pocket.z);
+
+        // The two rails meeting at this corner. The target sits at the jaw on
+        // the hug line, pulled ~12 mm off the cushion: an error away from the
+        // rail still finds the jaw, but any push INTO the cushion kicks out.
+        const OFF = 0.012;
+        const candidates = [];
+        // long rail (z = ±RAIL_Z), running along x
+        const longStand = Math.abs(C.z - sz * RAIL_Z);
+        if (longStand < RAIL_STANDOFF && (pocket.x - C.x) * sx > 0.12){
+            // A hug-line run must not cross the middle pocket mouth
+            const nearX = Math.min(Math.abs(C.x), Math.abs(pocket.x));
+            if (!(C.x * pocket.x < 0 || nearX < 0.12)){
+                candidates.push({ x: pocket.x - sx * 0.05, z: sz * (RAIL_Z - OFF),
+                                  into: { x: 0, z: sz }, stand: longStand });
+            }
+        }
+        // short rail (x = ±RAIL_X), running along z
+        const shortStand = Math.abs(C.x - sx * RAIL_X);
+        if (shortStand < RAIL_STANDOFF && (pocket.z - C.z) * sz > 0.12){
+            // The short-wall jaw wedge is bigger, so it tolerates less error
+            candidates.push({ x: sx * (RAIL_X - OFF), z: pocket.z - sz * 0.05,
+                              into: { x: sx, z: 0 }, stand: shortStand, tol: 0.03 });
+        }
+
+        let best = null;
+        for (const T of candidates){
+            let ux = T.x - C.x, uz = T.z - C.z;
+            const dOb = Math.hypot(ux, uz);
+            if (dOb < 1e-6) continue;
+            ux /= dOb; uz /= dOb;
+
+            // Rail squeeze: a ball hit while pressed against the cushion
+            // deflects AWAY from the rail beyond normal throw (measured ~6-7°
+            // for mid cuts, ~14° very thin, fading with stand-off). Aiming
+            // deeper into the cushion only amplifies the kick, so it can't be
+            // compensated — it bounds which rail shots are makeable at all:
+            // shallow cuts from anywhere, steeper ones only close to the jaw.
+            const gx0 = C.x - ux * D, gz0 = C.z - uz * D;
+            let a0x = gx0 - cue.mesh.position.x, a0z = gz0 - cue.mesh.position.z;
+            const a0len = Math.hypot(a0x, a0z) || 1;
+            a0x /= a0len; a0z /= a0len;
+            const cut0 = Math.acos(Math.max(-1, Math.min(1, a0x * ux + a0z * uz))) * 180 / Math.PI;
+            const squeeze = AimAssist.railSqueezeDeg(cut0) * Math.max(0, 1 - T.stand / RAIL_STANDOFF);
+            const lateralMiss = Math.tan(squeeze * Math.PI / 180) * dOb;
+            if (lateralMiss > (T.tol || 0.045)) continue;
+
+            // Thinner than ~75° can't carry enough pace even at full power
+            const res = this.evaluateDirectLike(ball, { x: ux, z: uz }, cue, dOb, 0.25);
+            if (!res) continue;
+            if (this.sweepBlocked(C, { x: ux, z: uz }, dOb - 0.02, [cue, ball])) continue;
+
+            const shot = {
+                ball, pocket,
+                bank: false, rail: true,
+                aimDir: res.aimDir,
+                cut: res.cut,
+                travel: res.distQG + dOb,
+                // Below a clean open pot of the same shape, above a bank
+                score: 0.5 * res.cut * res.cut / (1 + res.distQG + dOb),
+                cuePath: [res.Q, res.G],
+                objectPath: [C, { x: pocket.x, z: pocket.z }],
+            };
+            if (!best || shot.score > best.score) best = shot;
+        }
+        return best;
     }
 
     evaluateBank(ball, pocket, cushion, cue){
@@ -149,7 +289,8 @@ class AimAssist {
         if (cushion.axis === 'z' && Math.abs(H.x) > Table.LENGTH / 2 - 0.1) return null;
         if (cushion.axis === 'x' && Math.abs(H.z) > Table.WIDTH / 2 - 0.1) return null;
 
-        const result = this.evaluateDirectLike(ball, { x: ux, z: uz }, cue);
+        // distCM ≈ the object ball's full two-leg run (cushion mirror geometry)
+        const result = this.evaluateDirectLike(ball, { x: ux, z: uz }, cue, distCM);
         if (!result) return null;
 
         // Both legs of the object ball's journey must be clear
@@ -175,19 +316,51 @@ class AimAssist {
         };
     }
 
-    /** Shared ghost/cut/clearance math for a desired object-ball direction. */
-    evaluateDirectLike(ball, u, cue){
+    /** Shared ghost/cut/clearance math for a desired object-ball direction.
+        Compensates for collision throw: the engine deflects the object ball
+        a little toward the cut side (a lot, at slow contact speeds), so the
+        ghost target is rotated the other way and the thrown departure lands
+        on the intended line. dOb is the object ball's run to its target,
+        used to estimate the contact speed the pot will be played at.
+        minCut relaxes the cut limit for rail shots, where the cushion
+        forgives the thin-contact error that dooms steep open-table cuts. */
+    evaluateDirectLike(ball, u, cue, dOb = 1, minCut = 0.45){
         const Q = { x: cue.mesh.position.x, z: cue.mesh.position.z };
         const C = { x: ball.mesh.position.x, z: ball.mesh.position.z };
-        const G = { x: C.x - u.x * D, z: C.z - u.z * D };
 
+        // First pass with the pure ghost line to find the cut angle and side
+        let G = { x: C.x - u.x * D, z: C.z - u.z * D };
         let ax = G.x - Q.x, az = G.z - Q.z;
-        const distQG = Math.hypot(ax, az);
+        let distQG = Math.hypot(ax, az);
         if (distQG < 1e-3) return null;
         ax /= distQG; az /= distQG;
 
-        const cut = ax * u.x + az * u.z;
-        if (cut < 0.15) return null;
+        let cut = ax * u.x + az * u.z;
+        // Steeper than ~63°: in-engine these rattle or miss more often than
+        // they drop (throw grows fast and thin contact amplifies any error),
+        // so don't recommend them — except along a rail (see minCut).
+        if (cut < minCut) return null;
+
+        const side = -Math.sign(ax * u.z - az * u.x) || 0;
+        const cutDeg = Math.acos(Math.min(1, cut)) * 180 / Math.PI;
+        const vContact = contactSpeed(dOb, cut);
+        const phi = -side * Ball.throwDeg(cutDeg, vContact) * Math.PI / 180;
+        const cp = Math.cos(phi), sp = Math.sin(phi);
+        const tx = u.x * cp - u.z * sp;
+        const tz = u.x * sp + u.z * cp;
+
+        // Second pass with the compensated departure direction
+        G = { x: C.x - tx * D, z: C.z - tz * D };
+        // The cue ball must be able to occupy the ghost position — reject
+        // contact points that sit inside a cushion.
+        if (Math.abs(G.x) > RAIL_X + 0.002 || Math.abs(G.z) > RAIL_Z + 0.002) return null;
+        ax = G.x - Q.x; az = G.z - Q.z;
+        distQG = Math.hypot(ax, az);
+        if (distQG < 1e-3) return null;
+        ax /= distQG; az /= distQG;
+
+        cut = ax * u.x + az * u.z;
+        if (cut < minCut) return null;
         if (this.sweepBlocked(Q, { x: ax, z: az }, distQG, [cue, ball])) return null;
 
         return { aimDir: { x: ax, z: az }, cut, distQG, Q, G };
@@ -208,6 +381,8 @@ class AimAssist {
             for (const pocket of this.pockets){
                 const c = this.evaluateDirect(ball, pocket, cue);
                 if (c && (!best || c.score > best.score)) best = c;
+                const r = this.evaluateRailShot(ball, pocket, cue);
+                if (r && (!best || r.score > best.score)) best = r;
             }
         }
 
@@ -233,14 +408,12 @@ class AimAssist {
         const q = best.cuePath[0], g = best.cuePath[1];
         const dCue = Math.hypot(g.x - q.x, g.z - q.z);
         const dOb = Math.max(0.1, best.travel - dCue);
-        const A = 0.65;                      // v² eaten per metre of roll at pot pace
-        const vOb = Math.sqrt(A * (dOb + 0.4));
-        const vCue = vOb / (0.69 * Math.max(0.3, best.cut));
-        const vLaunch = Math.sqrt(vCue * vCue + A * dCue) / 0.6;
+        const vCue = contactSpeed(dOb, best.cut); // same pace the aim assumed
+        const vLaunch = Math.sqrt(vCue * vCue + A * dCue) / SETTLE;
         // Cap the suggested power: hard shots rattle out of tight pockets.
         // 1.5 is the max shot impulse (see StrengthBar).
         best.power = Math.min(0.85, vLaunch * Ball.MASS / 1.5);
-        best.label = `${best.ball.id} ball → ${best.pocket.name}${best.bank ? ' (bank)' : ''}`;
+        best.label = `${best.ball.id} ball → ${best.pocket.name}${best.bank ? ' (bank)' : ''}${best.rail ? ' (along the rail)' : ''}`;
 
         this.drawShot(best);
 

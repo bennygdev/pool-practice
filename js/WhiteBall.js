@@ -328,9 +328,19 @@ class WhiteBall extends Ball{
             this.dot.visible = true;
 
             if (this.showTargetLine){
-                // The object ball departs along the line ghost-center -> ball-center
-                const ux = (cx - gx) / D;
-                const uz = (cz - gz) / D;
+                // The object ball departs along the line ghost-center -> ball-center,
+                // rotated by the engine's collision throw so the line shows where
+                // it will actually go (AimAssist compensates with the same curve).
+                let ux = (cx - gx) / D;
+                let uz = (cz - gz) / D;
+                const cutCos = Math.max(-1, Math.min(1, dx * ux + dz * uz));
+                const side = -Math.sign(dx * uz - dz * ux) || 0;
+                // Strength isn't known while aiming; assume typical pot pace.
+                const phi = side * Ball.throwDeg(Math.acos(cutCos) * 180 / Math.PI, 1.5) * Math.PI / 180;
+                const cp = Math.cos(phi), sp = Math.sin(phi);
+                const twx = ux * cp - uz * sp;
+                uz = ux * sp + uz * cp;
+                ux = twx;
 
                 this.targetLine.position.set(cx, Ball.RADIUS, cz);
                 this.targetLine.rotation.y = Math.atan2(-ux, -uz);

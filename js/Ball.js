@@ -12,11 +12,41 @@ class Ball{
     // Tuned together with the max shot impulse (StrengthBar): balls launch
     // slower but the cloth brakes gently, so they cover the same realistic
     // distance with a long, lazy roll-out instead of raw speed.
-    static ROLL_DECEL = 0.11;
+    static ROLL_DECEL = 0.10;
     // Constant decay (rad/s²) of spin that isn't clean rolling — the cloth's
     // drilling friction. Kills leftover twirl so balls actually sleep, without
     // braking a rolling ball; big english still survives to the cushion.
     static SPIN_DECEL = 10;
+
+    // Collision "throw": the contact solve deflects the object ball toward the
+    // cut side, off the pure ghost-ball line — strongly at slow speed (up to
+    // ~16° for a slow 70° cut), mildly (even slightly negative) when fast.
+    // Measured in-engine on a grid of cut angle × cue contact speed; both
+    // AimAssist and the aiming guide correct with a bilinear lookup into it.
+    static THROW_SPEEDS = [0.77, 1.5, 2.76, 4.53];       // m/s at contact
+    static THROW_CUTS = [10, 25, 40, 55, 70];            // degrees
+    static THROW_GRID = [ // [cut][speed] -> throw in degrees
+        [1.23, 0.93, 0.55, 0.95],
+        [3.26, 2.33, -0.08, 0.90],
+        [5.88, 2.54, -0.61, 0.99],
+        [9.67, 3.53, -0.49, 1.35],
+        [15.98, 6.92, 1.49, 2.56]
+    ];
+
+    static throwDeg(cutDeg, speed){
+        const S = Ball.THROW_SPEEDS, C = Ball.THROW_CUTS, G = Ball.THROW_GRID;
+        if (cutDeg <= 0) return 0;
+        const v = Math.min(Math.max(speed, S[0]), S[S.length - 1]);
+        let si = 0;
+        while (si < S.length - 2 && v > S[si + 1]) si++;
+        const sf = (v - S[si]) / (S[si + 1] - S[si]);
+        const row = ci => G[ci][si] + sf * (G[ci][si + 1] - G[ci][si]);
+        if (cutDeg <= C[0]) return row(0) * cutDeg / C[0]; // taper to 0 head-on
+        let ci = 0;
+        while (ci < C.length - 2 && cutDeg > C[ci + 1]) ci++;
+        const cf = Math.min(1, (cutDeg - C[ci]) / (C[ci + 1] - C[ci]));
+        return row(ci) + cf * (row(ci + 1) - row(ci));
+    }
     
     constructor(game, x, z, id=0) {
         this.id = id;
