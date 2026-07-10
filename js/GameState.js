@@ -1,6 +1,7 @@
 import { GameUI } from './GameUI.js';
 import { AimAssist } from './AimAssist.js';
 import { FreeCam } from './FreeCam.js';
+import { SpinControl } from './SpinControl.js';
 import { Vector3, Raycaster, Vector2 } from '../../libs/three137/three.module.js';
 
 const Y_AXIS = new Vector3(0, 1, 0);
@@ -15,6 +16,7 @@ class GameState{
       this.aimAssist = new AimAssist(game);
       this.freeCam = new FreeCam(game);
       game.freeCam = this.freeCam;
+      this.spinControl = new SpinControl((x, y) => this.game.cueball.setSpin(x, y));
 
       this.state = 'notstarted';
       this.charging = false;
@@ -65,6 +67,7 @@ class GameState{
         this.freeCam.disable();
         this.ui.hide('freecamControls');
         this.ui.show('mobileControls');
+        this.ui.show('spinControl');
         btn.textContent = 'Free Cam';
         btn.classList.remove('active');
         this.ui.log('Free cam off');
@@ -73,8 +76,9 @@ class GameState{
         this.aimAssist.clear();
         this.freeCam.enable();
         this.ui.show('freecamControls');
-        // The aim pad is useless (and overlaps the fly pad) while placing.
+        // The aim pad and spin control aren't useful while placing the ball.
         this.ui.hide('mobileControls');
+        this.ui.hide('spinControl');
         btn.textContent = 'Exit Cam';
         btn.classList.add('active');
         this.ui.log('Free cam — move to look, drag the cue ball to place it');
@@ -121,6 +125,7 @@ class GameState{
     startGame(){
       if (this.freeCam.enabled) this.toggleFreeCam();
       this.game.reset();
+      this.spinControl.setSpin(0, 0); // centre-ball each new rack
       this.aimAssist.clear();
       this.ballsOnTable = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15];
       this.charging = false;
@@ -184,7 +189,7 @@ class GameState{
     onClick( evt ){
       if (this.state !== 'playing' || this.freeCam.enabled) return;
       // Ignore clicks on UI elements
-      if (evt.target.closest('button') || evt.target.closest('#help') || evt.target.closest('.gamelog')) return;
+      if (evt.target.closest('button') || evt.target.closest('#help') || evt.target.closest('.gamelog') || evt.target.closest('#spinControl')) return;
 
       if (this.charging){
         this.releaseShot();

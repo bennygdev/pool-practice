@@ -225,10 +225,21 @@ class AimAssist {
         if (!best) return null;
 
         best.cutDeg = Math.round(Math.acos(Math.min(1, best.cut)) * 180 / Math.PI);
+        // Work the needed power backwards through the measured loss chain:
+        // object ball must arrive at the pocket with ~0.4 m of roll to spare;
+        // it keeps ~5/7 of what the collision gives it (slide phase), the
+        // collision transfers cosθ of the cue's speed, the cue loses to cloth
+        // over its leg, and the strike itself settles to ~0.6 of launch speed.
+        const q = best.cuePath[0], g = best.cuePath[1];
+        const dCue = Math.hypot(g.x - q.x, g.z - q.z);
+        const dOb = Math.max(0.1, best.travel - dCue);
+        const A = 0.65;                      // v² eaten per metre of roll at pot pace
+        const vOb = Math.sqrt(A * (dOb + 0.4));
+        const vCue = vOb / (0.69 * Math.max(0.3, best.cut));
+        const vLaunch = Math.sqrt(vCue * vCue + A * dCue) / 0.6;
         // Cap the suggested power: hard shots rattle out of tight pockets.
-        // Rescaled after the max-impulse boost so recommended pots still arrive
-        // at the same calibrated pace rather than 36% harder.
-        best.power = Math.min(0.66, 0.26 + 0.16 * best.travel);
+        // 1.5 is the max shot impulse (see StrengthBar).
+        best.power = Math.min(0.85, vLaunch * Ball.MASS / 1.5);
         best.label = `${best.ball.id} ball → ${best.pocket.name}${best.bank ? ' (bank)' : ''}`;
 
         this.drawShot(best);

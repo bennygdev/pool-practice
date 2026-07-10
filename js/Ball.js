@@ -5,6 +5,18 @@ class Ball{
     static RADIUS = 0.05715 / 2;
     static MASS = 0.17;
     static MATERIAL = new CANNON.Material("ballMaterial");
+    // Constant rolling resistance of the cloth (m/s²). Real cloth decelerates a
+    // rolling ball at a near-constant rate, so distance scales with v² — hard
+    // shots run much further than soft ones. Exponential damping alone can't do
+    // that (it punishes speed), so damping is kept low and this does the work.
+    // Tuned together with the max shot impulse (StrengthBar): balls launch
+    // slower but the cloth brakes gently, so they cover the same realistic
+    // distance with a long, lazy roll-out instead of raw speed.
+    static ROLL_DECEL = 0.11;
+    // Constant decay (rad/s²) of spin that isn't clean rolling — the cloth's
+    // drilling friction. Kills leftover twirl so balls actually sleep, without
+    // braking a rolling ball; big english still survives to the cushion.
+    static SPIN_DECEL = 10;
     
     constructor(game, x, z, id=0) {
         this.id = id;
@@ -55,15 +67,38 @@ class Ball{
         material: Ball.MATERIAL
       });
     
-      // Rolling resistance of the cloth. Lower = longer glide.
-      body.linearDamping = body.angularDamping = 0.52;
+      // Light exponential drag only — the cloth's real braking is the constant
+      // ROLL_DECEL applied in update(). Together they keep a gentle
+      // end-of-roll glide while letting fast shots carry properly.
+      body.linearDamping = body.angularDamping = 0.1;
       body.allowSleep = true;
 
       // Sleep parameters
-      body.sleepSpeedLimit = 0.1; // m/s — only sleep when the ball has visibly stopped
+      body.sleepSpeedLimit = 0.06; // m/s — let the final creep play out before sleeping
       body.sleepTimeLimit = 0.5; // Body falls asleep after 0.5s below the speed limit
     
       return body;
+    }
+
+    /** Equirect canvas texture for the cue ball: cream base, six red dots
+        spread over the sphere (Aramith practice-ball style). Built once. */
+    static cueBallTexture(){
+      if (Ball._cueTex) return Ball._cueTex;
+      const canvas = document.createElement('canvas');
+      canvas.width = 256; canvas.height = 128;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#ffeecd';
+      ctx.fillRect(0, 0, 256, 128);
+      ctx.fillStyle = '#c22323';
+      // (u, v) pairs kept off the poles where equirect mapping smears.
+      const dots = [[0.08, 0.48], [0.33, 0.30], [0.58, 0.52], [0.83, 0.33], [0.21, 0.72], [0.70, 0.75]];
+      for (const [u, v] of dots){
+        ctx.beginPath();
+        ctx.arc(u * 256, v * 128, 5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      Ball._cueTex = new THREE.CanvasTexture(canvas);
+      return Ball._cueTex;
     }
 
     createMesh (scene) {
@@ -80,7 +115,10 @@ class Ball{
         });
 
         if (this.id == 0) {
-          material.color.setHex( 0xffeecd);
+          // Practice ("measle") cue ball: small red dots make spin readable —
+          // without them a plain sphere shows no rotation at all, so draw and
+          // follow look like the ball sliding around by remote control.
+          material.map = Ball.cueBallTexture();
         }
   
         if (this.id>0){
@@ -114,12 +152,50 @@ class Ball{
     update(dt){
         if (this.fallen) return;
 
+        this.applyRollingResistance(Math.min(dt || 1 / 60, 0.05));
+
         this.mesh.position.copy(this.rigidBody.position);
         this.mesh.quaternion.copy(this.rigidBody.quaternion);
       
         // Has the ball fallen into a hole?
         if (this.rigidBody.position.y < -Ball.RADIUS && !this.fallen) {
           this.onEnterHole();
+        }
+    }
+
+    /** Constant cloth rolling resistance plus drilling friction. The linear
+        slow-down scales v and the matching rolling spin together so the
+        floor-contact friction doesn't fight it; separately, any spin that
+        isn't clean rolling (side english, leftover twirl once the ball has
+        stopped) decays at a constant rate so balls settle and sleep. */
+    applyRollingResistance(dt){
+        const body = this.rigidBody;
+        if (body.sleepState === CANNON.Body.SLEEPING) return;
+        if (body.position.y > Ball.RADIUS * 1.2) return; // airborne / dropping into a pocket
+
+        const v = body.velocity;
+        const av = body.angularVelocity;
+        const speed = Math.hypot(v.x, v.z);
+
+        if (speed > 1e-4){
+            const f = Math.max(0, 1 - (Ball.ROLL_DECEL * dt) / speed);
+            v.x *= f;
+            v.z *= f;
+            av.x *= f;
+            av.z *= f;
+        }
+
+        // Spin not explained by rolling: ω_roll = (v.z, 0, -v.x) / R
+        const R = Ball.RADIUS;
+        const rx = av.x - v.z / R;
+        const ry = av.y;
+        const rz = av.z + v.x / R;
+        const rMag = Math.hypot(rx, ry, rz);
+        if (rMag > 1e-4){
+            const g = Math.max(0, 1 - (Ball.SPIN_DECEL * dt) / rMag);
+            av.x = v.z / R + rx * g;
+            av.y = ry * g;
+            av.z = -v.x / R + rz * g;
         }
     }
 }

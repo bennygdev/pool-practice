@@ -51,10 +51,12 @@ class StrengthBar{
 		}
 	}
 
-	// Max impulse (N·s). At ball mass 0.17kg this is ~11 m/s at full power,
-	// a proper hard break; the cloth damping bleeds it back over distance.
+	// Max impulse (N·s). At ball mass 0.17kg this is ~8.8 m/s at full power.
+	// Tuned together with Ball.ROLL_DECEL: balls launch at a natural pace and
+	// the low cloth resistance carries them the realistic distance instead.
+	// (AimAssist converts recommended power with this same 1.5 figure.)
 	get strength(){
-		return this._strength * 1.9;
+		return this._strength * 1.5;
 	}
 
 	set strength(strength){

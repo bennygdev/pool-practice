@@ -24,8 +24,185 @@ class WhiteBall extends Ball{
         this.raycaster = new THREE.Raycaster();
 
         this.tmpVec = new THREE.Vector3();
+        this.tmpQuat = new THREE.Quaternion();
+        this.spinOverlay = new THREE.Quaternion();
+
+        // Contact point for the next strike, as a fraction (-1..1) of the ball
+        // radius. y = vertical (follow / draw), x = horizontal (side english).
+        // (0,0) is a dead-centre hit and behaves exactly as before.
+        this.spin = { x: 0, y: 0 };
+
+        // Follow / draw model. cannon-es can't carry real top/back spin through
+        // a shot (its friction solver kills backspin in a few cm and wipes spin
+        // on contact), so the vertical tip contact is modelled by hand the way
+        // the real thing works:
+        //
+        //   1. At the strike, the tip offset sets the surface slip u = ωR − v.
+        //      Centre ball starts sliding (u = −v); above centre less so or
+        //      overspinning; below centre with backspin.
+        //   2. While the cue travels, cloth sliding friction erodes u toward 0
+        //      (natural roll) at a constant rate — so draw dies with distance,
+        //      and a long centre-ball shot arrives *rolling*, not sliding.
+        //   3. At first object-ball contact, the cue keeps its tangential
+        //      component (v·sin²θ of the travel direction survives a cut) and
+        //      its spin: the cloth then converts ωR into velocity at the
+        //      standard 2/7 rolling factor. Stun close = dead stop; centre far
+        //      = gentle follow; max draw ≈ half the impact speed. Nothing can
+        //      exceed the speed the shot brought in.
+        this.shotDir = new CANNON.Vec3(1, 0, 0); // travel dir at impact (follow/draw axis)
+        this.spinArmed = false;        // waiting for this shot's first object contact
+        this.followDrawActive = false; // currently easing the cue toward its target
+        this.fdTangent = 0;            // m/s along shotDir surviving the cut (stun part)
+        this.fdSpin = 0;               // m/s along shotDir added by spin (+follow, -draw)
+        this.followDrawDelay = 0;      // grab delay: stun shows first, then spin bites
+        this.spinRatio = 1;            // ωR / v along the shot line (1 = natural roll)
+
+        this.SPIN_RATIO = 2.5;         // ωR per unit v per unit tip offset (solid sphere)
+        this.MAX_TIP = 0.7;            // max vertical tip offset as a fraction of R
+        this.ROLL_GAIN = 2 / 7;        // spin-to-velocity conversion once the cloth grips
+        this.SPIN_CAP = 1.2;           // m/s ceiling on the spin contribution — keeps hard
+                                       // shots from slingshotting the cue around the table
+        this.SLIP_DECEL = 5.0;         // m/s² sliding friction eroding spin toward natural roll
+        this.SLIP_ACCEL = 4.0;         // m/s² the cloth accelerates the cue after contact
+        this.SLIP_TIME = 0.7;          // max seconds — the grab finishes near the contact
+                                       // point instead of steering the cue downstream
+        this.GRAB_DELAY = 0.12;        // s of pure stun before the spin term kicks in
+
+        this.rigidBody.addEventListener('collide', (e) => this.onCollide(e));
 
         this.game = game;
+    }
+
+    onCollide(e){
+        const other = e.body;
+        const isObjectBall = this.game.balls.some(b => b.rigidBody === other && b !== this);
+
+        if (this.spinArmed && isObjectBall){
+            // Read now — the event fires before the solver, so velocity is the
+            // true incoming speed (the energy budget for everything after).
+            const v = this.rigidBody.velocity;
+            const speed = Math.hypot(v.x, v.z);
+            if (speed < 0.02) return;
+
+            this.spinArmed = false; // only the first object ball sets the outcome
+
+            // Travel direction at impact (not the original aim — the cue may
+            // have clipped a cushion first). This is the axis follow/draw and
+            // the surviving tangential motion act along.
+            const dirX = v.x / speed, dirZ = v.z / speed;
+            this.shotDir.set(dirX, 0, dirZ);
+
+            // Hit fullness from the line of centres: cosθ = 1 full ball,
+            // -> 0 the thinnest of cuts.
+            const p = this.rigidBody.position;
+            let nx = other.position.x - p.x, nz = other.position.z - p.z;
+            const nLen = Math.hypot(nx, nz) || 1;
+            nx /= nLen; nz /= nLen;
+            const cosT = Math.max(0, nx * dirX + nz * dirZ);
+            const cos2 = cosT * cosT, sin2 = 1 - cos2;
+
+            // Spin at impact: the ratio the stroke set, eroded toward natural
+            // roll during travel. The spin contribution is capped so follow and
+            // draw stay a positional tool at any power — it can never exceed
+            // half the impact speed (energy sanity) nor the flat SPIN_CAP.
+            const wR = this.spinRatio * speed;
+            const spinTerm = this.ROLL_GAIN * wR * cos2;
+
+            // Tangential survival on a cut (instant, it's just the collision
+            // geometry) + the spin term, which bites after a short grab delay.
+            this.fdTangent = speed * sin2;
+            this.fdSpin = Math.max(-this.SPIN_CAP, Math.min(this.SPIN_CAP, spinTerm));
+            this.followDrawDelay = this.GRAB_DELAY;
+            this.followDrawTimer = this.SLIP_TIME;
+            this.followDrawActive = true;
+
+            // Our model owns the cue's follow/draw from here. Wipe the engine's
+            // own rolling spin (keep side english about y) — otherwise the floor
+            // friction converts it back into forward speed after the brake ends
+            // and every hard stun turns into a phantom follow.
+            const av = this.rigidBody.angularVelocity;
+            av.x = 0;
+            av.z = 0;
+        } else if (this.followDrawActive &&
+                   (isObjectBall || (other.material && other.material.name === 'wallMaterial'))){
+            // Hit a cushion or a second ball mid-screw — hand back to normal
+            // physics; easing back to the old target after another collision
+            // would inject energy the shot no longer has. (The floor also fires
+            // collide events; those must NOT cancel the screw.)
+            this.followDrawActive = false;
+        }
+    }
+
+    /** Ease the cue's speed along the shot line toward the follow/draw target at
+        a fixed acceleration, so it builds up smoothly instead of snapping. Runs
+        only for the slip duration set at contact. For the first GRAB_DELAY
+        seconds only the stun (tangential) part is chased, so a screw shot
+        visibly checks up before the spin takes it back — like the real thing. */
+    updateFollowDraw(dt){
+        if (!this.followDrawActive) return;
+        this.followDrawTimer -= dt;
+        this.followDrawDelay -= dt;
+
+        const target = this.fdTangent + (this.followDrawDelay <= 0 ? this.fdSpin : 0);
+        const finalTarget = this.fdTangent + this.fdSpin;
+
+        const v = this.rigidBody.velocity;
+        const along = v.x * this.shotDir.x + v.z * this.shotDir.z;
+        const diff = target - along;
+
+        // A stop (target ~0) keeps braking for the full slip time so the cue
+        // can't creep forward; follow/draw hand back to natural rolling as soon
+        // as they've built up to their target.
+        const isStop = Math.abs(finalTarget) < 0.05;
+        if (this.followDrawTimer <= 0 ||
+            (!isStop && this.followDrawDelay <= 0 && Math.abs(diff) < 0.05)){
+            this.followDrawActive = false;
+            return;
+        }
+
+        const step = Math.sign(diff) * Math.min(Math.abs(diff), this.SLIP_ACCEL * dt);
+        v.x += this.shotDir.x * step;
+        v.z += this.shotDir.z * step;
+        this.rigidBody.wakeUp();
+    }
+
+    setSpin(x, y){
+        this.spin.x = Math.max(-1, Math.min(1, x));
+        this.spin.y = Math.max(-1, Math.min(1, y));
+    }
+
+    /** The physics body can't carry the modelled top/back spin, so the mesh
+        would slide dead-faced and then reverse — which reads as fake. Overlay
+        the slip spin on the mesh only: before contact, the difference between
+        the modelled spin and natural roll; after contact, the spin still
+        waiting to be converted into follow/draw, unwinding as it converts.
+        The overlay accumulates in its own quaternion because super.update()
+        rewrites the mesh orientation from the body every frame. */
+    applyVisualSpin(dt){
+        const v = this.rigidBody.velocity;
+        const speed = Math.hypot(v.x, v.z);
+        let omega = 0, dirX = 0, dirZ = 0;
+
+        if (this.spinArmed && speed > 0.05){
+            dirX = v.x / speed; dirZ = v.z / speed;
+            omega = (this.spinRatio - 1) * speed / Ball.RADIUS;
+        } else if (this.followDrawActive){
+            dirX = this.shotDir.x; dirZ = this.shotDir.z;
+            const along = v.x * dirX + v.z * dirZ;
+            // Remaining slip: 7/2 is the inverse of the 2/7 conversion gain.
+            omega = (this.fdTangent + this.fdSpin - along) * 3.5 / Ball.RADIUS;
+        }
+
+        if (omega !== 0){
+            // Cap so the texture doesn't strobe at render rates.
+            omega = Math.max(-40, Math.min(40, omega));
+            // Forward roll for travel along (dirX, dirZ) is about (dirZ, 0, -dirX).
+            this.tmpVec.set(dirZ, 0, -dirX);
+            this.tmpQuat.setFromAxisAngle(this.tmpVec, omega * dt);
+            this.spinOverlay.premultiply(this.tmpQuat);
+        }
+
+        this.mesh.quaternion.premultiply(this.spinOverlay);
     }
 
     createLine(color) {
@@ -55,6 +232,28 @@ class WhiteBall extends Ball{
 
     update(dt) {
         super.update(dt);
+
+        const step = Math.min(dt || 1 / 60, 0.05);
+
+        this.applyVisualSpin(step);
+
+        // Cloth sliding friction pulls the spin ratio toward natural roll (1)
+        // while the cue travels — this is what makes draw fade with distance
+        // (and with soft shots) and long centre-ball shots arrive rolling.
+        // The erosion is a fixed surface-speed rate, so it takes longer to eat
+        // through the slip of a hard shot (draw carries further with power).
+        if (this.spinArmed && this.spinRatio !== 1){
+            const v = this.rigidBody.velocity;
+            const speed = Math.hypot(v.x, v.z);
+            if (speed > 0.05){
+                const erode = this.SLIP_DECEL * step / speed;
+                this.spinRatio = this.spinRatio < 1
+                    ? Math.min(1, this.spinRatio + erode)
+                    : Math.max(1, this.spinRatio - erode);
+            }
+        }
+
+        this.updateFollowDraw(step);
 
         //update the aiming guides if we're not moving
         if (this.rigidBody.sleepState == CANNON.Body.SLEEPING) {
@@ -167,12 +366,36 @@ class WhiteBall extends Ball{
     hit(strength) {
         this.rigidBody.wakeUp();
 
+        // Shot direction, flattened to the table plane.
+        const dir = new CANNON.Vec3(this.forward.x, 0, this.forward.z);
+        dir.normalize();
+
         const impulse = new CANNON.Vec3();
-        impulse.copy(this.forward);
-        impulse.y = 0;
-        impulse.normalize();
-        impulse.scale(strength, impulse);
-        this.rigidBody.applyImpulse(impulse, new CANNON.Vec3());
+        dir.scale(strength, impulse);
+
+        // Only side english is applied as real spin at strike (a horizontal tip
+        // offset), because that spin about the vertical axis survives to affect
+        // cushion rebounds. Vertical (follow/draw) spin is NOT applied here — the
+        // engine would just destroy it during travel — it is modelled at contact
+        // instead (see onCollide / updateFollowDraw).
+        const R = Ball.RADIUS;
+        const MAX_OFFSET = 0.7 * R; // past this a real cue would miscue
+        const right = new CANNON.Vec3(-dir.z, 0, dir.x); // shot dir rotated +90°
+        const offset = new CANNON.Vec3(
+            right.x * this.spin.x * MAX_OFFSET,
+            0,
+            right.z * this.spin.x * MAX_OFFSET
+        );
+
+        this.rigidBody.applyImpulse(impulse, offset);
+
+        // Arm the follow/stop/draw for this shot's first object-ball contact.
+        // The vertical tip offset sets the initial ωR/v ratio: centre = 0
+        // (sliding, no spin), top = up to +1.75 (overspin), bottom = backspin.
+        this.shotDir.copy(dir);
+        this.spinRatio = this.SPIN_RATIO * this.MAX_TIP * this.spin.y;
+        this.spinArmed = true;
+        this.followDrawActive = false;
     }
 
     //Resets the position to this.startPosition
@@ -180,6 +403,9 @@ class WhiteBall extends Ball{
         this.rigidBody.velocity = new CANNON.Vec3(0);
         this.rigidBody.angularVelocity = new CANNON.Vec3(0);
         this.rigidBody.position.copy(this.startPosition);
+        this.spinArmed = false;
+        this.followDrawActive = false;
+        this.spinRatio = 1;
         this.game.updateUI({ event:'whitedrop' });
     }
 }

@@ -235,20 +235,30 @@ class Game {
     setCollisionBehaviour(world) {
         // Ball-ball contact: phenolic balls are slick and very elastic.
         // Restitution set near the real ~0.94 COR; the solver bleeds a little,
-        // so effective transfer lands around 0.85 at speed.
-        world.defaultContactMaterial.friction = 0.06;
+        // so effective transfer lands around 0.85 at speed. Friction kept very
+        // low: at 0.06 it threw the object ball ~4° off the ghost-ball line the
+        // aiming guides promise, which rattled true-aimed pots out of tight
+        // pockets.
+        world.defaultContactMaterial.friction = 0.015;
         world.defaultContactMaterial.restitution = 0.94;
 
+        // Note: cannon's friction solve acts like a constraint at this step
+        // rate — a struck ball settles to ~0.6 of launch speed and full roll
+        // within a frame or two, at ANY friction value. Lowering this to 0.25
+        // was tried and only worsened cushion retention (74% → 54%); keep 0.7.
         const ball_floor = new CANNON.ContactMaterial(
             Ball.MATERIAL,
             Table.FLOOR_MATERIAL,
             { friction: 0.7, restitution: 0.1 }
         );
 
+        // Cushion rebound. With the solver's own losses on top, these values
+        // land at ~65% speed retained on a straight-in bounce, matching real
+        // rail efficiency; the old 0.4/0.8 pairing measured only ~50%.
         const ball_wall = new CANNON.ContactMaterial(
             Ball.MATERIAL,
             Table.WALL_MATERIAL,
-            { friction: 0.4, restitution: 0.8 }
+            { friction: 0.25, restitution: 0.85 }
         );
 
         world.addContactMaterial(ball_floor);
@@ -390,7 +400,7 @@ class Game {
         // so physics speed is independent of the display refresh rate. At the
         // 1/480 step, 30 substeps keeps up with real time down to ~16fps.
         this.world.step(this.world.fixedTimeStep, dt, 30);
-        this.balls.forEach(ball => ball.update());
+        this.balls.forEach(ball => ball.update(dt));
         this.renderer.render(this.scene, this.camera);
     }
 }

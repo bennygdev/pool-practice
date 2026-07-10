@@ -25,6 +25,7 @@ class GameUI{
     this.show('modeBtn');
     this.show('freecamBtn');
     this.show('mobileControls');
+    this.show('spinControl');
     const btn = document.getElementById('playBtn');
     btn.textContent = 'Re-rack';
     btn.classList.add('small');

@@ -86,6 +86,52 @@ body{
   background-color: #9900aa;
 }
 
+/* Cue-ball spin selector, bottom-right during normal play. */
+#spinControl {
+  position: absolute;
+  right: 14px;
+  bottom: 84px;
+  z-index: 11;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 8px;
+  border-radius: 10px;
+  background-color: rgba(0, 0, 0, 0.4);
+  touch-action: none;
+}
+
+#spinCanvas {
+  width: 96px;
+  height: 96px;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+#spinPresets {
+  display: flex;
+  gap: 4px;
+}
+
+#spinPresets button {
+  border: none;
+  border-radius: 6px;
+  padding: 4px 6px;
+  font-size: 11px;
+  color: #fff;
+  background-color: rgba(255, 255, 255, 0.16);
+}
+
+#spinPresets button:active {
+  background-color: rgba(255, 255, 255, 0.35);
+}
+
+@media (max-width: 600px) {
+  #spinControl { bottom: 130px; padding: 6px; }
+  #spinCanvas { width: 76px; height: 76px; }
+}
+
 /* On-screen fly pad, shown only in free-cam mode. */
 #freecamControls {
   position: absolute;
