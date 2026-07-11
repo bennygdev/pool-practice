@@ -1,6 +1,6 @@
 import * as THREE from '../../libs/three137/three.module.js';
 import { Ball } from './Ball.js';
-import { RAIL_X, RAIL_Z } from './AimAssist.js';
+import { WALL_X, WALL_Z } from './AimAssist.js';
 
 const UP = new THREE.Vector3(0, 1, 0);
 const MAX_PITCH = Math.PI / 2 - 0.05;
@@ -39,9 +39,9 @@ class FreeCam {
         this.ndc = new THREE.Vector2();
 
         // Keep the ball centre inside the cushions — right up to the measured
-        // rail hug lines, so it can be frozen against a cushion.
-        this.xLimit = RAIL_X;
-        this.zLimit = RAIL_Z;
+        // wall-contact lines, so it can be frozen against any cushion.
+        this.xLimit = WALL_X;
+        this.zLimit = WALL_Z;
 
         this._onDown = this.onPointerDown.bind(this);
         this._onMove = this.onPointerMove.bind(this);

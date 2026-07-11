@@ -49,6 +49,13 @@ class GameState{
         () => this.startMatch(this.matchManager.difficulty);
       document.getElementById('tableSnookerBtn').onclick = () => this.setTableMode('snooker');
       document.getElementById('tableBilliardsBtn').onclick = () => this.setTableMode('billiards');
+      document.getElementById('trainerBtn').onclick = this.toggleTrainer.bind(this);
+
+      // Aim trainer: sight the pot yourself; the dot up top grades the line.
+      this.trainer = false;
+      this._trainerShot = null;
+      this._trainerBall = null;
+      this._trainerCooldown = 0;
       document.getElementById('modeBtn').onclick = this.toggleMode.bind(this);
       document.getElementById('freecamBtn').onclick = this.toggleFreeCam.bind(this);
       document.getElementById('cueBtn').onclick = this.toggleCueMode.bind(this);
@@ -292,6 +299,9 @@ class GameState{
         case 'KeyA':
           this.recommendShot();
           break;
+        case 'KeyG':
+          this.toggleTrainer();
+          break;
         case 'Escape':
           this.cancelCharge();
           break;
@@ -305,6 +315,56 @@ class GameState{
 
     toggleAimLine(){
       this.setTargetLine(!this.game.cueball.showTargetLine);
+    }
+
+    /** Aim trainer on/off: practise sighting the pot yourself — the dot at
+        the top pulses green when the camera aim matches a makeable shot on
+        the ball you're facing, amber when close, red when off the line. */
+    toggleTrainer(){
+      this.trainer = !this.trainer;
+      const btn = document.getElementById('trainerBtn');
+      btn.classList.toggle('active', this.trainer);
+      if (this.trainer){
+        this.ui.log('Aim trainer on — line up a pot, the dot goes green on the right line');
+      } else {
+        this.ui.hide('trainerDot');
+        this.ui.log('Aim trainer off');
+      }
+      this._trainerBall = null;
+      this._trainerShot = null;
+    }
+
+    updateTrainer(dt){
+      if (!this.trainer) return;
+      const dot = document.getElementById('trainerDot');
+      if (!this.canShoot){
+        dot.classList.add('hide');
+        return;
+      }
+      dot.classList.remove('hide');
+
+      // Re-derive the shot only when the faced ball changes (or periodically —
+      // the cue ball may have been repositioned with ball in hand).
+      const ball = this.aimedBall();
+      this._trainerCooldown -= dt;
+      if (ball !== this._trainerBall || this._trainerCooldown <= 0){
+        this._trainerBall = ball;
+        this._trainerShot = ball ? this.aimAssist.findBest([ball]) : null;
+        this._trainerCooldown = 0.25;
+      }
+
+      const shot = this._trainerShot;
+      let cls = 'trainer-none'; // no makeable pot on this ball
+      if (shot){
+        const angle = this.game.controls.getAzimuthalAngle();
+        const fx = -Math.sin(angle), fz = -Math.cos(angle);
+        const cos = Math.max(-1, Math.min(1, fx * shot.aimDir.x + fz * shot.aimDir.z));
+        const off = Math.acos(cos) * 180 / Math.PI;
+        cls = off < 0.6 ? 'trainer-on' : (off < 3 ? 'trainer-near' : 'trainer-off');
+      }
+      if (!dot.classList.contains(cls)){
+        dot.className = cls; // also clears 'hide'
+      }
     }
 
     onClick( evt ){
@@ -550,6 +610,7 @@ class GameState{
       this.cueStick.update(dt);
       if (this.coach && this.state === 'playing') this.updateShotCoach();
       this.matchManager.update(dt);
+      this.updateTrainer(dt);
     }
 }
 

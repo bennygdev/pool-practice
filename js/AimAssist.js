@@ -12,6 +12,10 @@ const A = 0.65;
 const POT_MARGIN = 0.4;
 const SLIDE_KEEP = 0.69;
 const SETTLE = 0.6;
+// Speed a ball keeps off a cushion (straight-in, measured in-engine). A bank's
+// second leg is played on the ~65% that survives the rail, so its pace budget
+// must inflate that leg by 1/RAIL_KEEP² — without this banks die at the rail.
+const RAIL_KEEP = 0.65;
 
 /** Cue speed at object-ball contact for a pot: enough that the object ball
     reaches the pocket dOb away with margin, through a cut of cosine `cut`. */
@@ -24,6 +28,12 @@ function contactSpeed(dOb, cut){
 const RAIL_Z = 0.6572;  // long rails at z = ±RAIL_Z
 const RAIL_X = 1.2889;  // short rails at x = ±RAIL_X
 const RAIL_STANDOFF = 0.055; // how far off the rail a ball still counts as a rail ball
+
+// Ball-centre contact lines when pressed flat against the walls (measured
+// in-engine with a sustained push) — the true placement bounds. The short
+// walls sit further out than RAIL_X, which is the rail-shot hug line.
+const WALL_X = 1.3405;
+const WALL_Z = 0.6572;
 
 /**
  * Finds the best pottable shot from the current position using ghost-ball
@@ -289,14 +299,19 @@ class AimAssist {
         if (cushion.axis === 'z' && Math.abs(H.x) > Table.LENGTH / 2 - 0.1) return null;
         if (cushion.axis === 'x' && Math.abs(H.z) > Table.WIDTH / 2 - 0.1) return null;
 
-        // distCM ≈ the object ball's full two-leg run (cushion mirror geometry)
-        const result = this.evaluateDirectLike(ball, { x: ux, z: uz }, cue, distCM);
+        let vx = P.x - H.x, vz = P.z - H.z;
+        const distHP = Math.hypot(vx, vz);
+
+        // Pace budget: the cushion keeps only RAIL_KEEP of the speed, so the
+        // post-rail leg (and the arrival margin, spent there too) cost
+        // 1/RAIL_KEEP² of their distance in pre-rail terms.
+        const paceRun = tC + (distHP + POT_MARGIN) / (RAIL_KEEP * RAIL_KEEP) - POT_MARGIN;
+
+        const result = this.evaluateDirectLike(ball, { x: ux, z: uz }, cue, paceRun);
         if (!result) return null;
 
         // Both legs of the object ball's journey must be clear
         if (this.sweepBlocked(C, { x: ux, z: uz }, tC, [cue, ball])) return null;
-        let vx = P.x - H.x, vz = P.z - H.z;
-        const distHP = Math.hypot(vx, vz);
         vx /= distHP; vz /= distHP;
         if (this.sweepBlocked(H, { x: vx, z: vz }, distHP - 0.02, [cue, ball])) return null;
 
@@ -310,6 +325,7 @@ class AimAssist {
             aimDir: result.aimDir,
             cut: result.cut,
             travel: result.distQG + tC + distHP,
+            paceRun,
             score: 0.2 * approach * result.cut * result.cut / (1 + result.distQG + tC + distHP),
             cuePath: [result.Q, result.G],
             objectPath: [C, H, P],
@@ -404,12 +420,15 @@ class AimAssist {
         // over its leg, and the strike itself settles to ~0.6 of launch speed.
         const q = best.cuePath[0], g = best.cuePath[1];
         const dCue = Math.hypot(g.x - q.x, g.z - q.z);
-        const dOb = Math.max(0.1, best.travel - dCue);
+        // Banks carry a rail-inflated pace budget; direct pots just use the
+        // object ball's run.
+        const dOb = Math.max(0.1, best.paceRun !== undefined ? best.paceRun : best.travel - dCue);
         const vCue = contactSpeed(dOb, best.cut); // same pace the aim assumed
         const vLaunch = Math.sqrt(vCue * vCue + A * dCue) / SETTLE;
         // Cap the suggested power: hard shots rattle out of tight pockets.
+        // Banks are allowed more — the cushion will bleed the excess anyway.
         // 1.5 is the max shot impulse (see StrengthBar).
-        best.power = Math.min(0.85, vLaunch * Ball.MASS / 1.5);
+        best.power = Math.min(best.bank ? 1.0 : 0.85, vLaunch * Ball.MASS / 1.5);
         best.label = `${best.ball.id} ball → ${best.pocket.name}${best.bank ? ' (bank)' : ''}${best.rail ? ' (along the rail)' : ''}`;
 
         return best;
@@ -468,4 +487,4 @@ class AimAssist {
     }
 }
 
-export { AimAssist, RAIL_X, RAIL_Z };
+export { AimAssist, RAIL_X, RAIL_Z, WALL_X, WALL_Z };

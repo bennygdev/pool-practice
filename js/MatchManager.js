@@ -1,6 +1,6 @@
 import { AIPlayer } from './AIPlayer.js';
 import { Ball } from './Ball.js';
-import { RAIL_X, RAIL_Z } from './AimAssist.js';
+import { WALL_X, WALL_Z } from './AimAssist.js';
 import { Raycaster, Plane, Vector2, Vector3 } from '../../libs/three137/three.module.js';
 
 const SOLIDS = [1, 2, 3, 4, 5, 6, 7];
@@ -44,9 +44,9 @@ class MatchManager {
         this.plane = new Plane(new Vector3(0, 1, 0), -Ball.RADIUS);
         this.ndc = new Vector2();
         this.hit = new Vector3();
-        // Measured ball-centre hug lines — placement right up to the cushions.
-        this.xLimit = RAIL_X;
-        this.zLimit = RAIL_Z;
+        // Measured wall-contact lines — placement right up to the cushions.
+        this.xLimit = WALL_X;
+        this.zLimit = WALL_Z;
 
         // Capture phase so a grab of the cue ball wins over OrbitControls.
         window.addEventListener('pointerdown', this.onPointerDown.bind(this), true);

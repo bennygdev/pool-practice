@@ -122,9 +122,68 @@ body.match #cueBtn{
   left: 70px;
 }
 
-/* The free cam returns during ball in hand — slot it after the cue button. */
-body.match #freecamBtn{
+body.match #trainerBtn{
   left: 165px;
+}
+
+/* The free cam returns during ball in hand — slot it after the trainer. */
+body.match #freecamBtn{
+  left: 260px;
+}
+
+#trainerBtn{
+  position: absolute;
+  color: white;
+  background-color: #20707d;
+  border: none;
+  border-radius: 8px;
+  padding: 6px 12px;
+  font-size: 14px;
+  top: 10px;
+  left: 450px;
+  z-index: 11;
+}
+
+#trainerBtn:hover{
+  border: 3px solid #fff;
+}
+
+#trainerBtn.active{
+  background-color: #2fa8bc;
+}
+
+/* Aim-trainer dot, top centre: red = off the line, amber = close, pulsing
+   green = on the pot line for the ball you're facing, grey = no pot there. */
+#trainerDot{
+  position: absolute;
+  top: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.7);
+  background-color: #555;
+  z-index: 12;
+  pointer-events: none;
+}
+
+#trainerDot.trainer-none{ background-color: #555; }
+#trainerDot.trainer-off{ background-color: #b52222; }
+#trainerDot.trainer-near{ background-color: #d99a1b; }
+#trainerDot.trainer-on{
+  background-color: #19c94f;
+  animation: trainerPulse 0.7s ease-in-out infinite;
+}
+
+@keyframes trainerPulse{
+  0%, 100% { box-shadow: 0 0 4px 1px rgba(25, 201, 79, 0.7); }
+  50%      { box-shadow: 0 0 14px 6px rgba(25, 201, 79, 0.9); }
+}
+
+/* The match HUD owns the top centre — drop the dot below it. */
+body.match #trainerDot{
+  top: 84px;
 }
 
 #cueBtn:hover{
@@ -838,5 +897,46 @@ body.match #help{
 
   .menu h1{
     font-size: 30px;
+  }
+}
+
+/* Phones: the single top button row doesn't fit — stack it into two rows in
+   practice (matches only show three buttons, which fit in one). */
+@media (max-width: 600px) {
+  #freecamBtn{ top: 46px; left: 10px; }
+  #cueBtn{ top: 46px; left: 105px; }
+  #trainerBtn{ top: 46px; left: 200px; }
+
+  body.match #cueBtn{ top: 10px; left: 70px; }
+  body.match #trainerBtn{ top: 10px; left: 165px; }
+  body.match #freecamBtn{ top: 10px; left: 260px; }
+
+  /* The second button row claims the old cue-panel spot. */
+  #cuePanel{ top: 84px; }
+  #help{ top: 84px; }
+
+  /* Match HUD sits under the buttons; the difficulty dropdown clears the
+     top button row by dropping under the HUD; help goes below both. */
+  body.match #aiDiffWrap{ top: 120px; }
+  body.match #help{ top: 158px; }
+  body.match #trainerDot{ top: 116px; }
+  #trainerDot{ top: 84px; }
+
+  .menu button{ width: 200px; padding: 12px; font-size: 18px; }
+  #tableChoice button{ width: auto; padding: 7px 14px; font-size: 13px; }
+
+  #messageButtons{
+    flex-wrap: wrap;
+    padding: 0 10px;
+  }
+
+  #messageButtons button{
+    font-size: 15px;
+    padding: 10px 16px;
+  }
+
+  #aiDiffWrap{
+    font-size: 11px;
+    padding: 4px 6px;
   }
 }
