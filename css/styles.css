@@ -44,8 +44,26 @@ body{
   padding: 6px 12px;
   bottom: auto;
   top: 10px;
-  left: 10px;
+  left: 70px;
   transform: none;
+}
+
+/* Leaves the current game and returns to the main menu. */
+#exitBtn{
+  position: absolute;
+  color: white;
+  background-color: #8a1f1f;
+  border: none;
+  border-radius: 8px;
+  padding: 6px 12px;
+  font-size: 14px;
+  top: 10px;
+  left: 10px;
+  z-index: 11;
+}
+
+#exitBtn:hover{
+  border: 3px solid #fff;
 }
 
 #modeBtn{
@@ -57,7 +75,7 @@ body{
   padding: 6px 12px;
   font-size: 14px;
   top: 10px;
-  left: 105px;
+  left: 165px;
   z-index: 11;
 }
 
@@ -74,7 +92,7 @@ body{
   padding: 6px 12px;
   font-size: 14px;
   top: 10px;
-  left: 200px;
+  left: 260px;
   z-index: 11;
 }
 
@@ -95,8 +113,18 @@ body{
   padding: 6px 12px;
   font-size: 14px;
   top: 10px;
-  left: 295px;
+  left: 355px;
   z-index: 11;
+}
+
+/* In a match, re-rack / table mode / free cam are gone — close the gap. */
+body.match #cueBtn{
+  left: 70px;
+}
+
+/* The free cam returns during ball in hand — slot it after the cue button. */
+body.match #freecamBtn{
+  left: 165px;
 }
 
 #cueBtn:hover{
@@ -546,4 +574,269 @@ body{
 
 .player.unknown ul li {
   background-color: #3d3d3d;
+}
+
+/* ---------- Menus (main menu + AI difficulty picker) ---------- */
+
+.menu{
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  background-color: rgba(0, 0, 0, 0.72);
+  color: #fff;
+}
+
+.menu h1{
+  margin: 0 0 18px;
+  font-size: 42px;
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.8);
+}
+
+.menu button{
+  width: 240px;
+  padding: 14px;
+  font-size: 20px;
+  color: #fff;
+  border: none;
+  border-radius: 10px;
+  background-color: #123ecd;
+  cursor: pointer;
+}
+
+.menu button:hover{
+  border: 3px solid #fff;
+  padding: 11px;
+}
+
+#menuPracticeBtn{ background-color: #0a7d4f; }
+#diffEasyBtn{ background-color: #0a7d4f; }
+#diffMediumBtn{ background-color: #b5891b; }
+#diffHardBtn{ background-color: #b54a1b; }
+#diffProBtn{ background-color: #b52222; }
+
+.menu button.menuBack{
+  width: auto;
+  margin-top: 14px;
+  padding: 8px 18px;
+  font-size: 14px;
+  background-color: rgba(255, 255, 255, 0.15);
+}
+
+.menu button.menuBack:hover{
+  border: 3px solid #fff;
+  padding: 5px 15px;
+}
+
+/* Table-type picker (snooker vs billiards) on the main menu. */
+#tableChoice{
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 18px;
+  font-size: 14px;
+  color: #ccc;
+}
+
+#tableChoice button{
+  width: auto;
+  padding: 7px 16px;
+  font-size: 14px;
+  background-color: rgba(255, 255, 255, 0.12);
+}
+
+#tableChoice button:hover{
+  border: 3px solid #fff;
+  padding: 4px 13px;
+}
+
+#tableChoice button.active{
+  background-color: #0a7d4f;
+}
+
+/* ---------- Match HUD: Player 1 / AI panels ---------- */
+
+#matchHud{
+  position: absolute;
+  top: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 14px;
+  z-index: 12;
+}
+
+.playerPanel{
+  min-width: 200px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background-color: rgba(40, 40, 40, 0.45);
+  color: #eaeaea;
+  text-align: center;
+  /* Not your turn: the whole side goes translucent. */
+  opacity: 0.45;
+  transition: opacity 0.3s, background-color 0.3s;
+}
+
+.playerPanel.active{
+  background-color: rgba(20, 125, 45, 0.75);
+  opacity: 1;
+}
+
+.playerPanel h5{
+  margin: 0 0 2px;
+  font-size: 14px;
+}
+
+.playerPanel .groupLabel{
+  font-size: 11px;
+  opacity: 0.85;
+  margin-bottom: 4px;
+}
+
+.playerPanel .ballRow{
+  display: flex;
+  gap: 3px;
+  justify-content: center;
+  min-height: 22px;
+}
+
+/* Ball icons: solid = full colour, stripe = colour band on white, with the
+   white number roundel; potted balls grey out and get crossed. */
+.ballIcon{
+  position: relative;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--ball-color);
+  border: 1px solid rgba(0, 0, 0, 0.55);
+  box-sizing: border-box;
+}
+
+.ballIcon.stripe{
+  background: linear-gradient(
+    #fff 0 18%,
+    var(--ball-color) 18% 82%,
+    #fff 82% 100%
+  );
+}
+
+.ballIcon .ballNum{
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: #fff;
+  color: #111;
+  font-size: 8px;
+  font-weight: 600;
+  line-height: 11px;
+  text-align: center;
+}
+
+.ballIcon.potted{
+  filter: grayscale(1);
+  opacity: 0.4;
+}
+
+.ballIcon.potted::after{
+  content: '\2715';
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 700;
+  text-shadow: 0 0 3px #000;
+}
+
+/* ---------- AI difficulty dropdown (top right during a match) ---------- */
+
+#aiDiffWrap{
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 12;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background-color: rgba(0, 0, 0, 0.55);
+  color: #fff;
+  font-size: 12px;
+}
+
+#aiDiffWrap select{
+  border: none;
+  border-radius: 5px;
+  padding: 3px 4px;
+  font-size: 12px;
+}
+
+/* The dropdown owns the top-right corner during a match. */
+body.match #help{
+  top: 52px;
+}
+
+/* ---------- End-of-game overlay buttons ---------- */
+
+#messageButtons{
+  display: flex;
+  gap: 12px;
+  justify-content: center;
+  margin-top: 24px;
+}
+
+#messageButtons button{
+  padding: 12px 22px;
+  font-size: 18px;
+  color: #fff;
+  border: none;
+  border-radius: 10px;
+  cursor: pointer;
+}
+
+#rematchBtn{ background-color: #123ecd; }
+#msgMenuBtn{ background-color: #555; }
+
+#messageButtons button:hover{
+  border: 3px solid #fff;
+  padding: 9px 19px;
+}
+
+@media (max-width: 700px) {
+  #matchHud{
+    top: 46px;
+    gap: 8px;
+  }
+
+  .playerPanel{
+    min-width: 150px;
+    padding: 4px 6px;
+  }
+
+  .ballIcon{
+    width: 16px;
+    height: 16px;
+  }
+
+  .ballIcon .ballNum{
+    width: 9px;
+    height: 9px;
+    font-size: 7px;
+    line-height: 9px;
+  }
+
+  .menu h1{
+    font-size: 30px;
+  }
 }

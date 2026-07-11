@@ -3,6 +3,7 @@ import { AimAssist } from './AimAssist.js';
 import { FreeCam } from './FreeCam.js';
 import { SpinControl } from './SpinControl.js';
 import { CueStick } from './CueStick.js';
+import { MatchManager } from './MatchManager.js';
 import { Vector3, Raycaster, Vector2 } from '../../libs/three137/three.module.js';
 
 const Y_AXIS = new Vector3(0, 1, 0);
@@ -19,12 +20,35 @@ class GameState{
       game.freeCam = this.freeCam;
       this.spinControl = new SpinControl((x, y) => this.game.cueball.setSpin(x, y));
       this.cueStick = new CueStick(game, this);
+      this.matchManager = new MatchManager(game, this);
 
       this.state = 'notstarted';
       this.charging = false;
       this.ballsOnTable = [];
+      // Set by MatchManager after a ball-in-hand drag, so releasing the drag
+      // over the cue ball doesn't read as a tap and charge a shot.
+      this.suppressNextClick = false;
 
       document.getElementById('playBtn').onclick = this.startGame.bind(this);
+      document.getElementById('menuMatchBtn').onclick = () => {
+        this.ui.hide('mainMenu');
+        this.ui.show('difficultyMenu');
+      };
+      document.getElementById('menuPracticeBtn').onclick = this.startGame.bind(this);
+      document.getElementById('diffBackBtn').onclick = () => {
+        this.ui.hide('difficultyMenu');
+        this.ui.show('mainMenu');
+      };
+      document.getElementById('diffEasyBtn').onclick = () => this.startMatch('easy');
+      document.getElementById('diffMediumBtn').onclick = () => this.startMatch('medium');
+      document.getElementById('diffHardBtn').onclick = () => this.startMatch('hard');
+      document.getElementById('diffProBtn').onclick = () => this.startMatch('pro');
+      document.getElementById('exitBtn').onclick = this.exitToMenu.bind(this);
+      document.getElementById('msgMenuBtn').onclick = this.exitToMenu.bind(this);
+      document.getElementById('rematchBtn').onclick =
+        () => this.startMatch(this.matchManager.difficulty);
+      document.getElementById('tableSnookerBtn').onclick = () => this.setTableMode('snooker');
+      document.getElementById('tableBilliardsBtn').onclick = () => this.setTableMode('billiards');
       document.getElementById('modeBtn').onclick = this.toggleMode.bind(this);
       document.getElementById('freecamBtn').onclick = this.toggleFreeCam.bind(this);
       document.getElementById('cueBtn').onclick = this.toggleCueMode.bind(this);
@@ -65,7 +89,11 @@ class GameState{
     }
 
     canEnterFreeCam(){
-      return this.state === 'playing' && !this.charging;
+      if (this.state !== 'playing' || this.charging) return false;
+      // Free cam lets you drag the cue ball around — in a match that's only
+      // legal while you hold ball in hand after an AI foul: fly in, place the
+      // ball precisely, and exit the cam to confirm.
+      return !this.matchManager.active || this.matchManager.playerPlacing;
     }
 
     /** Toggle ball-in-hand free camera mode. */
@@ -114,13 +142,15 @@ class GameState{
       btn.addEventListener('pointercancel', stop);
     }
 
+    /** Everything is loaded — offer the mode menu. */
     showPlayBtn(){
-      this.ui.show('playBtn');
+      this.ui.show('mainMenu');
     }
 
     get canShoot(){
       return this.state === 'playing' && this.game.cueball.isSleeping &&
-             !this.freeCam.enabled && this.cueStick.state !== 'striking';
+             !this.freeCam.enabled && this.cueStick.state !== 'striking' &&
+             !(this.matchManager.active && this.matchManager.shotActive);
     }
 
     /** Toggle cue-stick mode: aim and shoot with the stick itself (drag it
@@ -163,26 +193,61 @@ class GameState{
 
     toggleMode(){
       const next = this.game.mode === 'snooker' ? 'billiards' : 'snooker';
-      this.game.setMode(next);
-      document.getElementById('modeBtn').textContent = next === 'snooker' ? 'Snooker' : 'Billiards';
-      this.aimAssist.clear();
+      this.setTableMode(next);
       this.ui.log(next === 'billiards'
         ? 'Billiards mode — wide pockets, blue cloth'
         : 'Snooker mode — tight pockets');
     }
 
-    startGame(){
+    /** Switch the table type, keeping the practice toggle and the main-menu
+        picker in agreement whichever one was used. */
+    setTableMode(mode){
+      this.game.setMode(mode);
+      this.aimAssist.clear();
+      document.getElementById('modeBtn').textContent = mode === 'snooker' ? 'Snooker' : 'Billiards';
+      document.getElementById('tableSnookerBtn').classList.toggle('active', mode === 'snooker');
+      document.getElementById('tableBilliardsBtn').classList.toggle('active', mode === 'billiards');
+    }
+
+    /** Fresh rack and a clean slate, shared by both modes. */
+    resetTable(){
       if (this.freeCam.enabled) this.toggleFreeCam();
+      this.matchManager.abort();
       this.game.reset();
       this.spinControl.setSpin(0, 0); // centre-ball each new rack
       this.aimAssist.clear();
       this.ballsOnTable = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15];
       this.charging = false;
       this.coach = null;
+      this.ui.hideMessage();
+      this.ui.hide('mainMenu');
+      this.ui.hide('difficultyMenu');
+      this.ui.hide('cancelBtn');
+      if (this.cueStick.enabled) this.ui.show('cuePanel');
+    }
+
+    startGame(){
+      this.resetTable();
       this.state = 'playing';
-      this.ui.hide('message');
       this.ui.showPracticeHud();
       this.ui.log('Practice started — sink them all!');
+    }
+
+    startMatch(difficulty){
+      this.resetTable();
+      this.ui.showMatchHud();
+      this.matchManager.start(difficulty); // sets state via setTurn
+    }
+
+    exitToMenu(){
+      if (this.freeCam.enabled) this.toggleFreeCam();
+      this.matchManager.abort();
+      this.cancelCharge();
+      this.aimAssist.clear();
+      this.coach = null;
+      this.state = 'notstarted';
+      this.ui.hideAllHud();
+      this.ui.show('mainMenu');
     }
 
     keydown( evt ){
@@ -243,6 +308,10 @@ class GameState{
     }
 
     onClick( evt ){
+      if (this.suppressNextClick){
+        this.suppressNextClick = false;
+        return;
+      }
       if (this.state !== 'playing' || this.freeCam.enabled) return;
       // Ignore clicks on UI elements
       if (evt.target.closest('button') || evt.target.closest('#help') || evt.target.closest('.gamelog') || evt.target.closest('#spinControl')) return;
@@ -287,14 +356,20 @@ class GameState{
       this.game.controls.update();
     }
 
-    /** Ball closest to the current aim direction (smallest angular offset). */
+    /** Ball closest to the current aim direction (smallest angular offset).
+        In a match, only the player's legal targets count — the aim helper
+        won't recommend the opponent's balls or an early 8. */
     aimedBall(){
       const cue = this.game.cueball;
       const angle = this.game.controls.getAzimuthalAngle();
       const fx = -Math.sin(angle), fz = -Math.cos(angle);
 
+      const legal = this.matchManager.active
+        ? this.matchManager.targetsFor('player')
+        : this.game.balls;
+
       let best = null, bestDot = -Infinity;
-      for (const ball of this.game.balls){
+      for (const ball of legal){
         if (ball === cue || ball.fallen) continue;
         const wx = ball.mesh.position.x - cue.mesh.position.x;
         const wz = ball.mesh.position.z - cue.mesh.position.z;
@@ -359,6 +434,7 @@ class GameState{
       this.game.strikeCueball(strength, elevation);
       // Watch this shot and coach a near-miss when the table settles.
       this.coach = { firstBall: null, minDist: Infinity };
+      if (this.matchManager.active) this.matchManager.onShotFired('player');
     }
 
     /** Shot coach: after a miss, work out whether it was pace or angle and
@@ -442,18 +518,30 @@ class GameState{
     }
 
     whiteBallEnteredHole() {
-      this.ui.log('Scratch! Cue ball respotted.');
+      if (this.matchManager.active) {
+        this.ui.log('Scratch!');
+        this.matchManager.onScratch();
+      } else {
+        this.ui.log('Scratch! Cue ball respotted.');
+      }
     }
 
     coloredBallEnteredHole(id) {
       if (id === undefined || id === 0) return;
 
       this.ballsOnTable = this.ballsOnTable.filter( num => num != id );
+
+      if (this.matchManager.active) {
+        this.matchManager.onBallPotted(id);
+        return;
+      }
+
       this.ui.log(`${id} ball pocketed — ${this.ballsOnTable.length} to go`);
 
       if (this.ballsOnTable.length === 0) {
         this.state = 'cleared';
-        this.ui.showMessage('Table cleared!', 'Nice shooting. Hit Re-rack to go again.');
+        this.ui.showMessage('Table cleared!', 'Nice shooting. Hit Re-rack to go again.',
+                            ['playBtn', 'msgMenuBtn']);
       }
     }
 
@@ -461,6 +549,7 @@ class GameState{
       this.ui.update(dt);
       this.cueStick.update(dt);
       if (this.coach && this.state === 'playing') this.updateShotCoach();
+      this.matchManager.update(dt);
     }
 }
 

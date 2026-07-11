@@ -74,12 +74,19 @@ class WhiteBall extends Ball{
 
         this.rigidBody.addEventListener('collide', (e) => this.onCollide(e));
 
+        // First object ball touched since the last strike — the foul judge
+        // (wrong ball first / hit nothing) reads this after the table settles.
+        this.firstContactId = null;
+
         this.game = game;
     }
 
     onCollide(e){
         const other = e.body;
-        const isObjectBall = this.game.balls.some(b => b.rigidBody === other && b !== this);
+        const hitBall = this.game.balls.find(b => b.rigidBody === other && b !== this);
+        const isObjectBall = !!hitBall;
+
+        if (hitBall && this.firstContactId === null) this.firstContactId = hitBall.id;
 
         if (this.spinArmed && isObjectBall){
             // Read now — the event fires before the solver, so velocity is the
@@ -275,7 +282,10 @@ class WhiteBall extends Ball{
     }
 
     updateGuideLine() {
-        if (this.game.gameState.state !== 'playing' || (this.game.freeCam && this.game.freeCam.enabled)){
+        // canShoot also covers the tail of a match shot: the cue ball can be
+        // asleep while the referee waits for the rest of the table to settle,
+        // and the aim guides must not flash back on before the turn is decided.
+        if (!this.game.gameState.canShoot){
             this.guideLine.visible = false;
             this.targetLine.visible = false;
             this.dot.visible = false;
@@ -408,10 +418,18 @@ class WhiteBall extends Ball{
         // Arm the follow/stop/draw for this shot's first object-ball contact.
         // The vertical tip offset sets the initial ωR/v ratio: centre = 0
         // (sliding, no spin), top = up to +1.75 (overspin), bottom = backspin.
+        this.firstContactId = null;
         this.shotDir.copy(dir);
         this.spinRatio = this.SPIN_RATIO * this.MAX_TIP * this.spin.y;
         this.spinArmed = true;
         this.followDrawActive = false;
+    }
+
+    /** Strike along an explicit table-plane direction (the AI's stroke),
+        instead of the camera-derived forward vector the player aims with. */
+    hitDir(dir, strength, elevation = 0){
+        this.forward.set(dir.x, 0, dir.z).normalize();
+        this.hit(strength, elevation);
     }
 
     //Resets the position to this.startPosition

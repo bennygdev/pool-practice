@@ -20,10 +20,54 @@
 <link href="https://fonts.googleapis.com/css2?family=Rubik&display=swap" rel="stylesheet">
 	</head>
 	<body>
+    <button type="button" id="exitBtn" class="hide">Exit</button>
     <button type="button" id="playBtn" class="hide">Practice</button>
     <button type="button" id="modeBtn" class="hide">Snooker</button>
     <button type="button" id="freecamBtn" class="hide">Free Cam</button>
     <button type="button" id="cueBtn" class="hide">Cue Stick</button>
+
+    <div id="mainMenu" class="menu hide">
+      <h1>Pool Practice</h1>
+      <button type="button" id="menuMatchBtn">Match vs AI</button>
+      <button type="button" id="menuPracticeBtn">Free Practice</button>
+      <div id="tableChoice">
+        <span>Table</span>
+        <button type="button" id="tableSnookerBtn" class="active">Snooker</button>
+        <button type="button" id="tableBilliardsBtn">Billiards</button>
+      </div>
+    </div>
+
+    <div id="difficultyMenu" class="menu hide">
+      <h1>AI Difficulty</h1>
+      <button type="button" id="diffEasyBtn">Easy</button>
+      <button type="button" id="diffMediumBtn">Medium</button>
+      <button type="button" id="diffHardBtn">Hard</button>
+      <button type="button" id="diffProBtn">Pro</button>
+      <button type="button" id="diffBackBtn" class="menuBack">&#8592; Back</button>
+    </div>
+
+    <div id="matchHud" class="hide">
+      <div id="p1Panel" class="playerPanel">
+        <h5>Player 1</h5>
+        <div class="groupLabel">Open table</div>
+        <div class="ballRow"></div>
+      </div>
+      <div id="aiPanel" class="playerPanel">
+        <h5>AI</h5>
+        <div class="groupLabel">Open table</div>
+        <div class="ballRow"></div>
+      </div>
+    </div>
+
+    <div id="aiDiffWrap" class="hide">
+      <label for="aiDifficulty">AI difficulty</label>
+      <select id="aiDifficulty">
+        <option value="easy">Easy</option>
+        <option value="medium" selected>Medium</option>
+        <option value="hard">Hard</option>
+        <option value="pro">Pro</option>
+      </select>
+    </div>
 
     <div id="cuePanel" class="hide">
       <button type="button" id="cuePanelToggle">Cue settings <span id="cuePanelArrow">&#9662;</span></button>
@@ -48,6 +92,7 @@
         <li>A — recommend best shot</li>
         <li>M — mute / unmute sound</li>
         <li>Spin — click the cue ball (bottom-right) or pick Follow / Stop / Draw</li>
+        <li>Match fouls (scratch, wrong ball first, hitting nothing) — opponent gets ball in hand: drag the cue ball to place it</li>
         <li>F — free cam: WASD/arrows fly, drag to look, drag cue ball to place (Esc/F to exit)</li>
       </ul>
     </div>
@@ -85,6 +130,10 @@
     <div id="message" class="hide">
       <h1></h1>
       <h2></h2>
+      <div id="messageButtons">
+        <button type="button" id="rematchBtn" class="hide">Try again</button>
+        <button type="button" id="msgMenuBtn" class="hide">Exit to menu</button>
+      </div>
     </div>
 
     <script type="module">

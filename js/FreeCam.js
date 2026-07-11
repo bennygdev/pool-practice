@@ -1,6 +1,6 @@
 import * as THREE from '../../libs/three137/three.module.js';
 import { Ball } from './Ball.js';
-import { Table } from './Table.js';
+import { RAIL_X, RAIL_Z } from './AimAssist.js';
 
 const UP = new THREE.Vector3(0, 1, 0);
 const MAX_PITCH = Math.PI / 2 - 0.05;
@@ -38,9 +38,10 @@ class FreeCam {
         this.hit = new THREE.Vector3();
         this.ndc = new THREE.Vector2();
 
-        // Keep the ball centre inside the cushions.
-        this.xLimit = Table.LENGTH / 2 - 0.08;
-        this.zLimit = Table.WIDTH / 2 - 0.08;
+        // Keep the ball centre inside the cushions — right up to the measured
+        // rail hug lines, so it can be frozen against a cushion.
+        this.xLimit = RAIL_X;
+        this.zLimit = RAIL_Z;
 
         this._onDown = this.onPointerDown.bind(this);
         this._onMove = this.onPointerMove.bind(this);
@@ -121,7 +122,8 @@ class FreeCam {
         if (e.pointerId === this.lookPointer) this.lookPointer = null;
     }
 
-    /** Slide the cue ball to wherever the pointer projects onto the table. */
+    /** Slide the cue ball to wherever the pointer projects onto the table.
+        Spots inside another ball are skipped so it can't be wedged there. */
     moveBallTo(e) {
         this.setNdc(e);
         this.raycaster.setFromCamera(this.ndc, this.camera);
@@ -131,6 +133,11 @@ class FreeCam {
         const z = Math.max(-this.zLimit, Math.min(this.zLimit, this.hit.z));
 
         const ball = this.game.cueball;
+        for (const b of this.game.balls) {
+            if (b === ball || b.fallen) continue;
+            if (Math.hypot(b.mesh.position.x - x, b.mesh.position.z - z)
+                < 2 * Ball.RADIUS + 0.002) return;
+        }
         ball.rigidBody.velocity.set(0, 0, 0);
         ball.rigidBody.angularVelocity.set(0, 0, 0);
         ball.rigidBody.position.set(x, Ball.RADIUS, z);

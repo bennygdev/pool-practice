@@ -29,6 +29,75 @@ const RAIL_ELEV_CAP = 15 * DEG;
 const BALL_ELEV_CAP = 30 * DEG;
 const MAX_ELEV = 72 * DEG;
 
+/** Stick radius at distance s behind the tip (it tapers tip → butt). */
+function stickRadiusAt(s) {
+    return TIP_R + (BUTT_R - TIP_R) * Math.min(1, s / STICK_LEN);
+}
+
+/** Build the cue's tapered segments into `stick` — tip face at local z = 0,
+    butt toward +Z. Shared by the player's stick and the AI opponent's. */
+function buildStickMeshes(stick) {
+    // Segments along local +Z (away from the ball), tip face at z = 0.
+    const add = (rNear, rFar, zNear, zFar, color, roughness) => {
+        const geo = new THREE.CylinderGeometry(rFar, rNear, zFar - zNear, 20);
+        geo.rotateX(Math.PI / 2); // cylinder +Y (rFar end) -> +Z
+        const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color, roughness, metalness: 0 }));
+        mesh.position.z = (zNear + zFar) / 2;
+        mesh.castShadow = true;
+        stick.add(mesh);
+    };
+
+    add(TIP_R, TIP_R, 0, 0.012, 0x2f5f9e, 0.9);               // chalked leather tip
+    add(TIP_R, TIP_R + 0.0006, 0.012, 0.034, 0xf3ecdc, 0.35); // ferrule
+    add(TIP_R + 0.0006, 0.0115, 0.034, 0.80, 0xd9b57e, 0.45); // maple shaft
+    add(0.0115, 0.0125, 0.80, 0.83, 0xc9a24a, 0.4);           // brass joint ring
+    add(0.0125, BUTT_R, 0.83, STICK_LEN, 0x2c1a12, 0.55);     // wrapped butt
+}
+
+/** Everything under the stick line behind the cue ball, as height-at-
+    distance constraints: the stick from a contact height cy at angle ε
+    clears constraint {s, H} iff cy + s·tan(ε) ≥ H. */
+function gatherStickConstraints(game, bx, bz, ball) {
+    const constraints = [];
+
+    // First point where the stick line leaves the bed and is over a rail —
+    // the nearest crossing needs the steepest angle, so stop there. Only
+    // the stick's own (thin, tapered) radius has to clear the rail wood.
+    for (let s = 0.04; s <= SCAN_MAX; s += 0.03) {
+        const px = ball.x + bx * s, pz = ball.z + bz * s;
+        if (Math.abs(px) > CUSHION_X || Math.abs(pz) > CUSHION_Z) {
+            constraints.push({
+                s, H: RAIL_TOP + stickRadiusAt(s),
+                cap: RAIL_ELEV_CAP, type: 'over the rail'
+            });
+            break;
+        }
+    }
+
+    // Balls sitting under the stick line behind the cue ball: the stick
+    // must clear both the ball's crown and its near shoulder.
+    for (const b of game.balls) {
+        if (b === game.cueball || b.fallen) continue;
+        const wx = b.mesh.position.x - ball.x;
+        const wz = b.mesh.position.z - ball.z;
+        const proj = wx * bx + wz * bz;
+        if (proj < 0.02 || proj > SCAN_MAX) continue;
+        const perp = Math.hypot(wx - bx * proj, wz - bz * proj);
+        if (perp > Ball.RADIUS + 0.015) continue;
+        constraints.push({
+            s: proj, H: 2 * Ball.RADIUS + CLEAR,
+            cap: BALL_ELEV_CAP, type: 'ball behind'
+        });
+        constraints.push({
+            s: Math.max(0.02, proj - 0.6 * Ball.RADIUS),
+            H: 1.8 * Ball.RADIUS + CLEAR,
+            cap: BALL_ELEV_CAP, type: 'ball behind'
+        });
+    }
+
+    return constraints;
+}
+
 /**
  * Poolians-style cue stick: the stick hangs behind the cue ball along the
  * current aim (the orbit camera's azimuth), its tip pointing at the contact
@@ -92,21 +161,7 @@ class CueStick {
         this.group.visible = false;
         this.game.scene.add(this.group);
 
-        // Segments along local +Z (away from the ball), tip face at z = 0.
-        const add = (rNear, rFar, zNear, zFar, color, roughness) => {
-            const geo = new THREE.CylinderGeometry(rFar, rNear, zFar - zNear, 20);
-            geo.rotateX(Math.PI / 2); // cylinder +Y (rFar end) -> +Z
-            const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color, roughness, metalness: 0 }));
-            mesh.position.z = (zNear + zFar) / 2;
-            mesh.castShadow = true;
-            this.stick.add(mesh);
-        };
-
-        add(TIP_R, TIP_R, 0, 0.012, 0x2f5f9e, 0.9);               // chalked leather tip
-        add(TIP_R, TIP_R + 0.0006, 0.012, 0.034, 0xf3ecdc, 0.35); // ferrule
-        add(TIP_R + 0.0006, 0.0115, 0.034, 0.80, 0xd9b57e, 0.45); // maple shaft
-        add(0.0115, 0.0125, 0.80, 0.83, 0xc9a24a, 0.4);           // brass joint ring
-        add(0.0125, BUTT_R, 0.83, STICK_LEN, 0x2c1a12, 0.55);     // wrapped butt
+        buildStickMeshes(this.stick);
 
         // Fat invisible cylinder so the thin stick is easy to grab on touch.
         const proxyGeo = new THREE.CylinderGeometry(0.05, 0.05, STICK_LEN, 8);
@@ -116,10 +171,14 @@ class CueStick {
         this.stick.add(this.proxy);
     }
 
-    /** The stick is on the table only while a shot can actually be lined up. */
+    /** The stick is on the table only while a shot can actually be lined up.
+        In a match that excludes the tail of the player's own shot — the cue
+        ball may sleep before the referee has resolved the turn, and the stick
+        must not flash back up just before the AI takes over. */
     get aiming() {
         const gs = this.gameState;
-        return gs.state === 'playing' && this.game.cueball.isSleeping && !gs.freeCam.enabled;
+        return gs.state === 'playing' && this.game.cueball.isSleeping && !gs.freeCam.enabled &&
+               !(gs.matchManager && gs.matchManager.active && gs.matchManager.shotActive);
     }
 
     setEnabled(value) {
@@ -235,55 +294,6 @@ class CueStick {
         this.state = 'striking';
     }
 
-    /** Stick radius at distance s behind the tip (it tapers tip → butt). */
-    stickRadiusAt(s) {
-        return TIP_R + (BUTT_R - TIP_R) * Math.min(1, s / STICK_LEN);
-    }
-
-    /** Everything under the stick line behind the cue ball, as height-at-
-        distance constraints: the stick from a contact height cy at angle ε
-        clears constraint {s, H} iff cy + s·tan(ε) ≥ H. */
-    gatherConstraints(bx, bz, ball) {
-        const constraints = [];
-
-        // First point where the stick line leaves the bed and is over a rail —
-        // the nearest crossing needs the steepest angle, so stop there. Only
-        // the stick's own (thin, tapered) radius has to clear the rail wood.
-        for (let s = 0.04; s <= SCAN_MAX; s += 0.03) {
-            const px = ball.x + bx * s, pz = ball.z + bz * s;
-            if (Math.abs(px) > CUSHION_X || Math.abs(pz) > CUSHION_Z) {
-                constraints.push({
-                    s, H: RAIL_TOP + this.stickRadiusAt(s),
-                    cap: RAIL_ELEV_CAP, type: 'over the rail'
-                });
-                break;
-            }
-        }
-
-        // Balls sitting under the stick line behind the cue ball: the stick
-        // must clear both the ball's crown and its near shoulder.
-        for (const b of this.game.balls) {
-            if (b === this.game.cueball || b.fallen) continue;
-            const wx = b.mesh.position.x - ball.x;
-            const wz = b.mesh.position.z - ball.z;
-            const proj = wx * bx + wz * bz;
-            if (proj < 0.02 || proj > SCAN_MAX) continue;
-            const perp = Math.hypot(wx - bx * proj, wz - bz * proj);
-            if (perp > Ball.RADIUS + 0.015) continue;
-            constraints.push({
-                s: proj, H: 2 * Ball.RADIUS + CLEAR,
-                cap: BALL_ELEV_CAP, type: 'ball behind'
-            });
-            constraints.push({
-                s: Math.max(0.02, proj - 0.6 * Ball.RADIUS),
-                H: 1.8 * Ball.RADIUS + CLEAR,
-                cap: BALL_ELEV_CAP, type: 'ball behind'
-            });
-        }
-
-        return constraints;
-    }
-
     update(dt) {
         if (!this.enabled) {
             this.group.visible = false;
@@ -304,6 +314,10 @@ class CueStick {
             if (this.pulling) this.endPull();
             this.pull = 0;
             this.group.visible = false;
+            // Off the table there is no obstruction — free the spin pad, so a
+            // stale clamp can't block low contact points (the AI's draw shots
+            // route through the same pad).
+            this.gameState.spinControl.setYMin(-1);
             return;
         } else if (this.gameState.charging) {
             // Mirror the charging strength bar as backswing.
@@ -318,7 +332,7 @@ class CueStick {
 
         // Local +Z points backwards (away from the shot) after the yaw above.
         const bx = Math.sin(angle), bz = Math.cos(angle);
-        const constraints = this.gatherConstraints(bx, bz, ball);
+        const constraints = gatherStickConstraints(this.game, bx, bz, ball);
 
         // Reachable contact heights: auto mode lifts the butt up to each
         // obstruction's cap on its own, and the elevation slider extends
@@ -371,4 +385,4 @@ class CueStick {
     }
 }
 
-export { CueStick };
+export { CueStick, buildStickMeshes, gatherStickConstraints, TIP_GAP, MAX_PULL };

@@ -366,18 +366,14 @@ class AimAssist {
         return { aimDir: { x: ax, z: az }, cut, distQG, Q, G };
     }
 
-    /** Compute the best shot, draw its path on the table, and return it.
-        If targetBall is given, only consider shots on that ball. */
-    recommend(targetBall){
-        this.clear();
-
+    /** Best shot among `balls`, fully worked out (aim, cut, power) but not
+        drawn — the match AI picks its shots through this. */
+    findBest(balls){
         const cue = this.game.cueball;
-        const balls = targetBall
-            ? [targetBall]
-            : this.game.balls.filter(b => b !== cue && !b.fallen);
 
         let best = null;
         for (const ball of balls){
+            if (ball === cue || ball.fallen) continue;
             for (const pocket of this.pockets){
                 const c = this.evaluateDirect(ball, pocket, cue);
                 if (c && (!best || c.score > best.score)) best = c;
@@ -388,6 +384,7 @@ class AimAssist {
 
         if (!best){
             for (const ball of balls){
+                if (ball === cue || ball.fallen) continue;
                 for (const pocket of this.pockets){
                     for (const cushion of this.cushions){
                         const c = this.evaluateBank(ball, pocket, cushion, cue);
@@ -414,6 +411,18 @@ class AimAssist {
         // 1.5 is the max shot impulse (see StrengthBar).
         best.power = Math.min(0.85, vLaunch * Ball.MASS / 1.5);
         best.label = `${best.ball.id} ball → ${best.pocket.name}${best.bank ? ' (bank)' : ''}${best.rail ? ' (along the rail)' : ''}`;
+
+        return best;
+    }
+
+    /** Compute the best shot, draw its path on the table, and return it.
+        If targetBall is given, only consider shots on that ball. */
+    recommend(targetBall){
+        this.clear();
+
+        const balls = targetBall ? [targetBall] : this.game.balls;
+        const best = this.findBest(balls);
+        if (!best) return null;
 
         this.drawShot(best);
 
@@ -459,4 +468,4 @@ class AimAssist {
     }
 }
 
-export { AimAssist };
+export { AimAssist, RAIL_X, RAIL_Z };
