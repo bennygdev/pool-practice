@@ -4,6 +4,7 @@ import { FreeCam } from './FreeCam.js';
 import { SpinControl } from './SpinControl.js';
 import { CueStick } from './CueStick.js';
 import { MatchManager } from './MatchManager.js';
+import { trackAction } from './tracker.js';
 import { Vector3, Raycaster, Vector2 } from '../../libs/three137/three.module.js';
 
 const Y_AXIS = new Vector3(0, 1, 0);
@@ -235,12 +236,14 @@ class GameState{
       this.state = 'playing';
       this.ui.showPracticeHud();
       this.ui.log('Practice started — sink them all!');
+      trackAction('practice');
     }
 
     startMatch(difficulty){
       this.resetTable();
       this.ui.showMatchHud();
       this.matchManager.start(difficulty); // sets state via setTurn
+      trackAction('match');
     }
 
     exitToMenu(){
