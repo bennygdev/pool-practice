@@ -221,6 +221,12 @@ class GameState{
       this.game.reset();
       this.spinControl.setSpin(0, 0); // centre-ball each new rack
       this.aimAssist.clear();
+      // Re-assert the aim lines from their checkboxes. A browser can restore the
+      // (unticked) checkbox state across a reload while the cue ball's own flags
+      // start back at their `true` defaults — without this they disagree, and
+      // the lines show even though the boxes read off.
+      this.setGuideLine(document.getElementById('cueLineChk').checked);
+      this.setTargetLine(document.getElementById('objLineChk').checked);
       this.ballsOnTable = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15];
       this.charging = false;
       this.coach = null;

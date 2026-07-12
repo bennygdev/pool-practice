@@ -41,9 +41,11 @@ class MatchManager {
             evt => this.setDifficulty(evt.target.value);
     }
 
-    /** The player may pick the cue ball up right now (via Free Cam). */
+    /** The player may reposition the cue ball with Free Cam right now — either
+        with ball in hand after a foul, or when placing for their own break. */
     get playerPlacing(){
-        return this.active && this.ballInHand === 'player' && this.turn === 'player'
+        return this.active && this.turn === 'player'
+            && (this.ballInHand === 'player' || this.isBreak)
             && this.gameState.state === 'playing' && this.game.cueball.isSleeping
             && !this.gameState.charging;
     }
@@ -70,6 +72,9 @@ class MatchManager {
         this.setTurn('player', true);
         this.updateHud();
         this.ui.log(`Match vs AI (${difficulty}) — your break!`);
+        // The break can be placed anywhere: offer Free Cam to set the cue ball.
+        this.ui.show('freecamBtn');
+        this.ui.log('Place your break with Free Cam (F), or just shoot from here');
     }
 
     abort(){
@@ -147,8 +152,10 @@ class MatchManager {
             // potting the last group ball and the 8 together still loses.
             onEight: this.isOnEight(by),
         };
-        if (this.ballInHand === 'player') this.ui.hide('freecamBtn');
-        this.ballInHand = null; // taking the shot spends the free placement
+        // Taking the shot spends any placement (break or ball-in-hand): stow
+        // the Free Cam button until the player may next place the ball.
+        if (by === 'player') this.ui.hide('freecamBtn');
+        this.ballInHand = null;
         this.shotActive = true;
         this.settleDelay = 0.6; // let the struck balls wake before settle checks
     }
