@@ -27,11 +27,11 @@ class GameUI{
     this.show('freecamBtn');
     this.show('cueBtn');
     this.show('trainerBtn');
+    this.show('catalogBtn');
+    this.show('clearBtn');
     this.show('mobileControls');
     this.show('spinControl');
-    const btn = document.getElementById('playBtn');
-    btn.textContent = 'Re-rack';
-    btn.classList.add('small');
+    document.getElementById('playBtn').textContent = 'Play 8-ball';
     this.show('playBtn');
   }
 
@@ -45,10 +45,13 @@ class GameUI{
     this.show('spinControl');
     this.show('matchHud');
     this.show('aiDiffWrap');
-    // No re-rack, table swapping or ball-in-hand camera mid-match.
+    // No re-rack, table swapping, ball setup or ball-in-hand camera mid-match.
     this.hide('playBtn');
     this.hide('modeBtn');
     this.hide('freecamBtn');
+    this.hide('catalogBtn');
+    this.hide('clearBtn');
+    this.hide('ballCatalog');
   }
 
   /** Full-screen end-of-game overlay. `buttons` picks which actions it
@@ -62,15 +65,17 @@ class GameUI{
 
   hideMessage(){
     this.hide('message');
+    this.hide('playAgainBtn');
     this.hide('rematchBtn');
     this.hide('msgMenuBtn');
   }
 
   /** Hide every in-game HUD element — used when returning to the main menu. */
   hideAllHud(){
-    ['gamelog', 'help', 'exitBtn', 'playBtn', 'modeBtn', 'freecamBtn',
-     'cueBtn', 'trainerBtn', 'trainerDot', 'mobileControls', 'spinControl',
-     'cuePanel', 'freecamControls', 'cancelBtn', 'matchHud', 'aiDiffWrap']
+    ['gamelog', 'help', 'exitBtn', 'playBtn', 'clearBtn', 'modeBtn', 'freecamBtn',
+     'cueBtn', 'trainerBtn', 'catalogBtn', 'ballCatalog', 'trainerDot',
+     'mobileControls', 'spinControl', 'cuePanel', 'freecamControls',
+     'cancelBtn', 'matchHud', 'aiDiffWrap']
       .forEach(id => this.hide(id));
     this.hideMessage();
   }

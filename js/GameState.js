@@ -26,13 +26,21 @@ class GameState{
       this.state = 'notstarted';
       this.charging = false;
       this.ballsOnTable = [];
+      // 'rack' = classic 8-ball rack (clear-the-table goal); 'sandbox' = empty
+      // table you populate yourself from the ball catalogue.
+      this.practiceMode = null;
+      this.placeMode = false;   // ball-setup drawer + drag-any-ball camera
 
-      document.getElementById('playBtn').onclick = this.startGame.bind(this);
+      // "Play 8-ball" racks the pyramid; the main-menu Free Practice starts empty.
+      document.getElementById('playBtn').onclick = this.rack8Ball.bind(this);
       document.getElementById('menuMatchBtn').onclick = () => {
         this.ui.hide('mainMenu');
         this.ui.show('difficultyMenu');
       };
-      document.getElementById('menuPracticeBtn').onclick = this.startGame.bind(this);
+      document.getElementById('menuPracticeBtn').onclick = this.startPractice.bind(this);
+      document.getElementById('catalogBtn').onclick = this.toggleCatalog.bind(this);
+      document.getElementById('catalogClose').onclick = this.exitPlaceMode.bind(this);
+      document.getElementById('clearBtn').onclick = this.emptyTable.bind(this);
       document.getElementById('diffBackBtn').onclick = () => {
         this.ui.hide('difficultyMenu');
         this.ui.show('mainMenu');
@@ -45,6 +53,7 @@ class GameState{
       document.getElementById('msgMenuBtn').onclick = this.exitToMenu.bind(this);
       document.getElementById('rematchBtn').onclick =
         () => this.startMatch(this.matchManager.difficulty);
+      document.getElementById('playAgainBtn').onclick = this.rack8Ball.bind(this);
       document.getElementById('tableSnookerBtn').onclick = () => this.setTableMode('snooker');
       document.getElementById('tableBilliardsBtn').onclick = () => this.setTableMode('billiards');
       document.getElementById('trainerBtn').onclick = this.toggleTrainer.bind(this);
@@ -60,8 +69,12 @@ class GameState{
       document.getElementById('cueLineChk').onchange = evt => this.setGuideLine(evt.target.checked);
       document.getElementById('objLineChk').onchange = evt => this.setTargetLine(evt.target.checked);
       document.getElementById('cuePanelToggle').onclick = this.toggleCuePanelDrawer.bind(this);
-      // Phones don't have room for the open panel — start it as a closed drawer.
-      if (window.matchMedia('(max-width: 600px)').matches) this.toggleCuePanelDrawer();
+      document.getElementById('helpToggle').onclick = this.toggleHelpDrawer.bind(this);
+      // Phones don't have room for the open panels — start them closed.
+      if (window.matchMedia('(max-width: 600px)').matches){
+        this.toggleCuePanelDrawer();
+        this.toggleHelpDrawer();
+      }
       document.addEventListener( 'keydown', this.keydown.bind(this));
       document.addEventListener( 'keyup', this.keyup.bind(this));
       document.addEventListener( 'click', this.onClick.bind(this));
@@ -103,6 +116,9 @@ class GameState{
 
     /** Toggle ball-in-hand free camera mode. */
     toggleFreeCam(){
+      // The ball-setup drawer also drives the free camera; the Free Cam button
+      // (or Esc/F) just steps back out of it rather than stacking a second mode.
+      if (this.placeMode){ this.exitPlaceMode(); return; }
       const btn = document.getElementById('freecamBtn');
       if (this.freeCam.enabled){
         this.freeCam.disable();
@@ -153,7 +169,8 @@ class GameState{
     }
 
     get canShoot(){
-      return this.state === 'playing' && this.game.cueball.isSleeping &&
+      return this.state === 'playing' && this.game.cueball.onTable &&
+             this.game.cueball.isSleeping &&
              !this.freeCam.enabled && this.cueStick.state !== 'striking' &&
              !(this.matchManager.active && this.matchManager.shotActive);
     }
@@ -179,6 +196,14 @@ class GameState{
       const panel = document.getElementById('cuePanel');
       const collapsed = panel.classList.toggle('collapsed');
       document.getElementById('cuePanelArrow').innerHTML = collapsed ? '&#9656;' : '&#9662;';
+    }
+
+    /** Expand/collapse the controls list (header stays tappable). Handy on
+        phones where the full list would cover half the screen. */
+    toggleHelpDrawer(){
+      const help = document.getElementById('help');
+      const collapsed = help.classList.toggle('collapsed');
+      document.getElementById('helpArrow').innerHTML = collapsed ? '&#9656;' : '&#9662;';
     }
 
     setGuideLine(value){
@@ -214,11 +239,19 @@ class GameState{
       document.getElementById('tableBilliardsBtn').classList.toggle('active', mode === 'billiards');
     }
 
-    /** Fresh rack and a clean slate, shared by both modes. */
-    resetTable(){
+    /** Clean slate shared by every mode. `setup` is 'rack' for a full 8-ball
+        pyramid or 'empty' for a bare table you populate yourself. */
+    resetTable(setup = 'rack'){
+      if (this.placeMode) this.exitPlaceMode();
       if (this.freeCam.enabled) this.toggleFreeCam();
       this.matchManager.abort();
-      this.game.reset();
+      if (setup === 'empty'){
+        this.game.clearTable();
+        this.ballsOnTable = [];
+      } else {
+        this.game.reset();
+        this.ballsOnTable = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15];
+      }
       this.spinControl.setSpin(0, 0); // centre-ball each new rack
       this.aimAssist.clear();
       // Re-assert the aim lines from their checkboxes. A browser can restore the
@@ -227,7 +260,6 @@ class GameState{
       // the lines show even though the boxes read off.
       this.setGuideLine(document.getElementById('cueLineChk').checked);
       this.setTargetLine(document.getElementById('objLineChk').checked);
-      this.ballsOnTable = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15];
       this.charging = false;
       this.coach = null;
       this.ui.hideMessage();
@@ -237,22 +269,145 @@ class GameState{
       if (this.cueStick.enabled) this.ui.show('cuePanel');
     }
 
-    startGame(){
-      this.resetTable();
+    /** Free Practice from the main menu: start on a bare table. Add balls from
+        the catalogue, or hit "Play 8-ball" to rack a full pyramid. */
+    startPractice(){
+      this.resetTable('empty');
+      this.practiceMode = 'sandbox';
       this.state = 'playing';
       this.ui.showPracticeHud();
-      this.ui.log('Practice started — sink them all!');
+      this.ui.log('Empty table — tap "Balls" to set up a shot, or "Play 8-ball" to rack.');
+      trackAction('practice');
+    }
+
+    /** Rack the classic 8-ball pyramid and break as usual. */
+    rack8Ball(){
+      this.resetTable('rack');
+      this.practiceMode = 'rack';
+      this.state = 'playing';
+      this.ui.showPracticeHud();
+      this.ui.log('8-ball racked — line up your break!');
       trackAction('practice');
     }
 
     startMatch(difficulty){
-      this.resetTable();
+      this.resetTable('rack');
       this.ui.showMatchHud();
       this.matchManager.start(difficulty); // sets state via setTurn
       trackAction('match');
     }
 
+    /** Sweep every ball off the table (leaving a blank sandbox), without
+        leaving the current camera/setup mode. */
+    emptyTable(){
+      if (this.state !== 'playing' || this.matchManager.active) return;
+      this.cancelCharge();
+      this.game.clearTable();
+      this.practiceMode = 'sandbox';
+      this.ballsOnTable = [];
+      this.aimAssist.clear();
+      if (this.placeMode) this.refreshCatalog();
+      this.ui.log('Table cleared');
+    }
+
+    /* ---------- Ball setup (catalogue drawer + place-any-ball camera) ---------- */
+
+    toggleCatalog(){
+      if (this.placeMode) this.exitPlaceMode();
+      else this.enterPlaceMode();
+    }
+
+    /** Enter ball-setup mode: free-fly camera, drag ANY ball, and a catalogue
+        drawer to summon or remove balls. Practice only. */
+    enterPlaceMode(){
+      if (this.state !== 'playing' || this.charging || this.matchManager.active) return;
+      // Fold a plain ball-in-hand cam into this richer mode rather than nesting.
+      if (this.freeCam.enabled){
+        this.freeCam.disable();
+        const fb = document.getElementById('freecamBtn');
+        fb.textContent = 'Free Cam';
+        fb.classList.remove('active');
+      }
+      this.placeMode = true;
+      this.aimAssist.clear();
+      this.freeCam.placeAnyBall = true;
+      this.freeCam.enable();
+      this.buildCatalog();
+      this.ui.show('ballCatalog');
+      this.ui.show('freecamControls');
+      this.ui.hide('mobileControls');
+      this.ui.hide('spinControl');
+      this.ui.hide('cuePanel');
+      this.ui.hide('help'); // the drawer owns the top-left corner while open
+      document.getElementById('catalogBtn').classList.add('active');
+      this.ui.log('Ball setup — tap a ball to add it, drag any ball to place it, fly with the pad.');
+    }
+
+    exitPlaceMode(){
+      if (!this.placeMode) return;
+      this.placeMode = false;
+      this.freeCam.placeAnyBall = false;
+      this.freeCam.disable();
+      this.ui.hide('ballCatalog');
+      this.ui.hide('freecamControls');
+      this.ui.show('mobileControls');
+      this.ui.show('spinControl');
+      this.ui.show('help');
+      if (this.cueStick.enabled) this.ui.show('cuePanel');
+      document.getElementById('catalogBtn').classList.remove('active');
+      this.ui.log('Ball setup done');
+    }
+
+    /** Build the catalogue thumbnails once (cue ball + 1–15), then sync which
+        ones are on the table. */
+    buildCatalog(){
+      const grid = document.getElementById('catalogGrid');
+      if (!grid.childElementCount){
+        for (let id = 0; id <= 15; id++){
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'catalogItem';
+          btn.dataset.id = id;
+          btn.innerHTML = id === 0
+            ? '<span class="cueThumb"></span><span class="catLabel">Cue</span>'
+            : `<img src="/assets/pool-table/${id}ball.png" alt="${id} ball" draggable="false"><span class="catLabel">${id}</span>`;
+          btn.onclick = () => this.toggleCatalogBall(id);
+          grid.appendChild(btn);
+        }
+      }
+      this.refreshCatalog();
+    }
+
+    /** Highlight the balls currently on the table in the catalogue. */
+    refreshCatalog(){
+      const grid = document.getElementById('catalogGrid');
+      if (!grid.childElementCount) return;
+      for (const btn of grid.children){
+        const ball = this.game.balls.find(b => b.id === +btn.dataset.id);
+        btn.classList.toggle('active', !!ball && ball.onTable);
+      }
+    }
+
+    /** Add the tapped ball to the table (at a free spot) or take it back off. */
+    toggleCatalogBall(id){
+      const ball = this.game.balls.find(b => b.id === id);
+      if (!ball) return;
+      const name = id === 0 ? 'Cue ball' : `${id} ball`;
+      if (ball.onTable){
+        ball.removeFromTable();
+        if (id !== 0) this.ballsOnTable = this.ballsOnTable.filter(n => n !== id);
+        this.ui.log(`${name} removed`);
+      } else {
+        const spot = this.game.freeSpot();
+        ball.placeAt(spot.x, spot.z);
+        if (id !== 0 && !this.ballsOnTable.includes(id)) this.ballsOnTable.push(id);
+        this.ui.log(`${name} added — drag it where you want it`);
+      }
+      this.refreshCatalog();
+    }
+
     exitToMenu(){
+      if (this.placeMode) this.exitPlaceMode();
       if (this.freeCam.enabled) this.toggleFreeCam();
       this.matchManager.abort();
       this.cancelCharge();
@@ -586,6 +741,7 @@ class GameState{
       } else {
         this.ui.log('Scratch! Cue ball respotted.');
       }
+      if (this.placeMode) this.refreshCatalog();
     }
 
     coloredBallEnteredHole(id) {
@@ -598,12 +754,21 @@ class GameState{
         return;
       }
 
+      if (this.placeMode) this.refreshCatalog();
+
+      // Sandbox practice has no "clear the table" goal — you set up whatever
+      // shots you like — so only the classic rack shows the cleared banner.
+      if (this.practiceMode !== 'rack'){
+        this.ui.log(`${id} ball pocketed`);
+        return;
+      }
+
       this.ui.log(`${id} ball pocketed — ${this.ballsOnTable.length} to go`);
 
       if (this.ballsOnTable.length === 0) {
         this.state = 'cleared';
-        this.ui.showMessage('Table cleared!', 'Nice shooting. Hit Re-rack to go again.',
-                            ['playBtn', 'msgMenuBtn']);
+        this.ui.showMessage('Table cleared!', 'Nice shooting!',
+                            ['playAgainBtn', 'msgMenuBtn']);
       }
     }
 

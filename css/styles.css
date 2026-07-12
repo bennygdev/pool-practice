@@ -21,34 +21,9 @@ body{
   height: 100%;
 }
 
-#playBtn{
-  position: absolute;
-  color: white;
-  background-color: #123ecd;
-  border-radius: 8px;
-  border: none;
-  padding: 10px;
-  font-size: 30px;
-  bottom: 30px;
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 11;
-}
+/* ---------- Left control column ---------- */
 
-#playBtn:hover{
-  border: 3px solid #fff;
-}
-
-#playBtn.small{
-  font-size: 14px;
-  padding: 6px 12px;
-  bottom: auto;
-  top: 10px;
-  left: 70px;
-  transform: none;
-}
-
-/* Leaves the current game and returns to the main menu. */
+/* Exit sits alone in the top-left corner, above the column. */
 #exitBtn{
   position: absolute;
   color: white;
@@ -66,90 +41,155 @@ body{
   border: 3px solid #fff;
 }
 
-#modeBtn{
+/* The mode/action buttons stack vertically down the left edge, under the
+   cue-settings drawer. Hidden buttons collapse out of the flow. */
+#sidebar{
   position: absolute;
-  color: white;
-  background-color: #0a7d4f;
-  border: none;
-  border-radius: 8px;
-  padding: 6px 12px;
-  font-size: 14px;
-  top: 10px;
-  left: 165px;
+  top: 48px;
+  left: 10px;
   z-index: 11;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  width: 132px;
 }
 
-#modeBtn:hover{
+#sidebar button{
+  position: static;
+  width: 100%;
+  margin: 0;
+  transform: none;
+  color: white;
+  border: none;
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-size: 14px;
+  text-align: center;
+  cursor: pointer;
+}
+
+/* Border grows inward on hover without nudging siblings. */
+#sidebar button:hover{
   border: 3px solid #fff;
+  padding: 5px 7px;
 }
 
-#freecamBtn{
+/* Per-button colours (layout is shared above). */
+#playBtn{ background-color: #123ecd; }
+#clearBtn{ background-color: #7a2f2f; }
+#catalogBtn{ background-color: #b51b7a; }
+#catalogBtn.active{ background-color: #e13fa0; }
+#modeBtn{ background-color: #0a7d4f; }
+#cueBtn{ background-color: #b5541b; }
+#cueBtn.active{ background-color: #e07a2a; }
+#freecamBtn{ background-color: #6a2fb5; }
+#freecamBtn.active{ background-color: #9900aa; }
+#trainerBtn{ background-color: #20707d; }
+#trainerBtn.active{ background-color: #2fa8bc; }
+
+/* ---------- Ball-setup catalogue drawer ---------- */
+
+#ballCatalog{
   position: absolute;
-  color: white;
-  background-color: #6a2fb5;
+  top: 48px;
+  left: 152px;
+  z-index: 13;
+  width: 208px;
+  max-height: 68vh;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 10px;
+  background-color: rgba(0, 0, 0, 0.72);
+  color: #eaeaea;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5);
+}
+
+#catalogHeader{
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+#catalogClose{
+  background: none;
   border: none;
+  color: #fff;
+  font-size: 15px;
+  line-height: 1;
+  padding: 2px 4px;
+  cursor: pointer;
+}
+
+#catalogGrid{
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.catalogItem{
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 4px 2px;
+  border: 2px solid transparent;
   border-radius: 8px;
-  padding: 6px 12px;
-  font-size: 14px;
-  top: 10px;
-  left: 260px;
-  z-index: 11;
+  background-color: rgba(255, 255, 255, 0.08);
+  cursor: pointer;
 }
 
-#freecamBtn:hover{
-  border: 3px solid #fff;
+.catalogItem:hover{
+  background-color: rgba(255, 255, 255, 0.16);
 }
 
-#freecamBtn.active{
-  background-color: #9900aa;
+.catalogItem img,
+.catalogItem .cueThumb{
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  display: block;
+  object-fit: cover;
+  pointer-events: none;
 }
 
-#cueBtn{
+.catalogItem .cueThumb{
+  background: radial-gradient(circle at 35% 30%, #ffffff 0%, #ece0c3 65%, #d8c79c 100%);
+  border: 1px solid #b9a97f;
+}
+
+.catalogItem .catLabel{
+  font-size: 10px;
+  color: #d8d8d8;
+}
+
+.catalogItem.active{
+  border-color: #19c94f;
+  background-color: rgba(25, 201, 79, 0.18);
+}
+
+.catalogItem.active::after{
+  content: '\2713';
   position: absolute;
-  color: white;
-  background-color: #b5541b;
-  border: none;
-  border-radius: 8px;
-  padding: 6px 12px;
-  font-size: 14px;
-  top: 10px;
-  left: 355px;
-  z-index: 11;
+  top: 1px;
+  right: 3px;
+  color: #19c94f;
+  font-size: 11px;
+  font-weight: 700;
+  text-shadow: 0 0 2px #000;
 }
 
-/* In a match, re-rack / table mode / free cam are gone — close the gap. */
-body.match #cueBtn{
-  left: 70px;
-}
-
-body.match #trainerBtn{
-  left: 165px;
-}
-
-/* The free cam returns during ball in hand — slot it after the trainer. */
-body.match #freecamBtn{
-  left: 260px;
-}
-
-#trainerBtn{
-  position: absolute;
-  color: white;
-  background-color: #20707d;
-  border: none;
-  border-radius: 8px;
-  padding: 6px 12px;
-  font-size: 14px;
-  top: 10px;
-  left: 450px;
-  z-index: 11;
-}
-
-#trainerBtn:hover{
-  border: 3px solid #fff;
-}
-
-#trainerBtn.active{
-  background-color: #2fa8bc;
+#catalogHint{
+  font-size: 10px;
+  color: #aaa;
+  line-height: 1.3;
 }
 
 /* Aim-trainer dot, top centre: red = off the line, amber = close, pulsing
@@ -186,24 +226,16 @@ body.match #trainerDot{
   top: 84px;
 }
 
-#cueBtn:hover{
-  border: 3px solid #fff;
-}
-
-#cueBtn.active{
-  background-color: #e07a2a;
-}
-
-/* Cue-stick mode settings: the two aim-line toggles and cue elevation. */
+/* Cue-stick mode settings: the two aim-line toggles and cue elevation. Sits at
+   the top of the left control column (the buttons stack beneath it), but wider
+   than the buttons so the labels and slider have room. */
 #cuePanel{
-  position: absolute;
-  top: 48px;
-  left: 10px;
-  z-index: 11;
   display: flex;
   flex-direction: column;
+  align-self: flex-start;
   gap: 6px;
-  width: 180px;
+  width: 210px;
+  box-sizing: border-box;
   padding: 10px;
   border-radius: 8px;
   background-color: rgba(0, 0, 0, 0.55);
@@ -353,13 +385,35 @@ body.match #trainerDot{
   z-index: 5;
 }
 
-#help h5 {
-  margin: 0 0 4px;
+/* Collapsible header — tap to hide/show the controls list. */
+#helpToggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  background: none;
+  border: none;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
 }
 
 #help ul {
-  margin: 0;
+  margin: 4px 0 0;
   padding-left: 16px;
+}
+
+#help.collapsed {
+  width: auto;
+}
+
+#help.collapsed ul {
+  display: none;
 }
 
 #mobileControls {
@@ -394,22 +448,15 @@ body.match #trainerDot{
 @media (max-width: 600px) {
   #help {
     top: 45px;
-    left: 10px;
+    left: 122px;
     right: 10px;
     width: auto;
     font-size: 11px;
   }
 
   #cuePanel {
-    width: 150px;
     font-size: 11px;
     padding: 8px;
-  }
-
-  /* When the cue-stick panel is open (and expanded) it owns the top-left
-     corner — slide the help sheet down so the two don't stack on each other. */
-  #cuePanel:not(.hide):not(.collapsed) ~ #help {
-    top: 185px;
   }
 }
 
@@ -864,6 +911,7 @@ body.match #help{
   cursor: pointer;
 }
 
+#playAgainBtn{ background-color: #0a7d4f; }
 #rematchBtn{ background-color: #123ecd; }
 #msgMenuBtn{ background-color: #555; }
 
@@ -900,27 +948,28 @@ body.match #help{
   }
 }
 
-/* Phones: the single top button row doesn't fit — stack it into two rows in
-   practice (matches only show three buttons, which fit in one). */
+/* Phones: narrow the control column and sit the ball catalogue beside it. */
 @media (max-width: 600px) {
-  #freecamBtn{ top: 46px; left: 10px; }
-  #cueBtn{ top: 46px; left: 105px; }
-  #trainerBtn{ top: 46px; left: 200px; }
+  #sidebar{ width: 108px; }
+  #sidebar button{ font-size: 12px; padding: 7px 6px; }
+  #sidebar button:hover{ padding: 4px 3px; }
 
-  body.match #cueBtn{ top: 10px; left: 70px; }
-  body.match #trainerBtn{ top: 10px; left: 165px; }
-  body.match #freecamBtn{ top: 10px; left: 260px; }
+  /* Catalogue fills the width to the right of the column. */
+  #ballCatalog{
+    top: 48px;
+    left: 118px;
+    right: 8px;
+    width: auto;
+    max-height: 60vh;
+  }
 
-  /* The second button row claims the old cue-panel spot. */
-  #cuePanel{ top: 84px; }
-  #help{ top: 84px; }
+  #catalogGrid{ grid-template-columns: repeat(5, 1fr); }
 
-  /* Match HUD sits under the buttons; the difficulty dropdown clears the
-     top button row by dropping under the HUD; help goes below both. */
-  body.match #aiDiffWrap{ top: 120px; }
-  body.match #help{ top: 158px; }
-  body.match #trainerDot{ top: 116px; }
-  #trainerDot{ top: 84px; }
+  .catalogItem img,
+  .catalogItem .cueThumb{ width: 30px; height: 30px; }
+
+  /* In a match the difficulty dropdown owns the top-right; drop help below it. */
+  body.match #help{ top: 92px; }
 
   .menu button{ width: 200px; padding: 12px; font-size: 18px; }
   #tableChoice button{ width: auto; padding: 7px 14px; font-size: 13px; }

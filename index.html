@@ -21,11 +21,28 @@
 	</head>
 	<body>
     <button type="button" id="exitBtn" class="hide">Exit</button>
-    <button type="button" id="playBtn" class="hide">Practice</button>
-    <button type="button" id="modeBtn" class="hide">Snooker</button>
-    <button type="button" id="freecamBtn" class="hide">Free Cam</button>
-    <button type="button" id="cueBtn" class="hide">Cue Stick</button>
-    <button type="button" id="trainerBtn" class="hide">Trainer</button>
+
+    <!-- Left control column. Exit stays on its own in the top-left corner; the
+         cue-settings drawer sits at the top of the column and the mode buttons
+         stack beneath it. Hidden buttons simply collapse out of the flow. -->
+    <div id="sidebar">
+      <div id="cuePanel" class="hide">
+        <button type="button" id="cuePanelToggle">Cue settings <span id="cuePanelArrow">&#9662;</span></button>
+        <div id="cuePanelBody">
+          <label><input type="checkbox" id="cueLineChk" checked> Cue-ball line</label>
+          <label><input type="checkbox" id="objLineChk" checked> Object-ball line</label>
+          <div id="elevLabel">Elevation: 0&deg;</div>
+          <input type="range" id="elevSlider" min="0" max="60" step="1" value="0" aria-label="Cue elevation">
+        </div>
+      </div>
+      <button type="button" id="playBtn" class="hide">Play 8-ball</button>
+      <button type="button" id="clearBtn" class="hide">Clear table</button>
+      <button type="button" id="catalogBtn" class="hide">Balls</button>
+      <button type="button" id="modeBtn" class="hide">Snooker</button>
+      <button type="button" id="cueBtn" class="hide">Cue Stick</button>
+      <button type="button" id="freecamBtn" class="hide">Free Cam</button>
+      <button type="button" id="trainerBtn" class="hide">Trainer</button>
+    </div>
 
     <!-- Aim trainer: sight the shot yourself, the dot confirms the line —
          green pulse on the pot line, amber when close, red when off. -->
@@ -74,18 +91,8 @@
       </select>
     </div>
 
-    <div id="cuePanel" class="hide">
-      <button type="button" id="cuePanelToggle">Cue settings <span id="cuePanelArrow">&#9662;</span></button>
-      <div id="cuePanelBody">
-        <label><input type="checkbox" id="cueLineChk" checked> Cue-ball line</label>
-        <label><input type="checkbox" id="objLineChk" checked> Object-ball line</label>
-        <div id="elevLabel">Elevation: 0&deg;</div>
-        <input type="range" id="elevSlider" min="0" max="60" step="1" value="0" aria-label="Cue elevation">
-      </div>
-    </div>
-
     <div id="help" class="hide">
-      <h5>Controls</h5>
+      <button type="button" id="helpToggle">Controls <span id="helpArrow">&#9662;</span></button>
       <ul>
         <li>Drag / swipe — aim / orbit camera</li>
         <li>Pinch — zoom</li>
@@ -100,6 +107,7 @@
         <li>Spin — click the cue ball (bottom-right) or pick Follow / Stop / Draw</li>
         <li>Match fouls (scratch, wrong ball first, hitting nothing) — opponent gets ball in hand: drag the cue ball to place it</li>
         <li>F — free cam: WASD/arrows fly, drag to look, drag cue ball to place (Esc/F to exit)</li>
+        <li>Balls — set up a shot: add any ball from the drawer, drag balls to place them; Play 8-ball racks a full pyramid</li>
       </ul>
     </div>
 
@@ -110,6 +118,17 @@
         <button type="button" id="spinStop">Stop</button>
         <button type="button" id="spinDraw">Draw</button>
       </div>
+    </div>
+
+    <!-- Ball setup drawer: summon the cue ball or any numbered ball onto the
+         table, then drag it into place. Practice only. -->
+    <div id="ballCatalog" class="hide">
+      <div id="catalogHeader">
+        <span>Add balls</span>
+        <button type="button" id="catalogClose" aria-label="Close ball setup">&#10005;</button>
+      </div>
+      <div id="catalogGrid"></div>
+      <div id="catalogHint">Tap to add / remove &middot; drag any ball to move it</div>
     </div>
 
     <div id="freecamControls" class="hide">
@@ -137,6 +156,7 @@
       <h1></h1>
       <h2></h2>
       <div id="messageButtons">
+        <button type="button" id="playAgainBtn" class="hide">Play again</button>
         <button type="button" id="rematchBtn" class="hide">Try again</button>
         <button type="button" id="msgMenuBtn" class="hide">Exit to menu</button>
       </div>

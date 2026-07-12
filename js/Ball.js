@@ -82,6 +82,37 @@ class Ball{
       this.mesh.rotation.set(0,0,0);
       this.mesh.visible = true;
       this.fallen = false;
+      this.onTable = true;
+    }
+
+    /** Take the ball off the table entirely — not potted, just not in play
+        (used by the empty-table / ball-setup practice modes). Mirrors the
+        potted state: body out of the world, mesh hidden, treated as `fallen`
+        by every aim/sweep so it's ignored while off the table. */
+    removeFromTable(){
+      this.rigidBody.velocity = new CANNON.Vec3(0);
+      this.rigidBody.angularVelocity = new CANNON.Vec3(0);
+      this.world.removeBody(this.rigidBody);
+      this.fallen = true;
+      this.onTable = false;
+      this.mesh.visible = false;
+    }
+
+    /** Drop the ball back onto the table at (x, z), at rest. Re-adds the body
+        if it was off the table (summoned from the catalogue or re-racked). */
+    placeAt(x, z){
+      this.rigidBody.velocity = new CANNON.Vec3(0);
+      this.rigidBody.angularVelocity = new CANNON.Vec3(0);
+      this.rigidBody.position.set(x, Ball.RADIUS, z);
+      this.rigidBody.quaternion.set(0, 0, 0, 1);
+      this.world.removeBody(this.rigidBody);
+      this.world.addBody(this.rigidBody);
+      this.rigidBody.sleep();
+      this.mesh.position.set(x, Ball.RADIUS, z);
+      this.mesh.quaternion.set(0, 0, 0, 1);
+      this.mesh.visible = true;
+      this.fallen = false;
+      this.onTable = true;
     }
 
     onEnterHole() {

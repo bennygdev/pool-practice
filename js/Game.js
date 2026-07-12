@@ -10,6 +10,7 @@ import { WhiteBall } from './WhiteBall.js';
 import { Table } from './Table.js';
 import { GameState } from './GameState.js';
 import { SoundManager } from './SoundManager.js';
+import { WALL_X, WALL_Z } from './AimAssist.js';
 
 class Game {
     constructor() {
@@ -149,6 +150,10 @@ class Game {
         this.loadingBar = new LoadingBar();
 
         this.clock = new THREE.Clock();
+
+        // Fallback orbit focus when no cue ball is on the table (empty-table
+        // and ball-setup practice) — frames the middle of the bed.
+        this._tableCenter = new THREE.Vector3(0, Ball.RADIUS, 0);
 
         this.camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 20);
         this.camera.position.set(-3, 1.5, 0);
@@ -397,6 +402,34 @@ class Game {
         this.cueball = this.balls[0];
     }
 
+    /** Empty the table — every ball off the bed (ball-setup / empty practice). */
+    clearTable() {
+        this.balls.forEach(ball => ball.removeFromTable());
+        if (this.camera.position.x > 0) this.camera.position.set(-3, 1.5, 0);
+    }
+
+    /** A resting spot near the middle of the table that doesn't overlap any
+        ball already in play — where a ball summoned from the catalogue lands
+        before you drag it where you want it. */
+    freeSpot() {
+        const R = Ball.RADIUS;
+        const clearance = 2.2 * R;
+        const candidates = [[0, 0]];
+        for (let ring = 1; ring < 10; ring++) {
+            for (let a = 0; a < 8; a++) {
+                const ang = (a / 8) * Math.PI * 2;
+                candidates.push([Math.cos(ang) * 3 * R * ring, Math.sin(ang) * 3 * R * ring]);
+            }
+        }
+        for (const [x, z] of candidates) {
+            if (Math.abs(x) > WALL_X || Math.abs(z) > WALL_Z) continue;
+            const clash = this.balls.some(b =>
+                b.onTable && Math.hypot(b.mesh.position.x - x, b.mesh.position.z - z) < clearance);
+            if (!clash) return { x, z };
+        }
+        return { x: 0, z: 0 };
+    }
+
     updateUI(evt) {
         switch (evt.event) {
             case 'balldrop':
@@ -420,7 +453,8 @@ class Game {
         if (this.freeCam && this.freeCam.enabled) {
             this.freeCam.update(dt);
         } else {
-            this.controls.target.copy(this.cueball.mesh.position);
+            const focus = this.cueball.onTable ? this.cueball.mesh.position : this._tableCenter;
+            this.controls.target.copy(focus);
             this.controls.update();
         }
         if (this.helper) this.helper.update();

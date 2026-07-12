@@ -27,7 +27,10 @@ class FreeCam {
         this.lookSpeed = 0.0026; // radians / pixel
 
         this.lookPointer = null; // pointerId currently looking around
-        this.ballPointer = null; // pointerId currently dragging the cue ball
+        this.ballPointer = null; // pointerId currently dragging a ball
+        this.dragBall = null;    // the ball being dragged (cue ball by default)
+        // Ball-setup mode: drag ANY ball on the table, not just the cue ball.
+        this.placeAnyBall = false;
         this.lastX = 0;
         this.lastY = 0;
 
@@ -64,6 +67,7 @@ class FreeCam {
         this.enabled = false;
         this.move = { f: 0, b: 0, l: 0, r: 0, u: 0, d: 0 };
         this.lookPointer = this.ballPointer = null;
+        this.dragBall = null;
         this.dom.removeEventListener('pointerdown', this._onDown);
         window.removeEventListener('pointermove', this._onMove);
         window.removeEventListener('pointerup', this._onUp);
@@ -81,16 +85,27 @@ class FreeCam {
         this.ndc.y = -(e.clientY / window.innerHeight) * 2 + 1;
     }
 
-    hitsCueball(e) {
+    /** The ball under the pointer, or null. In ball-setup mode any on-table
+        ball can be grabbed; otherwise only the cue ball (ball in hand). */
+    pickBall(e) {
         this.setNdc(e);
         this.raycaster.setFromCamera(this.ndc, this.camera);
-        return this.raycaster.intersectObject(this.game.cueball.mesh).length > 0;
+        if (this.placeAnyBall) {
+            const meshes = this.game.balls.filter(b => b.onTable && !b.fallen).map(b => b.mesh);
+            const hits = this.raycaster.intersectObjects(meshes);
+            if (!hits.length) return null;
+            return this.game.balls.find(b => b.mesh === hits[0].object) || null;
+        }
+        return this.raycaster.intersectObject(this.game.cueball.mesh).length > 0
+            ? this.game.cueball : null;
     }
 
     onPointerDown(e) {
         if (e.target.closest('button')) return; // let UI buttons work
-        if (this.ballPointer === null && this.hitsCueball(e)) {
+        const ball = this.ballPointer === null ? this.pickBall(e) : null;
+        if (ball) {
             this.ballPointer = e.pointerId;
+            this.dragBall = ball;
             this.moveBallTo(e);
         } else if (this.lookPointer === null) {
             this.lookPointer = e.pointerId;
@@ -118,12 +133,12 @@ class FreeCam {
     }
 
     onPointerUp(e) {
-        if (e.pointerId === this.ballPointer) this.ballPointer = null;
+        if (e.pointerId === this.ballPointer) { this.ballPointer = null; this.dragBall = null; }
         if (e.pointerId === this.lookPointer) this.lookPointer = null;
     }
 
-    /** Slide the cue ball to wherever the pointer projects onto the table.
-        Spots inside another ball are skipped so it can't be wedged there. */
+    /** Slide the ball being dragged to wherever the pointer projects onto the
+        table. Spots inside another ball are skipped so it can't be wedged. */
     moveBallTo(e) {
         this.setNdc(e);
         this.raycaster.setFromCamera(this.ndc, this.camera);
@@ -132,7 +147,7 @@ class FreeCam {
         const x = Math.max(-this.xLimit, Math.min(this.xLimit, this.hit.x));
         const z = Math.max(-this.zLimit, Math.min(this.zLimit, this.hit.z));
 
-        const ball = this.game.cueball;
+        const ball = this.dragBall || this.game.cueball;
         for (const b of this.game.balls) {
             if (b === ball || b.fallen) continue;
             if (Math.hypot(b.mesh.position.x - x, b.mesh.position.z - z)
