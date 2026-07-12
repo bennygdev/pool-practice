@@ -38,6 +38,7 @@
       <button type="button" id="playBtn" class="hide">Play 8-ball</button>
       <button type="button" id="clearBtn" class="hide">Clear table</button>
       <button type="button" id="catalogBtn" class="hide">Balls</button>
+      <button type="button" id="templatesBtn" class="hide">Templates</button>
       <button type="button" id="modeBtn" class="hide">Snooker</button>
       <button type="button" id="cueBtn" class="hide">Cue Stick</button>
       <button type="button" id="freecamBtn" class="hide">Free Cam</button>
@@ -129,6 +130,15 @@
       </div>
       <div id="catalogGrid"></div>
       <div id="catalogHint">Tap to add / remove &middot; drag any ball to move it</div>
+    </div>
+
+    <!-- Practice templates: preset ball layouts to drill specific shots. -->
+    <div id="templatesMenu" class="hide">
+      <div id="templatesHeader">
+        <span>Practice templates</span>
+        <button type="button" id="templatesClose" aria-label="Close templates">&#10005;</button>
+      </div>
+      <div id="templateList"></div>
     </div>
 
     <div id="freecamControls" class="hide">

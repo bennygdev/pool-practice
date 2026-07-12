@@ -80,6 +80,8 @@ body{
 #clearBtn{ background-color: #7a2f2f; }
 #catalogBtn{ background-color: #b51b7a; }
 #catalogBtn.active{ background-color: #e13fa0; }
+#templatesBtn{ background-color: #4a54c6; }
+#templatesBtn.active{ background-color: #6b74e6; }
 #modeBtn{ background-color: #0a7d4f; }
 #cueBtn{ background-color: #b5541b; }
 #cueBtn.active{ background-color: #e07a2a; }
@@ -189,6 +191,99 @@ body{
 #catalogHint{
   font-size: 10px;
   color: #aaa;
+  line-height: 1.3;
+}
+
+/* ---------- Practice templates menu ---------- */
+
+#templatesMenu{
+  position: absolute;
+  top: 48px;
+  left: 152px;
+  z-index: 13;
+  width: 264px;
+  max-height: 72vh;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 10px;
+  background-color: rgba(0, 0, 0, 0.78);
+  color: #eaeaea;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5);
+}
+
+#templatesHeader{
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+#templatesClose{
+  background: none;
+  border: none;
+  color: #fff;
+  font-size: 15px;
+  line-height: 1;
+  padding: 2px 4px;
+  cursor: pointer;
+}
+
+#templateList{
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.templateCard{
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 8px;
+  background-color: rgba(255, 255, 255, 0.05);
+  color: #eaeaea;
+  text-align: left;
+  cursor: pointer;
+}
+
+.templateCard:hover{
+  background-color: rgba(255, 255, 255, 0.13);
+  border-color: rgba(255, 255, 255, 0.35);
+}
+
+.tplPreview{
+  flex: 0 0 auto;
+  width: 104px;
+}
+
+.tplPreview svg{
+  display: block;
+  width: 104px;
+  height: auto;
+  border-radius: 4px;
+}
+
+.tplText{
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.tplName{
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.tplDesc{
+  font-size: 10.5px;
+  color: #b9b9b9;
   line-height: 1.3;
 }
 
@@ -969,6 +1064,14 @@ body.match #help{
 
   .catalogItem img,
   .catalogItem .cueThumb{ width: 30px; height: 30px; }
+
+  #templatesMenu{
+    top: 48px;
+    left: 118px;
+    right: 8px;
+    width: auto;
+    max-height: 62vh;
+  }
 
   /* In a match the difficulty dropdown owns the top-right; drop help below it. */
   body.match #help{ top: 92px; }

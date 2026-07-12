@@ -4,6 +4,7 @@ import { FreeCam } from './FreeCam.js';
 import { SpinControl } from './SpinControl.js';
 import { CueStick } from './CueStick.js';
 import { MatchManager } from './MatchManager.js';
+import { TEMPLATES, templateSVG } from './PracticeTemplates.js';
 import { trackAction } from './tracker.js';
 import { Vector3, Raycaster, Vector2 } from '../../libs/three137/three.module.js';
 
@@ -30,6 +31,7 @@ class GameState{
       // table you populate yourself from the ball catalogue.
       this.practiceMode = null;
       this.placeMode = false;   // ball-setup drawer + drag-any-ball camera
+      this.templatesOpen = false;
 
       // "Play 8-ball" racks the pyramid; the main-menu Free Practice starts empty.
       document.getElementById('playBtn').onclick = this.rack8Ball.bind(this);
@@ -41,6 +43,8 @@ class GameState{
       document.getElementById('catalogBtn').onclick = this.toggleCatalog.bind(this);
       document.getElementById('catalogClose').onclick = this.exitPlaceMode.bind(this);
       document.getElementById('clearBtn').onclick = this.emptyTable.bind(this);
+      document.getElementById('templatesBtn').onclick = this.toggleTemplates.bind(this);
+      document.getElementById('templatesClose').onclick = this.closeTemplates.bind(this);
       document.getElementById('diffBackBtn').onclick = () => {
         this.ui.hide('difficultyMenu');
         this.ui.show('mainMenu');
@@ -243,6 +247,7 @@ class GameState{
         pyramid or 'empty' for a bare table you populate yourself. */
     resetTable(setup = 'rack'){
       if (this.placeMode) this.exitPlaceMode();
+      if (this.templatesOpen) this.closeTemplates();
       if (this.freeCam.enabled) this.toggleFreeCam();
       this.matchManager.abort();
       if (setup === 'empty'){
@@ -321,6 +326,7 @@ class GameState{
         drawer to summon or remove balls. Practice only. */
     enterPlaceMode(){
       if (this.state !== 'playing' || this.charging || this.matchManager.active) return;
+      if (this.templatesOpen) this.closeTemplates();
       // Fold a plain ball-in-hand cam into this richer mode rather than nesting.
       if (this.freeCam.enabled){
         this.freeCam.disable();
@@ -406,8 +412,71 @@ class GameState{
       this.refreshCatalog();
     }
 
+    /* ---------- Practice templates (preset ball layouts) ---------- */
+
+    toggleTemplates(){
+      if (this.templatesOpen) this.closeTemplates();
+      else this.openTemplates();
+    }
+
+    openTemplates(){
+      if (this.state !== 'playing' || this.matchManager.active) return;
+      if (this.placeMode) this.exitPlaceMode();
+      this.buildTemplates();
+      this.templatesOpen = true;
+      this.ui.show('templatesMenu');
+      this.ui.hide('help');
+      document.getElementById('templatesBtn').classList.add('active');
+    }
+
+    closeTemplates(){
+      if (!this.templatesOpen) return;
+      this.templatesOpen = false;
+      this.ui.hide('templatesMenu');
+      this.ui.show('help');
+      document.getElementById('templatesBtn').classList.remove('active');
+    }
+
+    /** Build the template cards once (preview SVG + name + description). */
+    buildTemplates(){
+      const list = document.getElementById('templateList');
+      if (list.childElementCount) return;
+      for (const t of TEMPLATES){
+        const card = document.createElement('button');
+        card.type = 'button';
+        card.className = 'templateCard';
+        card.innerHTML =
+          `<span class="tplPreview">${templateSVG(t)}</span>` +
+          `<span class="tplText"><span class="tplName">${t.name}</span>` +
+          `<span class="tplDesc">${t.desc}</span></span>`;
+        card.onclick = () => this.applyTemplate(t);
+        list.appendChild(card);
+      }
+    }
+
+    /** Wipe the table and lay out the chosen template, ready to shoot. */
+    applyTemplate(t){
+      if (this.state !== 'playing' || this.matchManager.active) return;
+      this.cancelCharge();
+      this.game.clearTable();
+      this.game.cueball.placeAt(t.cue.x, t.cue.z);
+      this.ballsOnTable = [];
+      for (const b of t.balls){
+        const ball = this.game.balls.find(x => x.id === b.id);
+        if (!ball) continue;
+        ball.placeAt(b.x, b.z);
+        if (!this.ballsOnTable.includes(b.id)) this.ballsOnTable.push(b.id);
+      }
+      this.practiceMode = 'sandbox';
+      this.spinControl.setSpin(0, 0);
+      this.aimAssist.clear();
+      this.closeTemplates();
+      this.ui.log(`Template: ${t.name}`);
+    }
+
     exitToMenu(){
       if (this.placeMode) this.exitPlaceMode();
+      if (this.templatesOpen) this.closeTemplates();
       if (this.freeCam.enabled) this.toggleFreeCam();
       this.matchManager.abort();
       this.cancelCharge();
