@@ -649,6 +649,10 @@ class GameState{
     fireShot(strength, elevation = 0){
       this.aimAssist.clear();
       this.game.strikeCueball(strength, elevation);
+      // Practice: recentre the cue-ball spin for the next shot, the way the
+      // match resets the pad at the start of every turn. (Spin was already
+      // consumed by the strike above.) In a match the turn logic owns this.
+      if (!this.matchManager.active) this.spinControl.setSpin(0, 0);
       // Watch this shot and coach a near-miss when the table settles.
       this.coach = { firstBall: null, minDist: Infinity };
       if (this.matchManager.active) this.matchManager.onShotFired('player');

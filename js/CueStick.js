@@ -177,7 +177,8 @@ class CueStick {
         must not flash back up just before the AI takes over. */
     get aiming() {
         const gs = this.gameState;
-        return gs.state === 'playing' && this.game.cueball.isSleeping && !gs.freeCam.enabled &&
+        return gs.state === 'playing' && this.game.cueball.onTable &&
+               this.game.cueball.isSleeping && !gs.freeCam.enabled &&
                !(gs.matchManager && gs.matchManager.active && gs.matchManager.shotActive);
     }
 
