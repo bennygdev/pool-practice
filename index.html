@@ -39,6 +39,7 @@
       <button type="button" id="clearBtn" class="hide">Clear table</button>
       <button type="button" id="catalogBtn" class="hide">Balls</button>
       <button type="button" id="templatesBtn" class="hide">Templates</button>
+      <button type="button" id="lessonBtn" class="hide">Lesson</button>
       <button type="button" id="modeBtn" class="hide">Snooker</button>
       <button type="button" id="cueBtn" class="hide">Cue Stick</button>
       <button type="button" id="freecamBtn" class="hide">Free Cam</button>
@@ -109,6 +110,7 @@
         <li>Match fouls (scratch, wrong ball first, hitting nothing) — opponent gets ball in hand: drag the cue ball to place it</li>
         <li>F — free cam: WASD/arrows fly, drag to look, drag cue ball to place (Esc/F to exit)</li>
         <li>Balls — set up a shot: add any ball from the drawer, drag balls to place them; Play 8-ball racks a full pyramid</li>
+        <li>L — lesson mode: miss a shot and the table rewinds to before it, so you can retry the same position</li>
       </ul>
     </div>
 
@@ -139,10 +141,6 @@
         <button type="button" id="templatesClose" aria-label="Close templates">&#10005;</button>
       </div>
       <div id="templateList"></div>
-      <label id="lessonToggle">
-        <input type="checkbox" id="lessonChk"> Lesson mode
-        <span class="lessonHint">— miss and the table resets</span>
-      </label>
     </div>
 
     <div id="freecamControls" class="hide">

@@ -32,11 +32,9 @@ class GameState{
       this.practiceMode = null;
       this.placeMode = false;   // ball-setup drawer + drag-any-ball camera
       this.templatesOpen = false;
-      this.currentTemplate = null; // id of the template currently laid out
-
-      // Lesson mode: while drilling a template, a miss rewinds the table to the
-      // state before the shot; a pot lets you carry on. Templates only.
-      this.lessonMode = false;     // checkbox preference
+      // Lesson mode: a miss rewinds the table to the state before the shot; a
+      // pot lets you carry on. A toggle covering all of free practice.
+      this.lessonMode = false;     // toggle preference
       this.lessonActive = false;   // actually enforcing right now
       this.lessonSnapshot = null;  // table state to rewind to
       this.lessonPending = false;  // a shot is in flight, awaiting the verdict
@@ -56,7 +54,7 @@ class GameState{
       document.getElementById('clearBtn').onclick = this.emptyTable.bind(this);
       document.getElementById('templatesBtn').onclick = this.toggleTemplates.bind(this);
       document.getElementById('templatesClose').onclick = this.closeTemplates.bind(this);
-      document.getElementById('lessonChk').onchange = evt => this.setLessonMode(evt.target.checked);
+      document.getElementById('lessonBtn').onclick = this.toggleLesson.bind(this);
       document.getElementById('diffBackBtn').onclick = () => {
         this.ui.hide('difficultyMenu');
         this.ui.show('mainMenu');
@@ -279,8 +277,7 @@ class GameState{
       this.setTargetLine(document.getElementById('objLineChk').checked);
       this.charging = false;
       this.coach = null;
-      this.currentTemplate = null; // a rack / empty table is not a template
-      this.updateLessonActive();
+      this.recaptureLesson(); // fresh checkpoint for the new layout
       this.ui.hideMessage();
       this.ui.hide('mainMenu');
       this.ui.hide('difficultyMenu');
@@ -324,8 +321,7 @@ class GameState{
       this.game.clearTable();
       this.practiceMode = 'sandbox';
       this.ballsOnTable = [];
-      this.currentTemplate = null;
-      this.updateLessonActive();
+      this.recaptureLesson();
       this.aimAssist.clear();
       if (this.placeMode) this.refreshCatalog();
       this.ui.log('Table cleared');
@@ -343,9 +339,6 @@ class GameState{
     enterPlaceMode(){
       if (this.state !== 'playing' || this.charging || this.matchManager.active) return;
       if (this.templatesOpen) this.closeTemplates();
-      // Hand-editing the layout means you're off-template — end any lesson.
-      this.currentTemplate = null;
-      this.updateLessonActive();
       // Fold a plain ball-in-hand cam into this richer mode rather than nesting.
       if (this.freeCam.enabled){
         this.freeCam.disable();
@@ -380,6 +373,7 @@ class GameState{
       this.ui.show('help');
       if (this.cueStick.enabled) this.ui.show('cuePanel');
       document.getElementById('catalogBtn').classList.remove('active');
+      this.recaptureLesson(); // the arranged table is the new checkpoint
       this.ui.log('Ball setup done');
     }
 
@@ -428,8 +422,7 @@ class GameState{
         if (id !== 0 && !this.ballsOnTable.includes(id)) this.ballsOnTable.push(id);
         this.ui.log(`${name} added — drag it where you want it`);
       }
-      this.currentTemplate = null; // custom layout — not a template any more
-      this.updateLessonActive();
+      this.recaptureLesson(); // custom layout becomes the new checkpoint
       this.refreshCatalog();
     }
 
@@ -489,38 +482,41 @@ class GameState{
         if (!this.ballsOnTable.includes(b.id)) this.ballsOnTable.push(b.id);
       }
       this.practiceMode = 'sandbox';
-      this.currentTemplate = t.id;
       this.spinControl.setSpin(0, 0);
       this.aimAssist.clear();
-      this.lessonSnapshot = null;   // start this drill fresh
-      this.updateLessonActive();    // (re)captures the snapshot if lesson is on
+      this.recaptureLesson();       // checkpoint the fresh layout
       this.closeTemplates();
       this.ui.log(`Template: ${t.name}${this.lessonActive ? ' — lesson mode on' : ''}`);
     }
 
     /* ---------- Lesson mode ---------- */
 
-    setLessonMode(v){
-      this.lessonMode = v;
-      const chk = document.getElementById('lessonChk');
-      if (chk.checked !== v) chk.checked = v;
-      this.updateLessonActive();
-      if (v && !this.lessonActive){
-        this.ui.log('Lesson mode armed — it kicks in when you load a template');
+    toggleLesson(){
+      this.lessonMode = !this.lessonMode;
+      document.getElementById('lessonBtn').classList.toggle('active', this.lessonMode);
+      this.recaptureLesson();
+      if (this.lessonMode && !this.lessonActive){
+        this.ui.log('Lesson mode on — it kicks in once there are balls to pot');
       } else {
-        this.ui.log(v ? 'Lesson mode on — pot or the table rewinds' : 'Lesson mode off');
+        this.ui.log(this.lessonMode ? 'Lesson mode on — pot, or the table rewinds'
+                                     : 'Lesson mode off');
       }
     }
 
-    /** Lesson mode only bites while a template is laid out with balls left to
-        pot. Turning it on mid-drill snapshots the current table. */
+    /** Lesson mode enforces whenever there are balls to pot in free practice. */
     updateLessonActive(){
-      const active = this.lessonMode && !!this.currentTemplate &&
-                     this.ballsOnTable.length > 0 && !this.matchManager.active &&
-                     this.state === 'playing';
+      const active = this.lessonMode && !this.matchManager.active &&
+                     this.state === 'playing' && this.ballsOnTable.length > 0;
       if (active && !this.lessonSnapshot) this.lessonSnapshot = this.captureState();
       if (!active){ this.lessonSnapshot = null; this.lessonPending = false; }
       this.lessonActive = active;
+    }
+
+    /** Drop the checkpoint and snapshot the layout anew — after any deliberate
+        change (rack, template, ball added/moved, or toggling lesson mode). */
+    recaptureLesson(){
+      this.lessonSnapshot = null;
+      this.updateLessonActive();
     }
 
     /** Positions of the cue ball and every on-table object ball, to rewind to. */
@@ -545,6 +541,8 @@ class GameState{
       this.spinControl.setSpin(0, 0);
       this.aimAssist.clear();
       this.coach = null;
+      // Undo a mid-shot "cleared" banner if the rewound shot had emptied a rack.
+      if (this.state === 'cleared'){ this.state = 'playing'; this.ui.hideMessage(); }
     }
 
     /** After a lesson shot settles, keep the table (a ball dropped) or rewind
@@ -561,9 +559,8 @@ class GameState{
       if (success){
         if (this.ballsOnTable.length === 0){
           this.lessonSnapshot = null;
-          this.currentTemplate = null;
           this.lessonActive = false;
-          this.ui.log('Lesson complete — every ball potted! Load another template.');
+          this.ui.log('Lesson complete — all balls potted!');
         } else {
           this.lessonSnapshot = this.captureState();
           this.ui.log('Potted — keep going.');
@@ -632,6 +629,9 @@ class GameState{
           break;
         case 'KeyG':
           this.toggleTrainer();
+          break;
+        case 'KeyL':
+          this.toggleLesson();
           break;
         case 'Escape':
           this.cancelCharge();
