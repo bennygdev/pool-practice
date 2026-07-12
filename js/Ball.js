@@ -125,6 +125,7 @@ class Ball{
       this.rigidBody.angularVelocity = new CANNON.Vec3(0);
       this.world.removeBody(this.rigidBody);
       this.fallen = true;
+      this.onTable = false; // potted — no longer on the bed (unticks it in the catalogue)
       this.mesh.visible = false;
       this.game.updateUI({event: 'balldrop', id: this.id } );
     }

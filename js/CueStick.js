@@ -17,7 +17,13 @@ const MAX_TIP = 0.7;        // tip offset limit as a fraction of R (matches Whit
 // sitting behind the cue ball, or the wooden rail when shooting away from a
 // cushion — forces the butt up.
 const RAIL_TOP = 0.042;     // rail height above the bed the stick must clear
-const CUSHION_X = 1.31;     // beyond these the stick line is over the rail
+// Ball-centre lines where the stick clears the cushion nose and is over the
+// rail (≈ WALL_X / WALL_Z + a small margin). CUSHION_X was 1.31 — well inside
+// the bed — so near an end rail the stick read as "over the rail" for *any*
+// shot, including ones run parallel to or toward that rail. Matching it to the
+// nose keeps the restriction directional: it only shows when the stick actually
+// reaches back over the cushion (i.e. shooting away from the rail).
+const CUSHION_X = 1.358;
 const CUSHION_Z = 0.675;
 const SCAN_MAX = 0.9;       // how far behind the ball obstructions matter
 const CLEAR = 0.008;        // clearance margin over an obstructing ball
