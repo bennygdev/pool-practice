@@ -32,6 +32,17 @@ class GameState{
       this.practiceMode = null;
       this.placeMode = false;   // ball-setup drawer + drag-any-ball camera
       this.templatesOpen = false;
+      this.currentTemplate = null; // id of the template currently laid out
+
+      // Lesson mode: while drilling a template, a miss rewinds the table to the
+      // state before the shot; a pot lets you carry on. Templates only.
+      this.lessonMode = false;     // checkbox preference
+      this.lessonActive = false;   // actually enforcing right now
+      this.lessonSnapshot = null;  // table state to rewind to
+      this.lessonPending = false;  // a shot is in flight, awaiting the verdict
+      this.lessonPotted = 0;
+      this.lessonScratch = false;
+      this.lessonSettle = 0;       // grace time before judging the shot settled
 
       // "Play 8-ball" racks the pyramid; the main-menu Free Practice starts empty.
       document.getElementById('playBtn').onclick = this.rack8Ball.bind(this);
@@ -45,6 +56,7 @@ class GameState{
       document.getElementById('clearBtn').onclick = this.emptyTable.bind(this);
       document.getElementById('templatesBtn').onclick = this.toggleTemplates.bind(this);
       document.getElementById('templatesClose').onclick = this.closeTemplates.bind(this);
+      document.getElementById('lessonChk').onchange = evt => this.setLessonMode(evt.target.checked);
       document.getElementById('diffBackBtn').onclick = () => {
         this.ui.hide('difficultyMenu');
         this.ui.show('mainMenu');
@@ -267,6 +279,8 @@ class GameState{
       this.setTargetLine(document.getElementById('objLineChk').checked);
       this.charging = false;
       this.coach = null;
+      this.currentTemplate = null; // a rack / empty table is not a template
+      this.updateLessonActive();
       this.ui.hideMessage();
       this.ui.hide('mainMenu');
       this.ui.hide('difficultyMenu');
@@ -310,6 +324,8 @@ class GameState{
       this.game.clearTable();
       this.practiceMode = 'sandbox';
       this.ballsOnTable = [];
+      this.currentTemplate = null;
+      this.updateLessonActive();
       this.aimAssist.clear();
       if (this.placeMode) this.refreshCatalog();
       this.ui.log('Table cleared');
@@ -327,6 +343,9 @@ class GameState{
     enterPlaceMode(){
       if (this.state !== 'playing' || this.charging || this.matchManager.active) return;
       if (this.templatesOpen) this.closeTemplates();
+      // Hand-editing the layout means you're off-template — end any lesson.
+      this.currentTemplate = null;
+      this.updateLessonActive();
       // Fold a plain ball-in-hand cam into this richer mode rather than nesting.
       if (this.freeCam.enabled){
         this.freeCam.disable();
@@ -409,6 +428,8 @@ class GameState{
         if (id !== 0 && !this.ballsOnTable.includes(id)) this.ballsOnTable.push(id);
         this.ui.log(`${name} added — drag it where you want it`);
       }
+      this.currentTemplate = null; // custom layout — not a template any more
+      this.updateLessonActive();
       this.refreshCatalog();
     }
 
@@ -468,10 +489,90 @@ class GameState{
         if (!this.ballsOnTable.includes(b.id)) this.ballsOnTable.push(b.id);
       }
       this.practiceMode = 'sandbox';
+      this.currentTemplate = t.id;
       this.spinControl.setSpin(0, 0);
       this.aimAssist.clear();
+      this.lessonSnapshot = null;   // start this drill fresh
+      this.updateLessonActive();    // (re)captures the snapshot if lesson is on
       this.closeTemplates();
-      this.ui.log(`Template: ${t.name}`);
+      this.ui.log(`Template: ${t.name}${this.lessonActive ? ' — lesson mode on' : ''}`);
+    }
+
+    /* ---------- Lesson mode ---------- */
+
+    setLessonMode(v){
+      this.lessonMode = v;
+      const chk = document.getElementById('lessonChk');
+      if (chk.checked !== v) chk.checked = v;
+      this.updateLessonActive();
+      if (v && !this.lessonActive){
+        this.ui.log('Lesson mode armed — it kicks in when you load a template');
+      } else {
+        this.ui.log(v ? 'Lesson mode on — pot or the table rewinds' : 'Lesson mode off');
+      }
+    }
+
+    /** Lesson mode only bites while a template is laid out with balls left to
+        pot. Turning it on mid-drill snapshots the current table. */
+    updateLessonActive(){
+      const active = this.lessonMode && !!this.currentTemplate &&
+                     this.ballsOnTable.length > 0 && !this.matchManager.active &&
+                     this.state === 'playing';
+      if (active && !this.lessonSnapshot) this.lessonSnapshot = this.captureState();
+      if (!active){ this.lessonSnapshot = null; this.lessonPending = false; }
+      this.lessonActive = active;
+    }
+
+    /** Positions of the cue ball and every on-table object ball, to rewind to. */
+    captureState(){
+      const cue = this.game.cueball.mesh.position;
+      const balls = this.game.balls
+        .filter(b => b.id !== 0 && b.onTable && !b.fallen)
+        .map(b => ({ id: b.id, x: b.mesh.position.x, z: b.mesh.position.z }));
+      return { cue: { x: cue.x, z: cue.z }, balls };
+    }
+
+    restoreState(s){
+      this.game.clearTable();
+      this.game.cueball.placeAt(s.cue.x, s.cue.z);
+      this.ballsOnTable = [];
+      for (const b of s.balls){
+        const ball = this.game.balls.find(x => x.id === b.id);
+        if (!ball) continue;
+        ball.placeAt(b.x, b.z);
+        this.ballsOnTable.push(b.id);
+      }
+      this.spinControl.setSpin(0, 0);
+      this.aimAssist.clear();
+      this.coach = null;
+    }
+
+    /** After a lesson shot settles, keep the table (a ball dropped) or rewind
+        it to the snapshot (missed or scratched). */
+    updateLesson(dt){
+      if (!this.lessonPending) return;
+      if (this.lessonSettle > 0){ this.lessonSettle -= dt; return; }
+      const settled = this.game.cueball.isSleeping &&
+        this.game.balls.every(b => b.fallen || b.isSleeping);
+      if (!settled) return;
+
+      this.lessonPending = false;
+      const success = this.lessonPotted > 0 && !this.lessonScratch;
+      if (success){
+        if (this.ballsOnTable.length === 0){
+          this.lessonSnapshot = null;
+          this.currentTemplate = null;
+          this.lessonActive = false;
+          this.ui.log('Lesson complete — every ball potted! Load another template.');
+        } else {
+          this.lessonSnapshot = this.captureState();
+          this.ui.log('Potted — keep going.');
+        }
+      } else {
+        this.restoreState(this.lessonSnapshot);
+        this.ui.log(this.lessonScratch ? 'Scratch — back to the start.'
+                                       : 'Missed — table rewound, try again.');
+      }
     }
 
     exitToMenu(){
@@ -722,6 +823,13 @@ class GameState{
       // match resets the pad at the start of every turn. (Spin was already
       // consumed by the strike above.) In a match the turn logic owns this.
       if (!this.matchManager.active) this.spinControl.setSpin(0, 0);
+      // Lesson mode watches this shot to decide keep-or-rewind once it settles.
+      if (this.lessonActive){
+        this.lessonPending = true;
+        this.lessonPotted = 0;
+        this.lessonScratch = false;
+        this.lessonSettle = 0.35; // let the cue ball actually get moving first
+      }
       // Watch this shot and coach a near-miss when the table settles.
       this.coach = { firstBall: null, minDist: Infinity };
       if (this.matchManager.active) this.matchManager.onShotFired('player');
@@ -814,11 +922,14 @@ class GameState{
       } else {
         this.ui.log('Scratch! Cue ball respotted.');
       }
+      if (this.lessonPending) this.lessonScratch = true;
       if (this.placeMode) this.refreshCatalog();
     }
 
     coloredBallEnteredHole(id) {
       if (id === undefined || id === 0) return;
+
+      if (this.lessonPending) this.lessonPotted++;
 
       this.ballsOnTable = this.ballsOnTable.filter( num => num != id );
 
@@ -851,6 +962,7 @@ class GameState{
       if (this.coach && this.state === 'playing') this.updateShotCoach();
       this.matchManager.update(dt);
       this.updateTrainer(dt);
+      this.updateLesson(dt);
     }
 }
 

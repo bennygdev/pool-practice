@@ -237,6 +237,8 @@ body{
   gap: 8px;
   overflow-y: auto;
   padding-right: 2px;
+  flex: 1 1 auto;
+  min-height: 0;
 }
 
 .templateCard{
@@ -285,6 +287,28 @@ body{
   font-size: 10.5px;
   color: #b9b9b9;
   line-height: 1.3;
+}
+
+/* Lesson-mode toggle, pinned at the bottom of the templates menu. */
+#lessonToggle{
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding-top: 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.15);
+  font-size: 12px;
+  color: #eaeaea;
+  cursor: pointer;
+}
+
+#lessonToggle input{
+  cursor: pointer;
+}
+
+.lessonHint{
+  color: #9a9a9a;
+  font-size: 10.5px;
 }
 
 /* Aim-trainer dot, top centre: red = off the line, amber = close, pulsing

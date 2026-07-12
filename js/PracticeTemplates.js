@@ -78,6 +78,27 @@ export const TEMPLATES = [
     desc: 'Balls sat along the top rail — practise thin cuts down the cushion into the corners.',
     cue: { x: -0.95, z: 0.1 },
     balls: row([1, 2, 3, 4], -0.55, 0.42, 0.58)
+  },
+  {
+    id: 'bank-shots',
+    name: 'Bank shots',
+    desc: 'No easy straight pot — bank the ball off a cushion and back into a pocket.',
+    cue: { x: -0.85, z: 0.0 },
+    balls: [
+      { id: 1, x: 0.0, z: 0.32 },
+      { id: 2, x: 0.0, z: -0.32 },
+      { id: 3, x: 0.32, z: 0.0 }
+    ]
+  },
+  {
+    id: 'safety',
+    name: 'Safety play',
+    desc: 'Graze the red and roll the cue behind the black — practise leaving your opponent nothing.',
+    cue: { x: -0.95, z: 0.05 },
+    balls: [
+      { id: 1, x: 0.55, z: 0.0 },   // the object ball to clip
+      { id: 8, x: -0.12, z: -0.06 } // the blocker to hide the cue behind
+    ]
   }
 ];
 
