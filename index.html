@@ -144,10 +144,12 @@
 
     <script type="module">
         import { Game } from '/js/Game.js';
+        import { trackVisit } from '/js/tracker.js';
 
         document.addEventListener("DOMContentLoaded", function(){
             const game = new Game();
             window.game = game;
+            trackVisit();
         });
     </script>
 	</body>

@@ -25,9 +25,6 @@ class GameState{
       this.state = 'notstarted';
       this.charging = false;
       this.ballsOnTable = [];
-      // Set by MatchManager after a ball-in-hand drag, so releasing the drag
-      // over the cue ball doesn't read as a tap and charge a shot.
-      this.suppressNextClick = false;
 
       document.getElementById('playBtn').onclick = this.startGame.bind(this);
       document.getElementById('menuMatchBtn').onclick = () => {
@@ -368,10 +365,6 @@ class GameState{
     }
 
     onClick( evt ){
-      if (this.suppressNextClick){
-        this.suppressNextClick = false;
-        return;
-      }
       if (this.state !== 'playing' || this.freeCam.enabled) return;
       // Ignore clicks on UI elements
       if (evt.target.closest('button') || evt.target.closest('#help') || evt.target.closest('.gamelog') || evt.target.closest('#spinControl')) return;

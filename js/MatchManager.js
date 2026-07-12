@@ -1,7 +1,4 @@
 import { AIPlayer } from './AIPlayer.js';
-import { Ball } from './Ball.js';
-import { WALL_X, WALL_Z } from './AimAssist.js';
-import { Raycaster, Plane, Vector2, Vector3 } from '../../libs/three137/three.module.js';
 
 const SOLIDS = [1, 2, 3, 4, 5, 6, 7];
 const STRIPES = [9, 10, 11, 12, 13, 14, 15];
@@ -35,90 +32,20 @@ class MatchManager {
         this.ai = new AIPlayer(game);
         this.ai.onShot = () => this.onShotFired('ai');
 
-        // Ball-in-hand drag (after an AI foul): project the pointer onto the
-        // table plane through the ball centre, FreeCam-style.
+        // After a foul the incoming player gets the cue ball in hand. Placement
+        // is done through Free Cam (fly in, drag the ball, exit to confirm) —
+        // that is the only way the cue ball can ever be moved by hand.
         this.ballInHand = null;   // 'player' | 'ai' | null
-        this.dragPointer = null;
-        this.dragMoved = false;
-        this.raycaster = new Raycaster();
-        this.plane = new Plane(new Vector3(0, 1, 0), -Ball.RADIUS);
-        this.ndc = new Vector2();
-        this.hit = new Vector3();
-        // Measured wall-contact lines — placement right up to the cushions.
-        this.xLimit = WALL_X;
-        this.zLimit = WALL_Z;
-
-        // Capture phase so a grab of the cue ball wins over OrbitControls.
-        window.addEventListener('pointerdown', this.onPointerDown.bind(this), true);
-        window.addEventListener('pointermove', this.onPointerMove.bind(this));
-        window.addEventListener('pointerup', this.onPointerUp.bind(this));
 
         document.getElementById('aiDifficulty').onchange =
             evt => this.setDifficulty(evt.target.value);
     }
 
-    /** The player may pick the cue ball up right now. */
+    /** The player may pick the cue ball up right now (via Free Cam). */
     get playerPlacing(){
         return this.active && this.ballInHand === 'player' && this.turn === 'player'
             && this.gameState.state === 'playing' && this.game.cueball.isSleeping
             && !this.gameState.charging;
-    }
-
-    onPointerDown(e){
-        if (!this.playerPlacing || this.dragPointer !== null) return;
-        if (e.target !== this.game.renderer.domElement) return;
-
-        this.ndc.set(
-            (e.clientX / window.innerWidth) * 2 - 1,
-            -(e.clientY / window.innerHeight) * 2 + 1
-        );
-        this.raycaster.setFromCamera(this.ndc, this.game.camera);
-        if (this.raycaster.intersectObject(this.game.cueball.mesh).length === 0) return;
-
-        e.stopPropagation(); // keep OrbitControls from orbiting during the drag
-        this.dragPointer = e.pointerId;
-        this.dragMoved = false;
-    }
-
-    onPointerMove(e){
-        if (e.pointerId !== this.dragPointer) return;
-        this.dragMoved = true;
-        this.moveBallTo(e);
-    }
-
-    onPointerUp(e){
-        if (e.pointerId !== this.dragPointer) return;
-        this.dragPointer = null;
-        // A placement drag, not a tap — don't let the click charge a shot.
-        // (A clean tap on the ball still starts the charge as usual.)
-        if (this.dragMoved) this.gameState.suppressNextClick = true;
-    }
-
-    /** Slide the held cue ball under the pointer; positions that would sit
-        inside another ball are ignored so it can't be wedged illegally. */
-    moveBallTo(e){
-        this.ndc.set(
-            (e.clientX / window.innerWidth) * 2 - 1,
-            -(e.clientY / window.innerHeight) * 2 + 1
-        );
-        this.raycaster.setFromCamera(this.ndc, this.game.camera);
-        if (!this.raycaster.ray.intersectPlane(this.plane, this.hit)) return;
-
-        const x = Math.max(-this.xLimit, Math.min(this.xLimit, this.hit.x));
-        const z = Math.max(-this.zLimit, Math.min(this.zLimit, this.hit.z));
-
-        const cue = this.game.cueball;
-        for (const b of this.game.balls){
-            if (b === cue || b.fallen) continue;
-            if (Math.hypot(b.mesh.position.x - x, b.mesh.position.z - z)
-                < 2 * Ball.RADIUS + 0.002) return;
-        }
-
-        cue.rigidBody.velocity.set(0, 0, 0);
-        cue.rigidBody.angularVelocity.set(0, 0, 0);
-        cue.rigidBody.position.set(x, Ball.RADIUS, z);
-        cue.rigidBody.sleep();
-        cue.mesh.position.set(x, Ball.RADIUS, z);
     }
 
     setDifficulty(level){
@@ -138,7 +65,6 @@ class MatchManager {
         this.shotActive = false;
         this.shotEvents = null;
         this.ballInHand = null;
-        this.dragPointer = null;
         this.aiDelay = 0;
         document.body.classList.add('match');
         this.setTurn('player', true);
@@ -150,7 +76,6 @@ class MatchManager {
         this.active = false;
         this.shotActive = false;
         this.ballInHand = null;
-        this.dragPointer = null;
         this.ai.cancel();
         document.body.classList.remove('match');
     }
@@ -296,6 +221,13 @@ class MatchManager {
         else if (first === null) foul = 'the cue ball hit nothing';
         else if (!this.legalFirstContact(shooter, first, ev.onEight))
             foul = `wrong ball first (the ${first})`;
+        else if (this.groups[shooter]){
+            // Sinking one of the opponent's balls is a foul (even alongside one
+            // of your own) — the 8 is judged separately above.
+            const oppGroup = this.groups[this.other(shooter)];
+            const wrong = ev.potted.find(id => id !== 8 && groupOf(id) === oppGroup);
+            if (wrong !== undefined) foul = `potted the opponent's ${wrong} ball`;
+        }
 
         if (foul){
             const opp = this.other(shooter);
