@@ -1,5 +1,6 @@
 import * as THREE from '../../libs/three137/three.module.js';
 import { Ball } from './Ball.js';
+import { Table } from './Table.js';
 import { RAIL_X, RAIL_Z } from './AimAssist.js';
 import { buildStickMeshes, gatherStickConstraints, TIP_GAP, MAX_PULL } from './CueStick.js';
 
@@ -16,6 +17,7 @@ const D = Ball.RADIUS * 2;
 // toward natural roll over the approach, SPIN_CAP bounds the converted speed.
 const A = 0.65, SLIDE_KEEP = 0.69, SETTLE = 0.6;
 const ROLL_GAIN = 2 / 7, TIP_K = 2.5 * 0.7, SLIP_DECEL = 5.0, SPIN_CAP = 1.2;
+const RAIL_KEEP = 0.65; // speed a ball keeps off a cushion (see AimAssist)
 
 // Difficulty is how faithfully the AI executes the aim assist's (exact) shot
 // — pots AND banks come from the same search, so both carry the same error:
@@ -229,7 +231,10 @@ class AIPlayer {
         return bestY;
     }
 
-    /** Nothing pottable: break an unbroken rack, else defend by difficulty. */
+    /** Nothing pottable: break an unbroken rack, else defend by difficulty.
+        When every direct line to a legal ball is blocked, kick — bank the cue
+        ball off a cushion to reach one — rather than foul on purpose; only
+        with no kick on either does the AI accept the foul and blast through. */
     planNoPot(targets, opponents, tableOpen){
         if (tableOpen){
             const b = this.planBreak();
@@ -240,7 +245,9 @@ class AIPlayer {
             const s = this.planSafety(targets, opponents);
             if (s) return s;
         }
-        return this.planSpray(targets);
+        return this.planSpray(targets)
+            || this.planKick(targets)
+            || this.planSpray(targets, false);
     }
 
     /** A still-clustered rack (a break, or a barely-touched one after a foul):
@@ -276,17 +283,95 @@ class AIPlayer {
         };
     }
 
-    /** Spray and pray: pick any legal ball and hit it as hard as possible —
-        wherever everything ends up is where it ends up. */
-    planSpray(targets){
-        const live = targets.filter(b => !b.fallen);
+    /** Spray and pray: pick a legal ball and hit it as hard as possible —
+        wherever everything ends up is where it ends up. Only balls the cue
+        can actually reach first count; with `requireClear` off (the last
+        resort once kicks have failed too) it blasts through blockers. */
+    planSpray(targets, requireClear = true){
+        const assist = this.game.gameState.aimAssist;
+        const cue = this.game.cueball;
+        const Q = { x: cue.mesh.position.x, z: cue.mesh.position.z };
+        const live = targets.filter(b => {
+            if (b.fallen) return false;
+            if (!requireClear) return true;
+            const dx = b.mesh.position.x - Q.x;
+            const dz = b.mesh.position.z - Q.z;
+            const d = Math.hypot(dx, dz);
+            if (d < D + 0.01) return true; // frozen to the cue — trivially first
+            return !assist.sweepBlocked(Q, { x: dx / d, z: dz / d }, d - D, [cue, b]);
+        });
         if (!live.length) return null;
         const ball = live[(Math.random() * live.length) | 0];
-        const cue = this.game.cueball.mesh.position;
-        const dx = ball.mesh.position.x - cue.x;
-        const dz = ball.mesh.position.z - cue.z;
+        const dx = ball.mesh.position.x - Q.x;
+        const dz = ball.mesh.position.z - Q.z;
         const d = Math.hypot(dx, dz) || 1;
         return { dir: { x: dx / d, z: dz / d }, impulse: MAX_IMPULSE, errMult: 1 };
+    }
+
+    /** One-cushion kick: mirror each legal ball across each cushion line and
+        aim the cue at the image, so it banks off the rail into the ball. Both
+        legs must be clear; the shortest route wins (least roll = least error).
+        Paced to arrive with modest speed, not to smash. The bigger errMult is
+        the kick's own difficulty — the base aim error already scales with the
+        AI level, so hard/pro find the ball far more often than easy/medium. */
+    planKick(targets){
+        const assist = this.game.gameState.aimAssist;
+        const cue = this.game.cueball;
+        const Q = { x: cue.mesh.position.x, z: cue.mesh.position.z };
+
+        let best = null;
+        for (const ball of targets){
+            if (ball.fallen) continue;
+            const C = { x: ball.mesh.position.x, z: ball.mesh.position.z };
+            for (const cushion of assist.cushions){
+                const M = { x: C.x, z: C.z };
+                if (cushion.axis === 'z') M.z = 2 * cushion.v - C.z;
+                else M.x = 2 * cushion.v - C.x;
+
+                let ux = M.x - Q.x, uz = M.z - Q.z;
+                const distQM = Math.hypot(ux, uz);
+                if (distQM < 1e-6) continue;
+                ux /= distQM; uz /= distQM;
+
+                // Where the cue ball meets the cushion — it must lie between
+                // the cue and the image, on the rail proper (a mouth swallows
+                // the ball: corners at the rail ends, the middles at x ≈ 0).
+                let tC;
+                if (cushion.axis === 'z'){
+                    if (Math.abs(uz) < 1e-6) continue;
+                    tC = (cushion.v - Q.z) / uz;
+                } else {
+                    if (Math.abs(ux) < 1e-6) continue;
+                    tC = (cushion.v - Q.x) / ux;
+                }
+                if (tC <= 0.05 || tC >= distQM) continue;
+                const H = { x: Q.x + ux * tC, z: Q.z + uz * tC };
+                if (cushion.axis === 'z' &&
+                    (Math.abs(H.x) > Table.LENGTH / 2 - 0.1 || Math.abs(H.x) < 0.12)) continue;
+                if (cushion.axis === 'x' && Math.abs(H.z) > Table.WIDTH / 2 - 0.1) continue;
+
+                let vx = C.x - H.x, vz = C.z - H.z;
+                const leg2 = Math.hypot(vx, vz);
+                if (leg2 < D) continue;
+                vx /= leg2; vz /= leg2;
+
+                if (assist.sweepBlocked(Q, { x: ux, z: uz }, tC, [cue, ball])) continue;
+                if (assist.sweepBlocked(H, { x: vx, z: vz }, leg2 - D, [cue, ball])) continue;
+
+                // Work the pace backwards: arrive at ~0.5 m/s, the cushion
+                // keeps RAIL_KEEP of the speed, cloth eats A·d over each leg.
+                const vAfter = Math.sqrt(0.25 + A * (leg2 - D));
+                const vAtRail = vAfter / RAIL_KEEP;
+                const v0 = Math.sqrt(vAtRail * vAtRail + A * tC);
+                const impulse = Math.min(MAX_IMPULSE, v0 * Ball.MASS / SETTLE);
+
+                const score = 1 / (1 + tC + leg2);
+                if (!best || score > best.score){
+                    best = { dir: { x: ux, z: uz }, impulse, errMult: 1.6, score };
+                }
+            }
+        }
+        return best;
     }
 
     /** Positional safety: try full straight hits on each reachable legal ball

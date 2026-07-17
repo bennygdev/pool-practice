@@ -17,9 +17,12 @@ const colorOf = id => BALL_COLORS[id <= 8 ? id : id - 8];
  * the player breaks; pots off the break keep the turn but leave the table
  * open; the first ball potted after that assigns solids/stripes; potting one
  * of your own keeps your turn; a dry shot or a scratch passes it (the cue
- * ball respots behind the headstring, as in practice). The 8 ball ends the
- * game — early it's a loss, after clearing your group it's the win, unless
- * the cue ball follows it down on the same shot, which loses instead.
+ * ball respots behind the headstring, as in practice). WPA rules on the
+ * opponent's balls: sinking one off a legal hit is no foul — it stays down —
+ * and the turn is decided purely by whether one of the shooter's own dropped
+ * too (yes: shoot on; no: hand the table over). The 8 ball ends the game —
+ * early it's a loss, after clearing your group it's the win, unless the cue
+ * ball follows it down on the same shot, which loses instead.
  */
 class MatchManager {
     constructor(game, gameState){
@@ -228,13 +231,6 @@ class MatchManager {
         else if (first === null) foul = 'the cue ball hit nothing';
         else if (!this.legalFirstContact(shooter, first, ev.onEight))
             foul = `wrong ball first (the ${first})`;
-        else if (this.groups[shooter]){
-            // Sinking one of the opponent's balls is a foul (even alongside one
-            // of your own) — the 8 is judged separately above.
-            const oppGroup = this.groups[this.other(shooter)];
-            const wrong = ev.potted.find(id => id !== 8 && groupOf(id) === oppGroup);
-            if (wrong !== undefined) foul = `potted the opponent's ${wrong} ball`;
-        }
 
         if (foul){
             const opp = this.other(shooter);
@@ -281,7 +277,17 @@ class MatchManager {
             return;
         }
 
+        // WPA: an opponent's ball dropping off a legal hit is no foul and
+        // stays down; only whether one of the shooter's OWN balls fell
+        // decides who shoots next — the 8 was already judged above.
         const own = this.groups[shooter];
+        const oppGroup = this.groups[this.other(shooter)];
+        const gifted = ev.potted.find(id => groupOf(id) === oppGroup);
+        if (gifted !== undefined){
+            this.ui.log(shooter === 'player'
+                ? `You sank the AI's ${gifted} ball — it stays down`
+                : `The AI sank your ${gifted} ball for you`);
+        }
         if (ev.potted.some(id => groupOf(id) === own)){
             this.ui.log(shooter === 'player'
                 ? 'Nice — shoot again'
