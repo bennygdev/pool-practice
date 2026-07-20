@@ -4,13 +4,13 @@
     {
       "name": "pool-practice",
       "runtimeExecutable": "python",
-      "runtimeArgs": ["-m", "http.server", "8138"],
+      "runtimeArgs": ["dev_server.py", "8138"],
       "port": 8138
     },
     {
       "name": "pool-practice-preview",
       "runtimeExecutable": "python",
-      "runtimeArgs": ["-m", "http.server", "8139"],
+      "runtimeArgs": ["dev_server.py", "8139"],
       "port": 8139
     }
   ]

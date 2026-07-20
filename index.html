@@ -31,6 +31,11 @@
         <div id="cuePanelBody">
           <label><input type="checkbox" id="cueLineChk" checked> Cue-ball line</label>
           <label><input type="checkbox" id="objLineChk" checked> Object-ball line</label>
+          <label><input type="checkbox" id="bridgeChk" checked> Bridge hand</label>
+          <label><input type="checkbox" id="manualAimChk"> Manual cue + free camera</label>
+          <div id="gapLabel">Cue distance: 1.2 cm</div>
+          <input type="range" id="gapSlider" min="1" max="30" step="0.1" value="1.2" aria-label="Cue tip distance from ball">
+          <label><input type="checkbox" id="gapRandChk"> Random distance each shot</label>
           <div id="elevLabel">Elevation: 0&deg;</div>
           <input type="range" id="elevSlider" min="0" max="60" step="1" value="0" aria-label="Cue elevation">
         </div>
@@ -44,6 +49,7 @@
       <button type="button" id="cueBtn" class="hide">Cue Stick</button>
       <button type="button" id="freecamBtn" class="hide">Free Cam</button>
       <button type="button" id="trainerBtn" class="hide">Trainer</button>
+      <button type="button" id="sightBtn" class="hide">Sight View</button>
     </div>
 
     <!-- Aim trainer: sight the shot yourself, the dot confirms the line —
@@ -102,9 +108,11 @@
         <li>Hold Space or tap cue ball — charge, release to shoot</li>
         <li>Esc — cancel shot</li>
         <li>T — toggle target-ball line</li>
-        <li>C — cue stick mode: drag the stick back, release to shoot; panel sets lines &amp; elevation</li>
+        <li>C — cue stick mode: drag the stick back, release to shoot; panel sets lines, elevation &amp; cue distance (nudge the stick forward and let go to bring it closer)</li>
+        <li>Manual cue (in Cue settings) — hardcore: the camera flies free like ball setup while the stick is aimed by hand in one grab: slide sideways to swing it around the cue ball, pull back for power, release to shoot</li>
         <li>A — recommend best shot</li>
         <li>G — aim trainer: sight the pot yourself, the top dot pulses green on the right line</li>
+        <li>V — sight view: eye-level camera behind the cue like a real stance; scroll to get down on / up off the shot, drag sideways to step around it</li>
         <li>M — mute / unmute sound</li>
         <li>Spin — click the cue ball (bottom-right) or pick Follow / Stop / Draw</li>
         <li>Match fouls (scratch, wrong ball first, hitting nothing) — opponent gets ball in hand: drag the cue ball to place it</li>

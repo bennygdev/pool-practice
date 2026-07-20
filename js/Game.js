@@ -217,6 +217,14 @@ class Game {
         if (this.camera.position.x > 0) this.camera.position.set(-3, 1.5, 0);
     }
 
+    /** The current aim direction as a yaw angle. Normally the orbit camera IS
+        the aim; in manual-cue mode the stick is aimed by hand and the camera
+        flies free, so the stick's own angle is the authority. */
+    aimAngle() {
+        const cs = this.gameState && this.gameState.cueStick;
+        return cs && cs.manualActive ? cs.aimAngle : this.controls.getAzimuthalAngle();
+    }
+
     strikeCueball(strength, elevation = 0) {
         this.cueball.hit(strength, elevation);
     }

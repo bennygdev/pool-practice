@@ -31,6 +31,10 @@ class FreeCam {
         this.dragBall = null;    // the ball being dragged (cue ball by default)
         // Ball-setup mode: drag ANY ball on the table, not just the cue ball.
         this.placeAnyBall = false;
+        // Manual-cue mode: the cam is for walking the shot, and repositioning
+        // the cue ball is only legal when it would be anyway (practice, or
+        // ball in hand after a foul).
+        this.manualCue = false;
         this.lastX = 0;
         this.lastY = 0;
 
@@ -88,6 +92,10 @@ class FreeCam {
     /** The ball under the pointer, or null. In ball-setup mode any on-table
         ball can be grabbed; otherwise only the cue ball (ball in hand). */
     pickBall(e) {
+        if (this.manualCue && !this.placeAnyBall) {
+            const mm = this.game.gameState && this.game.gameState.matchManager;
+            if (mm && mm.active && !mm.playerPlacing) return null;
+        }
         this.setNdc(e);
         this.raycaster.setFromCamera(this.ndc, this.camera);
         if (this.placeAnyBall) {

@@ -292,7 +292,7 @@ class WhiteBall extends Ball{
             return;
         }
 
-        const angle = this.game.controls.getAzimuthalAngle();
+        const angle = this.game.aimAngle();
 
         this.guideLine.position.copy(this.mesh.position);
         this.guideLine.rotation.y = angle;

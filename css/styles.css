@@ -91,6 +91,8 @@ body{
 #freecamBtn.active{ background-color: #9900aa; }
 #trainerBtn{ background-color: #20707d; }
 #trainerBtn.active{ background-color: #2fa8bc; }
+#sightBtn{ background-color: #46551c; }
+#sightBtn.active{ background-color: #7d982f; }
 
 /* ---------- Ball-setup catalogue drawer ---------- */
 
@@ -379,11 +381,11 @@ body.match #trainerDot{
   cursor: pointer;
 }
 
-#elevLabel{
+#elevLabel, #gapLabel{
   margin-top: 2px;
 }
 
-#elevSlider{
+#elevSlider, #gapSlider{
   width: 100%;
   margin: 0;
 }

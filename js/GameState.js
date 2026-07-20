@@ -77,11 +77,27 @@ class GameState{
       this._trainerShot = null;
       this._trainerBall = null;
       this._trainerCooldown = 0;
+      // IRL sight view: the orbit camera pinned at head height behind the cue
+      // ball with a human-eye FOV, mimicking being down on the shot.
+      this.sightView = false;
+      this.sightStance = 0.35;  // 0 = chin on the cue, 1 = standing upright
+      this._savedView = null;
+      document.getElementById('sightBtn').onclick = this.toggleSightView.bind(this);
+      game.renderer.domElement.addEventListener('wheel', evt => {
+        if (!this.sightView || this.freeCam.enabled) return;
+        evt.preventDefault();
+        evt.stopImmediatePropagation(); // the wheel is stance height, not zoom
+        this.sightStance = Math.min(1, Math.max(0,
+          this.sightStance - Math.sign(evt.deltaY) * 0.07));
+        this.applySightStance();
+      }, { passive: false, capture: true });
+
       document.getElementById('modeBtn').onclick = this.toggleMode.bind(this);
       document.getElementById('freecamBtn').onclick = this.toggleFreeCam.bind(this);
       document.getElementById('cueBtn').onclick = this.toggleCueMode.bind(this);
       document.getElementById('cueLineChk').onchange = evt => this.setGuideLine(evt.target.checked);
       document.getElementById('objLineChk').onchange = evt => this.setTargetLine(evt.target.checked);
+      document.getElementById('manualAimChk').onchange = evt => this.setManualCue(evt.target.checked);
       document.getElementById('cuePanelToggle').onclick = this.toggleCuePanelDrawer.bind(this);
       document.getElementById('helpToggle').onclick = this.toggleHelpDrawer.bind(this);
       // Phones don't have room for the open panels — start them closed.
@@ -133,6 +149,11 @@ class GameState{
       // The ball-setup drawer also drives the free camera; the Free Cam button
       // (or Esc/F) just steps back out of it rather than stacking a second mode.
       if (this.placeMode){ this.exitPlaceMode(); return; }
+      // Manual-cue mode owns the free camera — leave through its checkbox.
+      if (this.cueStick.manualActive){
+        this.ui.log('Manual cue owns the camera — untick it in Cue settings to go back');
+        return;
+      }
       const btn = document.getElementById('freecamBtn');
       if (this.freeCam.enabled){
         this.freeCam.disable();
@@ -145,6 +166,9 @@ class GameState{
         this.ui.log('Free cam off');
       } else {
         if (!this.canEnterFreeCam()) return;
+        // Free flying and a pinned eye-level camera don't mix — step out of
+        // the sight view first (press V again after placing the ball).
+        if (this.sightView) this.toggleSightView();
         this.aimAssist.clear();
         this.freeCam.enable();
         this.ui.show('freecamControls');
@@ -185,8 +209,35 @@ class GameState{
     get canShoot(){
       return this.state === 'playing' && this.game.cueball.onTable &&
              this.game.cueball.isSleeping &&
-             !this.freeCam.enabled && this.cueStick.state !== 'striking' &&
+             (!this.freeCam.enabled || (this.cueStick.manualActive && !this.placeMode)) &&
+             this.cueStick.state !== 'striking' &&
              !(this.matchManager.active && this.matchManager.shotActive);
+    }
+
+    /** Manual-cue mode: hardcore IRL aiming. The camera stops orbiting the
+        cue ball and flies free (same controls as ball setup), while the cue
+        stick itself is aimed by hand — walk around the table, line the stick
+        up, stroke it to shoot. */
+    setManualCue(on){
+      const cs = this.cueStick;
+      const chk = document.getElementById('manualAimChk');
+      if (chk.checked !== on) chk.checked = on;
+      if (cs.manualAim === on) return;
+      cs.manualAim = on;
+      if (on){
+        // The stick keeps the aim you had; the camera is now yours.
+        cs.aimAngle = this.game.controls.getAzimuthalAngle();
+        this.freeCam.manualCue = true;
+        this.freeCam.enable();
+        this.ui.show('freecamControls');
+        this.ui.log('Manual cue — fly with WASD/E/Q or the pad, drag empty space to look. ' +
+                    'Grab the stick: slide sideways to swing the aim, pull back for power, release to shoot.');
+      } else {
+        this.freeCam.manualCue = false;
+        if (this.freeCam.enabled && !this.placeMode) this.freeCam.disable();
+        this.ui.hide('freecamControls');
+        this.ui.log('Manual cue off — camera aims again');
+      }
     }
 
     /** Toggle cue-stick mode: aim and shoot with the stick itself (drag it
@@ -199,10 +250,63 @@ class GameState{
         btn.classList.add('active');
         this.ui.log('Cue stick — grab the stick, pull back and release to shoot');
       } else {
+        if (this.cueStick.manualAim) this.setManualCue(false);
         this.ui.hide('cuePanel');
         btn.classList.remove('active');
         this.ui.log('Cue stick mode off');
       }
+    }
+
+    /** IRL sight view: lock the orbit camera at head height behind the cue
+        ball, looking down the aim line with a human-eye FOV (~32° vertical,
+        about what a monitor subtends at arm's length — so cut angles read
+        the same as they do at a real table). Horizontal drag still swings
+        the aim (that's your feet stepping around the shot); the scroll
+        wheel raises/lowers the stance between chin-on-the-cue and standing. */
+    toggleSightView(){
+      const btn = document.getElementById('sightBtn');
+      const cam = this.game.camera;
+      const c = this.game.controls;
+      if (!this.sightView){
+        if (this.freeCam.enabled) return;
+        this.sightView = true;
+        this._savedView = {
+          fov: cam.fov,
+          minD: c.minDistance, maxD: c.maxDistance,
+          minP: c.minPolarAngle, maxP: c.maxPolarAngle,
+          zoom: c.enableZoom, pan: c.enablePan
+        };
+        c.enableZoom = false;
+        c.enablePan = false;
+        this.applySightStance();
+        cam.fov = 32;
+        cam.updateProjectionMatrix();
+        btn.classList.add('active');
+        this.ui.log('Sight view — scroll to get down on the shot, drag sideways to step around it');
+      } else {
+        this.sightView = false;
+        const s = this._savedView;
+        cam.fov = s.fov;
+        cam.updateProjectionMatrix();
+        c.minDistance = s.minD; c.maxDistance = s.maxD;
+        c.minPolarAngle = s.minP; c.maxPolarAngle = s.maxP;
+        c.enableZoom = s.zoom; c.enablePan = s.pan;
+        btn.classList.remove('active');
+        this.ui.log('Sight view off');
+      }
+    }
+
+    /** Pin the orbit distance/polar so the eye sits where a player's head
+        would for the current stance: low = eye just above the cue looking
+        down its length, high = standing over the shot. */
+    applySightStance(){
+      const t = this.sightStance;
+      const h  = 0.12 + 0.48 * t;  // eye height above the cue ball (m)
+      const dh = 0.90 - 0.40 * t;  // eye distance behind it (m)
+      const dist = Math.hypot(h, dh);
+      const c = this.game.controls;
+      c.minDistance = c.maxDistance = dist;
+      c.minPolarAngle = c.maxPolarAngle = Math.acos(h / dist);
     }
 
     /** Expand/collapse the cue-settings drawer (header stays tappable). */
@@ -372,6 +476,12 @@ class GameState{
       this.ui.show('spinControl');
       this.ui.show('help');
       if (this.cueStick.enabled) this.ui.show('cuePanel');
+      // Manual-cue mode keeps the free camera; hand it straight back.
+      if (this.cueStick.manualActive){
+        this.freeCam.manualCue = true;
+        this.freeCam.enable();
+        this.ui.show('freecamControls');
+      }
       document.getElementById('catalogBtn').classList.remove('active');
       this.recaptureLesson(); // the arranged table is the new checkpoint
       this.ui.log('Ball setup done');
@@ -575,7 +685,9 @@ class GameState{
     exitToMenu(){
       if (this.placeMode) this.exitPlaceMode();
       if (this.templatesOpen) this.closeTemplates();
+      if (this.cueStick.manualAim) this.setManualCue(false);
       if (this.freeCam.enabled) this.toggleFreeCam();
+      if (this.sightView) this.toggleSightView();
       this.matchManager.abort();
       this.cancelCharge();
       this.aimAssist.clear();
@@ -598,7 +710,11 @@ class GameState{
         return;
       }
       if (this.freeCam.enabled){
-        if (evt.code === 'Escape'){ this.toggleFreeCam(); return; }
+        if (evt.code === 'Escape'){
+          // In manual-cue mode the free cam IS the mode — Esc doesn't exit it.
+          if (!this.cueStick.manualActive) this.toggleFreeCam();
+          return;
+        }
         this.freeCam.onKeyDown(evt);
         return;
       }
@@ -629,6 +745,9 @@ class GameState{
           break;
         case 'KeyG':
           this.toggleTrainer();
+          break;
+        case 'KeyV':
+          this.toggleSightView();
           break;
         case 'KeyL':
           this.toggleLesson();
@@ -687,7 +806,7 @@ class GameState{
       const shot = this._trainerShot;
       let cls = 'trainer-none'; // no makeable pot on this ball
       if (shot){
-        const angle = this.game.controls.getAzimuthalAngle();
+        const angle = this.game.aimAngle();
         const fx = -Math.sin(angle), fz = -Math.cos(angle);
         const cos = Math.max(-1, Math.min(1, fx * shot.aimDir.x + fz * shot.aimDir.z));
         const off = Math.acos(cos) * 180 / Math.PI;
@@ -735,6 +854,11 @@ class GameState{
     adjustAim(direction, fine){
       if (!this.canShoot) return;
       const step = (fine ? AIM_STEP_FINE : AIM_STEP) * direction;
+      // Manual cue: the stick is the aim, the camera stays where you put it.
+      if (this.cueStick.manualActive){
+        this.cueStick.aimAngle += step;
+        return;
+      }
       const camera = this.game.camera;
       const target = this.game.controls.target;
       const offset = camera.position.clone().sub(target);
@@ -748,7 +872,7 @@ class GameState{
         won't recommend the opponent's balls or an early 8. */
     aimedBall(){
       const cue = this.game.cueball;
-      const angle = this.game.controls.getAzimuthalAngle();
+      const angle = this.game.aimAngle();
       const fx = -Math.sin(angle), fz = -Math.cos(angle);
 
       const legal = this.matchManager.active
@@ -784,18 +908,23 @@ class GameState{
         return;
       }
 
-      // Rotate the camera so the aim direction matches the shot exactly
+      // Rotate the aim onto the shot: the stick itself in manual-cue mode,
+      // the camera (which is the aim) otherwise.
       const theta = Math.atan2(-shot.aimDir.x, -shot.aimDir.z);
-      const camera = this.game.camera;
-      const target = this.game.controls.target;
-      const offset = camera.position.clone().sub(target);
-      const radius = Math.hypot(offset.x, offset.z);
-      camera.position.set(
-        target.x + Math.sin(theta) * radius,
-        camera.position.y,
-        target.z + Math.cos(theta) * radius
-      );
-      this.game.controls.update();
+      if (this.cueStick.manualActive){
+        this.cueStick.aimAngle = theta;
+      } else {
+        const camera = this.game.camera;
+        const target = this.game.controls.target;
+        const offset = camera.position.clone().sub(target);
+        const radius = Math.hypot(offset.x, offset.z);
+        camera.position.set(
+          target.x + Math.sin(theta) * radius,
+          camera.position.y,
+          target.z + Math.cos(theta) * radius
+        );
+        this.game.controls.update();
+      }
 
       this.ui.log(`${shot.label} — cut ${shot.cutDeg}°, power ~${Math.round(shot.power * 100)}%`);
     }

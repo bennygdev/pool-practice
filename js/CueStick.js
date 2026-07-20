@@ -7,7 +7,10 @@ const DEG = Math.PI / 180;
 const STICK_LEN = 1.45;
 const TIP_R = 0.0065;
 const BUTT_R = 0.0145;
-const TIP_GAP = 0.012;      // resting gap between tip and ball surface
+const TIP_GAP = 0.012;      // default resting gap between tip and ball surface
+const MIN_GAP = 0.01;       // closest the tip can address the ball (slider min)
+const MAX_GAP = 0.30;       // farthest address distance (slider max)
+const BRIDGE_BACK = 0.12;   // bridge hand sits this far behind the tip
 const MAX_PULL = 0.34;      // full-power backswing
 const MIN_FIRE_PULL = 0.03; // shorter pulls are treated as a cancelled stroke
 const MAX_TIP = 0.7;        // tip offset limit as a fraction of R (matches WhiteBall)
@@ -123,7 +126,22 @@ class CueStick {
         this.enabled = false;
 
         this.state = 'aim';   // 'aim' | 'striking'
-        this.pull = 0;        // current backswing (metres)
+        this.pull = 0;        // current backswing (metres, briefly negative while re-planting)
+        this.tipGap = TIP_GAP; // resting tip-to-ball distance (the "bridge length")
+        this.randomGap = false; // hardcore: a fresh natural distance every address
+        this.showHand = true;
+        this._addressed = false;
+
+        // Manual-cue mode: the camera flies free and the stick is aimed by
+        // hand in one continuous grab — sliding sideways swings it around the
+        // cue ball, moving toward/away sets the backswing, release shoots.
+        // aimAngle replaces the camera azimuth as the aim.
+        this.manualAim = false;
+        this.aimAngle = 0;
+        this.gesture = 'pull'; // 'pull' (camera-aimed) | 'polar' (manual)
+        this.rotOffset = 0;    // grab-point angle relative to the aim
+        this.grabR = 0;        // grab-point distance from the ball
+        this.aimPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -Ball.RADIUS);
         this.userElev = 0;    // elevation asked for on the slider
         this.minElev = 0;     // elevation forced by obstructions
         this.effElev = 0;     // the one actually used
@@ -150,6 +168,23 @@ class CueStick {
         });
         this._labelText = '';
 
+        this.gapSlider = document.getElementById('gapSlider');
+        this.gapLabel = document.getElementById('gapLabel');
+        this.gapSlider.addEventListener('input', () => {
+            this.setGap(Number(this.gapSlider.value) / 100);
+        });
+        const randChk = document.getElementById('gapRandChk');
+        randChk.addEventListener('change', () => {
+            this.randomGap = randChk.checked;
+            this.gapSlider.disabled = this.randomGap;
+            if (this.randomGap) this.setGap(this.rollGap());
+            else this.setGap(Number(this.gapSlider.value) / 100);
+        });
+        const bridgeChk = document.getElementById('bridgeChk');
+        bridgeChk.addEventListener('change', () => {
+            this.showHand = bridgeChk.checked;
+        });
+
         // Capture-phase on window so a grab of the stick wins over the
         // OrbitControls listeners on the canvas (stopPropagation keeps the
         // camera from orbiting while the stick is being pulled).
@@ -175,6 +210,36 @@ class CueStick {
         this.proxy = new THREE.Mesh(proxyGeo, new THREE.MeshBasicMaterial({ visible: false }));
         this.proxy.position.z = STICK_LEN / 2;
         this.stick.add(this.proxy);
+
+        // Closed-bridge hand: a fist the shaft slides through. It lives on
+        // the pitch group (not the stick), so it stays planted during the
+        // backswing and stroke like a real bridge hand.
+        this.hand = new THREE.Group();
+        const skin = new THREE.MeshStandardMaterial({ color: 0xc98d64, roughness: 0.85, metalness: 0 });
+        const palm = new THREE.Mesh(new THREE.SphereGeometry(0.03, 16, 12), skin);
+        palm.scale.set(0.85, 0.62, 1.2);
+        palm.castShadow = true;
+        this.hand.add(palm);
+        const knuckles = new THREE.Mesh(new THREE.SphereGeometry(0.016, 12, 10), skin);
+        knuckles.position.set(0.011, 0.016, -0.012);
+        knuckles.castShadow = true;
+        this.hand.add(knuckles);
+        const thumb = new THREE.Mesh(new THREE.SphereGeometry(0.011, 12, 10), skin);
+        thumb.position.set(-0.019, 0.013, 0.014);
+        thumb.castShadow = true;
+        this.hand.add(thumb);
+        this.pitch.add(this.hand);
+    }
+
+    /** A believable spread of where the bridge hand naturally lands. */
+    rollGap() {
+        return 0.03 + Math.random() * 0.19;
+    }
+
+    setGap(m) {
+        this.tipGap = Math.min(MAX_GAP, Math.max(MIN_GAP, m));
+        this.gapLabel.textContent =
+            `Cue distance: ${(this.tipGap * 100).toFixed(1)} cm${this.randomGap ? ' (random)' : ''}`;
     }
 
     /** The stick is on the table only while a shot can actually be lined up.
@@ -184,8 +249,14 @@ class CueStick {
     get aiming() {
         const gs = this.gameState;
         return gs.state === 'playing' && this.game.cueball.onTable &&
-               this.game.cueball.isSleeping && !gs.freeCam.enabled &&
+               this.game.cueball.isSleeping &&
+               (!gs.freeCam.enabled || (this.manualAim && !gs.placeMode)) &&
                !(gs.matchManager && gs.matchManager.active && gs.matchManager.shotActive);
+    }
+
+    /** Manual-cue mode is on and actually driving the aim. */
+    get manualActive() {
+        return this.enabled && this.manualAim;
     }
 
     setEnabled(value) {
@@ -194,6 +265,7 @@ class CueStick {
             if (this.pulling) this.endPull();
             this.pull = 0;
             this.state = 'aim';
+            this._addressed = false;
             this.group.visible = false;
             this.gameState.spinControl.setYMin(-1);
         }
@@ -218,7 +290,23 @@ class CueStick {
         this.pointerId = e.pointerId;
         this.startX = e.clientX;
         this.startY = e.clientY;
+        this.gesture = 'pull';
         this.computePullMapping();
+
+        // Manual mode: track the grab in polar coordinates around the cue
+        // ball, so angle and power both live in the same drag. If the pointer
+        // doesn't project onto the table (camera at eye level), keep the
+        // screen-space pull as a fallback.
+        if (this.manualActive) {
+            const ball = this.game.cueball.mesh.position;
+            const p = this.planePoint(e);
+            if (p) {
+                const dx = p.x - ball.x, dz = p.z - ball.z;
+                this.gesture = 'polar';
+                this.rotOffset = this.aimAngle - Math.atan2(dx, dz);
+                this.grabR = Math.hypot(dx, dz);
+            }
+        }
 
         const bar = this.gameState.ui.strengthBar;
         bar.auto = false; // the pull drives the bar, not the ping-pong charge
@@ -232,7 +320,7 @@ class CueStick {
         "drag down = pull back". */
     computePullMapping() {
         const ball = this.game.cueball.mesh.position;
-        const angle = this.game.controls.getAzimuthalAngle();
+        const angle = this.manualActive ? this.aimAngle : this.game.controls.getAzimuthalAngle();
         const bx = Math.sin(angle), bz = Math.cos(angle); // backwards, away from the shot
         const cosE = Math.cos(this.effElev), sinE = Math.sin(this.effElev);
 
@@ -261,12 +349,43 @@ class CueStick {
         }
     }
 
+    /** Project the pointer onto the table plane at ball height, or null. */
+    planePoint(e) {
+        this.ndc.set(
+            (e.clientX / window.innerWidth) * 2 - 1,
+            -(e.clientY / window.innerHeight) * 2 + 1
+        );
+        this.raycaster.setFromCamera(this.ndc, this.game.camera);
+        return this.raycaster.ray.intersectPlane(this.aimPlane, this.tmp) ? this.tmp : null;
+    }
+
     onPointerMove(e) {
         if (!this.pulling || e.pointerId !== this.pointerId) return;
+
+        // Manual mode: one continuous grab, like a real grip. Sliding
+        // sideways swings the stick around the cue ball; moving away from
+        // the ball pulls back for power, toward it eases off (and past the
+        // rest position slides the whole stick closer). Release to shoot.
+        if (this.gesture === 'polar') {
+            const ball = this.game.cueball.mesh.position;
+            const p = this.planePoint(e);
+            if (!p) return;
+            const dx = p.x - ball.x, dz = p.z - ball.z;
+            const r = Math.hypot(dx, dz);
+            if (r > 0.05) this.aimAngle = Math.atan2(dx, dz) + this.rotOffset;
+            const fwdMax = Math.max(0, this.tipGap - MIN_GAP);
+            this.pull = Math.max(-fwdMax, Math.min(MAX_PULL, r - this.grabR));
+            this.gameState.ui.strengthBar.strength = Math.max(0, this.pull) / MAX_PULL;
+            return;
+        }
+
         const d = (e.clientX - this.startX) * this.screenDir.x
                 + (e.clientY - this.startY) * this.screenDir.y;
-        this.pull = Math.max(0, Math.min(MAX_PULL, d * this.metersPerPx));
-        this.gameState.ui.strengthBar.strength = this.pull / MAX_PULL;
+        // Dragging past the rest position slides the stick toward the ball —
+        // release without a stroke to re-plant the bridge there.
+        const fwdMax = Math.max(0, this.tipGap - MIN_GAP);
+        this.pull = Math.max(-fwdMax, Math.min(MAX_PULL, d * this.metersPerPx));
+        this.gameState.ui.strengthBar.strength = Math.max(0, this.pull) / MAX_PULL;
     }
 
     onPointerUp(e) {
@@ -276,6 +395,10 @@ class CueStick {
         if (fire) {
             this.beginStrike((this.pull / MAX_PULL) * 1.5); // 1.5 = max impulse (StrengthBar)
         } else {
+            if (this.pull < -0.002) {
+                this.setGap(this.tipGap + this.pull);
+                if (!this.randomGap) this.gapSlider.value = (this.tipGap * 100).toFixed(1);
+            }
             this.pull = 0;
         }
     }
@@ -308,9 +431,11 @@ class CueStick {
         }
 
         if (this.state === 'striking') {
-            // Drive the tip forward; the ball is struck the moment it lands.
+            // Drive the tip forward; addressed from farther back the stroke
+            // follows through the whole gap, so the ball is struck the moment
+            // the tip actually arrives at it.
             this.pull -= this.strikeVel * dt;
-            if (this.pull <= 0) {
+            if (this.pull <= -(this.tipGap - TIP_GAP)) {
                 this.pull = 0;
                 this.state = 'aim';
                 this.group.visible = false;
@@ -320,6 +445,7 @@ class CueStick {
         } else if (!this.aiming) {
             if (this.pulling) this.endPull();
             this.pull = 0;
+            this._addressed = false;
             this.group.visible = false;
             // Off the table there is no obstruction — free the spin pad, so a
             // stale clamp can't block low contact points (the AI's draw shots
@@ -332,8 +458,15 @@ class CueStick {
             this.pull = (bar.strength / 1.5) * MAX_PULL;
         }
 
+        // A fresh address after every shot: in random mode the stick settles
+        // at a new natural bridge distance, like re-planting your hand.
+        if (!this._addressed) {
+            this._addressed = true;
+            if (this.randomGap) this.setGap(this.rollGap());
+        }
+
         const ball = this.game.cueball.mesh.position;
-        const angle = this.game.controls.getAzimuthalAngle();
+        const angle = this.manualActive ? this.aimAngle : this.game.controls.getAzimuthalAngle();
         this.group.position.copy(ball);
         this.group.rotation.y = angle;
 
@@ -362,7 +495,14 @@ class CueStick {
         const cx = spin.x * offR;
         const cy = spin.y * offR;
         const surf = Math.sqrt(Math.max(Ball.RADIUS * Ball.RADIUS - cx * cx - cy * cy, 1e-6));
-        this.stick.position.set(cx, cy, surf + TIP_GAP + this.pull);
+        this.stick.position.set(cx, cy, surf + this.tipGap + this.pull);
+
+        // Bridge hand planted behind the resting tip; the stick slides
+        // through it during the backswing and stroke.
+        this.hand.visible = this.showHand;
+        if (this.showHand) {
+            this.hand.position.set(cx, cy - 0.02, surf + this.tipGap + BRIDGE_BACK);
+        }
 
         // Elevation needed to clear everything from that contact. The clamp
         // above guarantees this never exceeds max(slider, the type's cap).

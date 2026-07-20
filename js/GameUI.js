@@ -27,6 +27,7 @@ class GameUI{
     this.show('freecamBtn');
     this.show('cueBtn');
     this.show('trainerBtn');
+    this.show('sightBtn');
     this.show('catalogBtn');
     this.show('templatesBtn');
     this.show('lessonBtn');
@@ -43,6 +44,7 @@ class GameUI{
     this.show('exitBtn');
     this.show('cueBtn');
     this.show('trainerBtn');
+    this.show('sightBtn');
     this.show('mobileControls');
     this.show('spinControl');
     this.show('matchHud');
@@ -78,7 +80,7 @@ class GameUI{
   /** Hide every in-game HUD element — used when returning to the main menu. */
   hideAllHud(){
     ['gamelog', 'help', 'exitBtn', 'playBtn', 'clearBtn', 'modeBtn', 'freecamBtn',
-     'cueBtn', 'trainerBtn', 'catalogBtn', 'templatesBtn', 'lessonBtn',
+     'cueBtn', 'trainerBtn', 'sightBtn', 'catalogBtn', 'templatesBtn', 'lessonBtn',
      'ballCatalog', 'templatesMenu', 'trainerDot', 'mobileControls', 'spinControl',
      'cuePanel', 'freecamControls', 'cancelBtn', 'matchHud', 'aiDiffWrap']
       .forEach(id => this.hide(id));
