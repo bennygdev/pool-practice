@@ -1,5 +1,6 @@
 import { GameUI } from './GameUI.js';
 import { AimAssist } from './AimAssist.js';
+import { ShotAdvisor } from './ShotAdvisor.js';
 import { FreeCam } from './FreeCam.js';
 import { SpinControl } from './SpinControl.js';
 import { CueStick } from './CueStick.js';
@@ -18,6 +19,9 @@ class GameState{
       this.game = game;
       this.ui = new GameUI();
       this.aimAssist = new AimAssist(game);
+      // The shot brain, shared by the AI opponent and the player's coach —
+      // built before MatchManager so the AI it creates can reach it.
+      this.advisor = new ShotAdvisor(game);
       this.freeCam = new FreeCam(game);
       game.freeCam = this.freeCam;
       this.spinControl = new SpinControl((x, y) => this.game.cueball.setSpin(x, y));
@@ -71,6 +75,13 @@ class GameState{
       document.getElementById('tableSnookerBtn').onclick = () => this.setTableMode('snooker');
       document.getElementById('tableBilliardsBtn').onclick = () => this.setTableMode('billiards');
       document.getElementById('trainerBtn').onclick = this.toggleTrainer.bind(this);
+      document.getElementById('coachBtn').onclick = this.toggleAdvice.bind(this);
+      document.getElementById('coachClose').onclick = this.hideAdvice.bind(this);
+
+      // Coach panel state. Not to be confused with `this.coach`, which is the
+      // post-shot critic that explains a miss after the table settles — this
+      // one advises BEFORE the shot, on demand.
+      this.adviceOpen = false;
 
       // Aim trainer: sight the pot yourself; the dot up top grades the line.
       this.trainer = false;
@@ -381,6 +392,7 @@ class GameState{
       this.setTargetLine(document.getElementById('objLineChk').checked);
       this.charging = false;
       this.coach = null;
+      this.hideAdvice();
       this.recaptureLesson(); // fresh checkpoint for the new layout
       this.ui.hideMessage();
       this.ui.hide('mainMenu');
@@ -443,6 +455,7 @@ class GameState{
     enterPlaceMode(){
       if (this.state !== 'playing' || this.charging || this.matchManager.active) return;
       if (this.templatesOpen) this.closeTemplates();
+      this.hideAdvice();
       // Fold a plain ball-in-hand cam into this richer mode rather than nesting.
       if (this.freeCam.enabled){
         this.freeCam.disable();
@@ -546,6 +559,7 @@ class GameState{
     openTemplates(){
       if (this.state !== 'playing' || this.matchManager.active) return;
       if (this.placeMode) this.exitPlaceMode();
+      this.hideAdvice(); // both drawers own the same slot beside the column
       this.buildTemplates();
       this.templatesOpen = true;
       this.ui.show('templatesMenu');
@@ -690,6 +704,7 @@ class GameState{
       if (this.sightView) this.toggleSightView();
       this.matchManager.abort();
       this.cancelCharge();
+      this.hideAdvice();
       this.aimAssist.clear();
       this.coach = null;
       this.state = 'notstarted';
@@ -742,6 +757,9 @@ class GameState{
           break;
         case 'KeyA':
           this.recommendShot();
+          break;
+        case 'KeyK':
+          this.toggleAdvice();
           break;
         case 'KeyG':
           this.toggleTrainer();
@@ -895,6 +913,85 @@ class GameState{
       return best;
     }
 
+    /* ---------- Coach: what a pro would do from here ---------- */
+
+    /** The shooter's legal balls and the opponent's, so every suggestion the
+        advisor makes already respects the foul rules the match enforces. Free
+        practice has no opponent, so there is nothing to defend against and
+        every ball on the bed is fair game. */
+    adviceContext(){
+        const mm = this.matchManager;
+        if (mm.active){
+            return {
+                targets: mm.targetsFor('player'),
+                opponents: mm.targetsFor('ai'),
+                tableOpen: mm.isBreak,
+                matchPlay: true,
+            };
+        }
+        return {
+            targets: this.game.balls.filter(b => b.id !== 0 && !b.fallen && b.onTable),
+            opponents: [],
+            tableOpen: false,
+            matchPlay: false,
+        };
+    }
+
+    toggleAdvice(){
+        if (this.adviceOpen) this.hideAdvice();
+        else this.showAdvice();
+    }
+
+    /** Work out the best play and show it — in words, and drawn on the cloth.
+        Deliberately does NOT touch your aim: that's what `A` is for. */
+    showAdvice(){
+        if (!this.canShoot){
+            this.ui.log(this.matchManager.active && this.matchManager.turn === 'ai'
+                ? 'Coach: wait until the AI has finished its shot'
+                : 'Coach: wait for the table to settle');
+            return;
+        }
+
+        if (this.templatesOpen) this.closeTemplates();
+
+        const advice = this.advisor.advise(this.adviceContext());
+        this.adviceOpen = true;
+        document.getElementById('coachBtn').classList.add('active');
+        this.ui.show('coachPanel');
+        document.getElementById('coachHeadline').textContent = advice.headline;
+        document.getElementById('coachDetail').textContent = advice.detail;
+
+        const meta = document.getElementById('coachMeta');
+        meta.innerHTML = '';
+        const chip = (text, cls) => {
+            const s = document.createElement('span');
+            s.textContent = text;
+            if (cls) s.className = cls;
+            meta.appendChild(s);
+        };
+        if (advice.confidence){
+            chip({ good: 'high percentage', fair: 'makeable', risky: 'risky' }[advice.confidence],
+                 advice.confidence);
+        }
+        if (advice.power !== undefined) chip(`power ~${Math.round(advice.power * 100)}%`);
+        if (advice.spinY) chip(this.advisor.spinLabel(advice.spinY));
+
+        // A pot is yours to find: the coach names the ball, the pocket and the
+        // cut, but drawing the line would just be the A key with extra steps.
+        // Everything else — safeties, kicks — is about where the balls finish,
+        // which you can't sight down a cue, so those get drawn.
+        if (advice.kind === 'pot') this.aimAssist.clear();
+        else this.aimAssist.drawAdvice(advice);
+    }
+
+    hideAdvice(){
+        if (!this.adviceOpen) return;
+        this.adviceOpen = false;
+        document.getElementById('coachBtn').classList.remove('active');
+        this.ui.hide('coachPanel');
+        this.aimAssist.clear();
+    }
+
     /** Find the best pot for the ball being aimed at and snap the aim onto it. */
     recommendShot(){
       if (!this.canShoot) return;
@@ -946,6 +1043,7 @@ class GameState{
     /** Actually strike the cue ball (called directly, or by the cue stick at
         the end of its stroke animation). */
     fireShot(strength, elevation = 0){
+      this.hideAdvice(); // the advice was for the position you just left
       this.aimAssist.clear();
       this.game.strikeCueball(strength, elevation);
       // Practice: recentre the cue-ball spin for the next shot, the way the

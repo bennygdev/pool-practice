@@ -98,6 +98,8 @@ class MatchManager {
 
     setTurn(who, keepTurn = false){
         this.turn = who;
+        // Whatever the coach was showing described the previous position.
+        this.gameState.hideAdvice();
         // 'watching' locks out all player shot input while the AI is at the
         // table (and hides the aiming lines / player stick with it).
         this.gameState.state = who === 'player' ? 'playing' : 'watching';

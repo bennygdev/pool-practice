@@ -451,18 +451,58 @@ class AimAssist {
     drawShot(shot){
         this.addLine(shot.cuePath, 0xffffff);
         this.addLine(shot.objectPath, 0x00ff88);
-
-        // Ghost-ball marker at the required contact position
-        const ghost = new THREE.Mesh(
-            new THREE.SphereGeometry(Ball.RADIUS, 12, 12),
-            new THREE.MeshBasicMaterial({ color: 0x00ff88, wireframe: true, transparent: true, opacity: 0.4 })
-        );
-        const g = shot.cuePath[1];
-        ghost.position.set(g.x, Ball.RADIUS, g.z);
-        this.group.add(ghost);
+        this.addGhost(shot.cuePath[1], 0x00ff88);
 
         // Respect the aiming-lines toggle (T)
         this.group.visible = this.game.cueball.showTargetLine;
+    }
+
+    /** Draw a coach recommendation: whatever paths it has, plus fuzzy zones
+        for the predicted resting places. Unlike drawShot this ignores the
+        aiming-lines toggle — you asked for the advice, so you get to see it. */
+    drawAdvice(advice){
+        this.clear();
+        if (advice.cuePath) this.addLine(advice.cuePath, 0xffffff);
+        if (advice.objectPath) this.addLine(advice.objectPath, 0x00ff88);
+        if (advice.ghost) this.addGhost(advice.ghost, 0x00ff88);
+        // The rest predictions come from a one-cushion analytic model, not a
+        // simulation — draw them as areas, never as a precise ghost ball.
+        if (advice.cueRest) this.addZone(advice.cueRest, 0xffcc33);
+        if (advice.objRest) this.addZone(advice.objRest, 0x00ff88);
+        this.group.visible = this.group.children.length > 0;
+    }
+
+    /** Wireframe ball marking a required cue-ball position. */
+    addGhost(p, color){
+        const ghost = new THREE.Mesh(
+            new THREE.SphereGeometry(Ball.RADIUS, 12, 12),
+            new THREE.MeshBasicMaterial({ color, wireframe: true, transparent: true, opacity: 0.4 })
+        );
+        ghost.position.set(p.x, Ball.RADIUS, p.z);
+        this.group.add(ghost);
+    }
+
+    /** A soft disc on the cloth: "the ball should end up around here". */
+    addZone(p, color, radius = 0.16){
+        const disc = new THREE.Mesh(
+            new THREE.CircleGeometry(radius, 24),
+            new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.16,
+                                          depthWrite: false, side: THREE.DoubleSide })
+        );
+        disc.rotation.x = -Math.PI / 2;
+        disc.position.set(p.x, 0.004, p.z);
+        this.group.add(disc);
+
+        const ring = new THREE.Line(
+            new THREE.BufferGeometry().setFromPoints(
+                Array.from({ length: 33 }, (_, i) => {
+                    const a = (i / 32) * Math.PI * 2;
+                    return new THREE.Vector3(p.x + Math.cos(a) * radius, 0.005,
+                                             p.z + Math.sin(a) * radius);
+                })),
+            new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.55 })
+        );
+        this.group.add(ring);
     }
 
     setVisible(value){

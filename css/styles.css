@@ -76,6 +76,8 @@ body{
 }
 
 /* Per-button colours (layout is shared above). */
+#coachBtn{ background-color: #1c7a52; }
+#coachBtn.active{ background-color: #2ba871; }
 #playBtn{ background-color: #123ecd; }
 #clearBtn{ background-color: #7a2f2f; }
 #catalogBtn{ background-color: #b51b7a; }
@@ -197,6 +199,84 @@ body{
   color: #aaa;
   line-height: 1.3;
 }
+
+/* ---------- Coach panel ---------- */
+
+/* Sits beside the control column like the other drawers, but taller-text and
+   narrower, since it's prose rather than a grid of controls. */
+#coachPanel{
+  position: absolute;
+  top: 48px;
+  left: 152px;
+  z-index: 13;
+  width: 268px;
+  max-height: 70vh;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background-color: rgba(0, 0, 0, 0.82);
+  color: #eaeaea;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5);
+}
+
+#coachHeader{
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.4px;
+  text-transform: uppercase;
+  color: #9fd8a0;
+}
+
+#coachClose{
+  background: none;
+  border: none;
+  color: #bbb;
+  font-size: 14px;
+  line-height: 1;
+  padding: 2px 4px;
+  cursor: pointer;
+}
+
+#coachClose:hover{ color: #fff; }
+
+#coachHeadline{
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.35;
+  color: #fff;
+}
+
+#coachDetail{
+  font-size: 12px;
+  line-height: 1.5;
+  color: #cfcfcf;
+}
+
+/* Confidence / power / spin chips along the bottom. */
+#coachMeta{
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 2px;
+}
+
+#coachMeta span{
+  padding: 2px 7px;
+  border-radius: 10px;
+  background-color: rgba(255, 255, 255, 0.1);
+  font-size: 10px;
+  letter-spacing: 0.3px;
+}
+
+#coachMeta span.good{ background-color: rgba(35, 140, 60, 0.75); color: #fff; }
+#coachMeta span.fair{ background-color: rgba(170, 130, 25, 0.75); color: #fff; }
+#coachMeta span.risky{ background-color: rgba(165, 50, 40, 0.75); color: #fff; }
 
 /* ---------- Practice templates menu ---------- */
 
@@ -996,6 +1076,13 @@ body.match #help{
   top: 52px;
 }
 
+/* The match HUD owns the top-centre strip, and the coach panel is wide enough
+   to reach it — drop the panel clear of the player cards. */
+body.match #coachPanel{
+  top: 86px;
+  max-height: 62vh;
+}
+
 /* ---------- End-of-game overlay buttons ---------- */
 
 #messageButtons{
@@ -1079,8 +1166,17 @@ body.match #help{
     max-height: 62vh;
   }
 
+  #coachPanel{
+    top: 48px;
+    left: 118px;
+    right: 8px;
+    width: auto;
+    max-height: 56vh;
+  }
+
   /* In a match the difficulty dropdown owns the top-right; drop help below it. */
   body.match #help{ top: 92px; }
+  body.match #coachPanel{ top: 120px; max-height: 48vh; }
 
   .menu button{ width: 200px; padding: 12px; font-size: 18px; }
   #tableChoice button{ width: auto; padding: 7px 14px; font-size: 13px; }
