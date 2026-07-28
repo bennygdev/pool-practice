@@ -12,7 +12,18 @@ const MIN_GAP = 0.01;       // closest the tip can address the ball (slider min)
 const MAX_GAP = 0.30;       // farthest address distance (slider max)
 const BRIDGE_BACK = 0.12;   // bridge hand sits this far behind the tip
 const MAX_PULL = 0.34;      // full-power backswing
-const MIN_FIRE_PULL = 0.03; // shorter pulls are treated as a cancelled stroke
+// A stroke is cancelled when the grab never became a drag, not when it was
+// gentle — a soft tap is a shot like any other. The two guards below catch the
+// real accident (a click on the stick that goes nowhere): the pull must leave a
+// ±2mm dead band around the rest position, mirroring the forward re-plant
+// threshold, and the pointer must have actually travelled.
+const MIN_FIRE_PULL = 0.002;
+const MIN_FIRE_PX = 4;
+// Fine-stroke scale while Shift is held at the moment of the grab: the same
+// pointer travel buys a fifth of the power, so the whole drag range becomes
+// 0-20% and touch shots get five times the resolution. (Shift is already the
+// finest-adjustment modifier on the aim keys.)
+const FINE_SCALE = 0.2;
 const MAX_TIP = 0.7;        // tip offset limit as a fraction of R (matches WhiteBall)
 
 // Clearance scan for the minimum cue elevation. The stick is a straight rod
@@ -154,6 +165,8 @@ class CueStick {
         this.startY = 0;
         this.screenDir = { x: 0, y: 1 }; // screen direction that increases pull
         this.metersPerPx = 0.001;
+        this.fine = 1;    // stroke scale, sampled from Shift at the grab
+        this.movedPx = 0; // furthest the pointer has been from the grab point
 
         this.raycaster = new THREE.Raycaster();
         this.ndc = new THREE.Vector2();
@@ -191,6 +204,17 @@ class CueStick {
         window.addEventListener('pointerdown', this.onPointerDown.bind(this), true);
         window.addEventListener('pointermove', this.onPointerMove.bind(this));
         window.addEventListener('pointerup', this.onPointerUp.bind(this));
+        // Now that even a feather-light pull fires, releasing gently is no
+        // longer a way out of a stroke you've thought better of. Esc is —
+        // handled here rather than in GameState.keydown, which returns early
+        // while the free cam (i.e. manual-cue mode) owns the keyboard.
+        window.addEventListener('keydown', (e) => {
+            if (e.code === 'Escape' && this.pulling) {
+                e.stopPropagation();
+                this.endPull();
+                this.pull = 0;
+            }
+        }, true);
     }
 
     buildStick() {
@@ -291,6 +315,11 @@ class CueStick {
         this.startX = e.clientX;
         this.startY = e.clientY;
         this.gesture = 'pull';
+        this.movedPx = 0;
+        // Sampled once, not read live in the move handler: a Shift pressed or
+        // released mid-stroke would rescale the pull under the player's hand
+        // and make the power jump.
+        this.fine = e.shiftKey ? FINE_SCALE : 1;
         this.computePullMapping();
 
         // Manual mode: track the grab in polar coordinates around the cue
@@ -312,6 +341,7 @@ class CueStick {
         bar.auto = false; // the pull drives the bar, not the ping-pong charge
         bar.visible = true;
         bar.strength = 0;
+        bar.fine = this.fine !== 1;
     }
 
     /** Map screen-space dragging onto metres of backswing: project the stick
@@ -362,6 +392,11 @@ class CueStick {
     onPointerMove(e) {
         if (!this.pulling || e.pointerId !== this.pointerId) return;
 
+        this.movedPx = Math.max(
+            this.movedPx,
+            Math.hypot(e.clientX - this.startX, e.clientY - this.startY)
+        );
+
         // Manual mode: one continuous grab, like a real grip. Sliding
         // sideways swings the stick around the cue ball; moving away from
         // the ball pulls back for power, toward it eases off (and past the
@@ -374,7 +409,7 @@ class CueStick {
             const r = Math.hypot(dx, dz);
             if (r > 0.05) this.aimAngle = Math.atan2(dx, dz) + this.rotOffset;
             const fwdMax = Math.max(0, this.tipGap - MIN_GAP);
-            this.pull = Math.max(-fwdMax, Math.min(MAX_PULL, r - this.grabR));
+            this.pull = Math.max(-fwdMax, Math.min(MAX_PULL, (r - this.grabR) * this.fine));
             this.gameState.ui.strengthBar.strength = Math.max(0, this.pull) / MAX_PULL;
             return;
         }
@@ -384,13 +419,13 @@ class CueStick {
         // Dragging past the rest position slides the stick toward the ball —
         // release without a stroke to re-plant the bridge there.
         const fwdMax = Math.max(0, this.tipGap - MIN_GAP);
-        this.pull = Math.max(-fwdMax, Math.min(MAX_PULL, d * this.metersPerPx));
+        this.pull = Math.max(-fwdMax, Math.min(MAX_PULL, d * this.metersPerPx * this.fine));
         this.gameState.ui.strengthBar.strength = Math.max(0, this.pull) / MAX_PULL;
     }
 
     onPointerUp(e) {
         if (!this.pulling || e.pointerId !== this.pointerId) return;
-        const fire = this.pull >= MIN_FIRE_PULL && this.aiming;
+        const fire = this.pull >= MIN_FIRE_PULL && this.movedPx >= MIN_FIRE_PX && this.aiming;
         this.endPull();
         if (fire) {
             this.beginStrike((this.pull / MAX_PULL) * 1.5); // 1.5 = max impulse (StrengthBar)
@@ -409,6 +444,7 @@ class CueStick {
         const bar = this.gameState.ui.strengthBar;
         bar.visible = false;
         bar.auto = true;
+        bar.fine = false;
     }
 
     /** A space/tap charge released in cue mode: show the equivalent backswing

@@ -29,8 +29,24 @@ class StrengthBar{
 		barBase.appendChild(bar);
 		this.strengthBar = bar;
 
+		// Numeric readout: at the bottom of the range a few percent is the
+		// difference between a stop shot and a roll-through, and that is far
+		// too small to read off the bar itself.
+		const readout = document.createElement("div");
+		readout.style.position = 'absolute';
+		readout.style.left = '50%';
+		readout.style.bottom = '20px';
+		readout.style.transform = 'translateX(-50%)';
+		readout.style.font = '12px system-ui, sans-serif';
+		readout.style.color = '#fff';
+		readout.style.textShadow = '0 1px 2px #000';
+		readout.style.whiteSpace = 'nowrap';
+		this.domElement.appendChild(readout);
+		this.readout = readout;
+
 		this._strength = 0;
 		this._direction = 1;
+		this._fine = false;
 		// When false the bar is a passive display (the cue stick drag sets the
 		// strength directly) instead of the self-charging ping-pong meter.
 		this.auto = true;
@@ -68,12 +84,27 @@ class StrengthBar{
 		this._strength = strength;
 		const percent = strength*100;
 		this.strengthBar.style.width = `${percent}%`;
+		// One decimal below 10%, where the interesting touch shots live.
+		const shown = percent < 10 ? percent.toFixed(1) : percent.toFixed(0);
+		this.readout.textContent = `${shown}%${this._fine ? '  ·  fine' : ''}`;
+	}
+
+	// Fine-stroke mode: the pull is geared down, so say so and re-tint the
+	// fill — at 3% the bar alone looks identical to a mis-grab.
+	set fine(value){
+		this._fine = !!value;
+		this.strengthBar.style.background = this._fine ? '#2a8' : '#22a';
+		this.strength = this._strength; // refresh the readout text
+	}
+
+	get fine(){
+		return this._fine;
 	}
 
 	set visible(value){
 		if (value){
 			if (!this.visible){
-				this._strength = 0;
+				this.strength = 0; // through the setter, so the readout resets too
 				this._direction = 1;
 			}
 			this.domElement.style.display = 'flex';
