@@ -318,6 +318,13 @@ class Table{
         const wall6 = new ShortWall(-pos.x, pos.y, 0, shortHalf);
         wall6.body.quaternion.setFromAxisAngle(new CANNON.Vec3(0, 1, 0), -1.5 * Math.PI);
 
+        // Which cushion is which, for the rules that care. The lag needs to
+        // know: the ball must reach the foot cushion (+x, where the rack sits),
+        // exactly once, and must never touch a side rail.
+        [wall1, wall2, wall3, wall4].forEach(w => { w.body.rail = 'long'; });
+        wall5.body.rail = 'foot';
+        wall6.body.rail = 'head';
+
         const walls = [wall1, wall2, wall3, wall4, wall5, wall6];
         walls.forEach( wall => {
             world.addBody(wall.body);

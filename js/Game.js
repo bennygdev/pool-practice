@@ -211,8 +211,80 @@ class Game {
         }
     }
 
-    reset() {
-        this.balls.forEach(ball => ball.reset());
+    /** The 15 rack positions, in the slot order the WPA rules are written in:
+        the back row of five first (its two ends are the "lower corners"),
+        then four, three (slot 10 is its middle — the 8 ball's seat), two, and
+        the apex last. The apex sits on the foot spot, mirroring the cue
+        ball's head spot, and the rows run back toward the foot cushion.
+
+        Neighbours are a tenth of a millimetre apart — 1/570th of a ball, i.e.
+        frozen. The 4 mm gaps a loose rack left swallowed the break instead of
+        passing it along the row.
+
+        Not literally zero, and that is deliberate: with the balls exactly
+        tangent the solver sees every contact in the same step and resolves the
+        rack as one rigid lump, which spreads the balls just as wide but pots
+        almost nothing (measured over the same 16 racks at a 150% break: 0.06
+        balls potted per break at 0 mm vs 0.50 at 0.1 mm). A hair of clearance
+        makes the blow cascade ball to ball, which is what a real break does. */
+    rackSpots() {
+        const S = 2 * Ball.RADIUS + 0.0001;   // centre-to-centre of touching balls
+        const ROW = S * Math.sqrt(3) / 2;     // row-to-row offset of a tight triangle
+        const apexX = Table.LENGTH / 4;       // the foot spot
+
+        const spots = [];
+        for (let row = 4; row >= 0; row--) {
+            const n = row + 1;
+            for (let i = 0; i < n; i++) {
+                spots.push({ x: apexX + row * ROW, z: (i - (n - 1) / 2) * S });
+            }
+        }
+        return spots;
+    }
+
+    /** A legal WPA 8-ball rack order for those slots. Three balls are placed
+        by rule — the 8 in the middle of the third row, a solid and a stripe in
+        the two lower corners — and the other twelve are genuinely random, as
+        the rules require ("placed at random"). Pros do not rack the same
+        pyramid twice; only the constraints repeat. */
+    rackOrder() {
+        const shuffle = a => {
+            for (let i = a.length - 1; i > 0; i--) {
+                const j = (Math.random() * (i + 1)) | 0;
+                [a[i], a[j]] = [a[j], a[i]];
+            }
+            return a;
+        };
+
+        const solids = shuffle([1, 2, 3, 4, 5, 6, 7]);
+        const stripes = shuffle([9, 10, 11, 12, 13, 14, 15]);
+
+        const slots = new Array(15);
+        slots[10] = 8;                          // middle of the third row
+        const solidLeft = Math.random() < 0.5;  // which corner each group takes
+        slots[0] = solidLeft ? solids.pop() : stripes.pop();
+        slots[4] = solidLeft ? stripes.pop() : solids.pop();
+
+        const rest = shuffle([...solids, ...stripes]);
+        for (let i = 0; i < 15; i++) if (slots[i] === undefined) slots[i] = rest.pop();
+        return slots;
+    }
+
+    /** Rack a fresh pyramid: new random (legal) order every time, cue ball
+        back on the head spot. The racked positions become each ball's reset
+        position, so anything that rewinds the table returns to this rack. */
+    rack() {
+        const spots = this.rackSpots();
+        const ids = this.rackOrder();
+
+        for (let i = 0; i < 15; i++) {
+            const ball = this.balls.find(b => b.id === ids[i]);
+            ball.startPosition.set(spots[i].x, Ball.RADIUS, spots[i].z);
+            ball.reset();
+        }
+        this.cueball.reset();
+        if (this.lagBall) this.lagBall.removeFromTable();
+
         //if camera is looking away from the table, reset the camera
         if (this.camera.position.x > 0) this.camera.position.set(-3, 1.5, 0);
     }
@@ -234,11 +306,17 @@ class Game {
         drives both which voice plays and how loud. The other body's material
         name tells cushions and the bed apart from ball-on-ball. */
     onBallCollide(ball, e) {
-        if (!this.sound) return;
-
         const speed = Math.abs(e.contact.getImpactVelocityAlongNormal());
         const other = e.body;
         const name = other.material && other.material.name;
+
+        // Which cushion was struck matters to the lag referee (foot cushion
+        // once, side cushions never), so route rail contacts to the match.
+        if (other.rail && this.gameState && this.gameState.matchManager.active) {
+            this.gameState.matchManager.onRailContact(ball, other.rail);
+        }
+
+        if (!this.sound) return;
 
         if (name === 'wallMaterial') {
             this.sound.collision('cushion', speed);
@@ -389,30 +467,23 @@ class Game {
 
     createBalls() {
         this.balls = [new WhiteBall(this, -Table.LENGTH / 4, 0)];
-
-        const rowInc = 1.74 * Ball.RADIUS;
-        let row = { x: Table.LENGTH / 4 + rowInc, count: 6, total: 6 };
-        const ids = [4, 3, 14, 2, 15, 13, 7, 12, 5, 6, 8, 9, 10, 11, 1];
-
-        for (let i = 0; i < 15; i++) {
-            if (row.total == row.count) {
-                //Initialize a new row
-                row.total = 0;
-                row.count--;
-                row.x -= rowInc;
-                row.z = (row.count - 1) * (Ball.RADIUS + 0.002);
-            }
-            this.balls.push(new Ball(this, row.x, row.z, ids[i]));
-            row.z -= 2 * (Ball.RADIUS + 0.002);
-            row.total++;
-        }
-
+        for (let id = 1; id <= 15; id++) this.balls.push(new Ball(this, 0, 0, id));
         this.cueball = this.balls[0];
+
+        // The AI's lag ball: a plain white ball that only exists for the lag.
+        // Deliberately NOT in `balls` — no aim assist, advisor, catalogue or
+        // rules code should ever see it — so it is stepped and drawn by hand
+        // in render() while it is on the table.
+        this.lagBall = new Ball(this, 0, 0, -1);
+        this.lagBall.removeFromTable();
+
+        this.rack();
     }
 
     /** Empty the table — every ball off the bed (ball-setup / empty practice). */
     clearTable() {
         this.balls.forEach(ball => ball.removeFromTable());
+        this.lagBall.removeFromTable();
         if (this.camera.position.x > 0) this.camera.position.set(-3, 1.5, 0);
     }
 
@@ -472,6 +543,7 @@ class Game {
         // 1/480 step, 30 substeps keeps up with real time down to ~16fps.
         this.world.step(this.world.fixedTimeStep, dt, 30);
         this.balls.forEach(ball => ball.update(dt));
+        if (this.lagBall.onTable) this.lagBall.update(dt);
         this.renderer.render(this.scene, this.camera);
     }
 }

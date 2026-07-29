@@ -1,4 +1,5 @@
 import * as THREE from '../../libs/three137/three.module.js';
+import * as CANNON from '../../libs/cannon-es.js';
 import { Ball } from './Ball.js';
 import { MAX_IMPULSE } from './ShotAdvisor.js';
 import { buildStickMeshes, gatherStickConstraints, TIP_GAP, MAX_PULL } from './CueStick.js';
@@ -58,10 +59,13 @@ class AIPlayer {
     constructor(game){
         this.game = game;
         this.profile = PROFILES.medium;
-        this.state = 'idle';  // idle | think | pullback | pause | strike
+        this.state = 'idle';  // idle | think | pullback | pause | hold | strike
         this.onShot = null;   // set by MatchManager: fires the moment the tip lands
         this.plan = null;
         this.pull = 0;
+        // Normally the AI strikes the cue ball; during the lag it strikes its
+        // own lag ball instead.
+        this.ball = null;
 
         this.group = new THREE.Group();  // at the ball centre, yawed to the aim
         this.pitch = new THREE.Group();  // elevation to clear rails/balls behind
@@ -102,7 +106,39 @@ class AIPlayer {
 
     cancel(){
         this.state = 'idle';
+        this.ball = null;
         this.group.visible = false;
+    }
+
+    /** Lag: get down on the lag ball and wait at address — tip on the ball,
+        exactly as the player's cue rests on theirs — while they line up. The
+        backswing then tracks theirs (`setLagPull`) so the two cues draw back
+        and come through together. */
+    addressLag(ball, dir, impulse){
+        this.ball = ball;
+        this.plan = { dir, impulse, spinY: 0 };
+        this.lagPull = Math.max(0.06, Math.min(MAX_PULL, (impulse / MAX_IMPULSE) * MAX_PULL));
+        this.pull = 0;
+        this.state = 'hold';
+    }
+
+    /** Draw the lag stick back in step with the player's own backswing. */
+    setLagPull(fraction){
+        if (this.state !== 'hold') return;
+        this.pull = this.lagPull * Math.max(0, Math.min(1, fraction));
+    }
+
+    /** The player has struck — deliver the AI's lag stroke alongside it. The
+        stick comes through from wherever their backswing left it. */
+    releaseLag(){
+        if (this.state !== 'hold') return;
+        this.strikeVel = 1.2 + 2.5 * (this.plan.impulse / MAX_IMPULSE);
+        this.state = 'strike';
+    }
+
+    /** The ball this stroke will strike. */
+    get target(){
+        return this.ball || this.game.cueball;
     }
 
     planShot(targets, opponents, tableOpen){
@@ -134,7 +170,7 @@ class AIPlayer {
             x: plan.dir.x * cp - plan.dir.z * sp,
             z: plan.dir.x * sp + plan.dir.z * cp,
         };
-        plan.impulse = Math.min(MAX_IMPULSE,
+        plan.impulse = Math.min(plan.maxImpulse || MAX_IMPULSE,
             Math.max(0.1, plan.impulse * (1 + gauss() * this.profile.powerErr)));
 
         return plan;
@@ -191,7 +227,7 @@ class AIPlayer {
         just enough to clear whatever sits behind (same rule as the player's
         stick), with the current backswing applied. */
     poseStick(){
-        const ballPos = this.game.cueball.mesh.position;
+        const ballPos = this.target.mesh.position;
         const dir = this.plan.dir;
 
         this.group.position.copy(ballPos);
@@ -223,10 +259,15 @@ class AIPlayer {
                 // Sighting the shot — the stick rests at address.
                 this.timer -= dt;
                 if (this.timer <= 0){
-                    this.pullTarget = Math.max(0.06, (this.plan.impulse / MAX_IMPULSE) * MAX_PULL);
+                    this.pullTarget = Math.max(0.06,
+                        Math.min(MAX_PULL, (this.plan.impulse / MAX_IMPULSE) * MAX_PULL));
                     this.timer = 0;
                     this.state = 'pullback';
                 }
+                break;
+
+            case 'hold':
+                // Down on the lag, waiting for the player to pull the trigger.
                 break;
 
             case 'pullback': {
@@ -256,6 +297,15 @@ class AIPlayer {
                     this.pull = 0;
                     this.state = 'idle';
                     this.group.visible = false;
+                    if (this.ball){
+                        // A lag: a plain centre-ball push on its own ball. The
+                        // referee is already watching it, so no shot callback.
+                        const b = this.ball, d = this.plan.dir, imp = this.plan.impulse;
+                        this.ball = null;
+                        b.rigidBody.wakeUp();
+                        b.rigidBody.applyImpulse(new CANNON.Vec3(d.x * imp, 0, d.z * imp));
+                        return;
+                    }
                     // Re-assert the planned tip contact (the pad is still
                     // interactive) and strike.
                     this.game.cueball.setSpin(0, this.plan.spinY || 0);

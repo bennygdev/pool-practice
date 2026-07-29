@@ -1,5 +1,6 @@
 import * as THREE from '../../libs/three137/three.module.js';
 import { Ball } from './Ball.js';
+import { MAX_IMPULSE } from './StrengthBar.js';
 
 const DEG = Math.PI / 180;
 
@@ -283,6 +284,13 @@ class CueStick {
         return this.enabled && this.manualAim;
     }
 
+    /** What a full backswing is worth right now. The stroke follows whatever
+        scale the strength bar is showing, so a break drags out to 150% over
+        the same pull length — a break stroke is harder, not longer. */
+    get maxImpulse() {
+        return this.gameState.ui.strengthBar.max * MAX_IMPULSE;
+    }
+
     setEnabled(value) {
         this.enabled = value;
         if (!value) {
@@ -410,7 +418,7 @@ class CueStick {
             if (r > 0.05) this.aimAngle = Math.atan2(dx, dz) + this.rotOffset;
             const fwdMax = Math.max(0, this.tipGap - MIN_GAP);
             this.pull = Math.max(-fwdMax, Math.min(MAX_PULL, (r - this.grabR) * this.fine));
-            this.gameState.ui.strengthBar.strength = Math.max(0, this.pull) / MAX_PULL;
+            this.showPull();
             return;
         }
 
@@ -420,7 +428,14 @@ class CueStick {
         // release without a stroke to re-plant the bridge there.
         const fwdMax = Math.max(0, this.tipGap - MIN_GAP);
         this.pull = Math.max(-fwdMax, Math.min(MAX_PULL, d * this.metersPerPx * this.fine));
-        this.gameState.ui.strengthBar.strength = Math.max(0, this.pull) / MAX_PULL;
+        this.showPull();
+    }
+
+    /** Mirror the backswing on the strength bar, as a fraction of whatever
+        the bar's top end is (100%, or 150% on a break). */
+    showPull() {
+        const bar = this.gameState.ui.strengthBar;
+        bar.strength = (Math.max(0, this.pull) / MAX_PULL) * bar.max;
     }
 
     onPointerUp(e) {
@@ -428,7 +443,7 @@ class CueStick {
         const fire = this.pull >= MIN_FIRE_PULL && this.movedPx >= MIN_FIRE_PX && this.aiming;
         this.endPull();
         if (fire) {
-            this.beginStrike((this.pull / MAX_PULL) * 1.5); // 1.5 = max impulse (StrengthBar)
+            this.beginStrike((this.pull / MAX_PULL) * this.maxImpulse);
         } else {
             if (this.pull < -0.002) {
                 this.setGap(this.tipGap + this.pull);
@@ -450,13 +465,15 @@ class CueStick {
     /** A space/tap charge released in cue mode: show the equivalent backswing
         and play the same stroke animation before the ball is struck. */
     strikeFromCharge(strength) {
-        this.pull = Math.max(0.05, (strength / 1.5) * MAX_PULL);
+        this.pull = Math.max(0.05, Math.min(MAX_PULL, (strength / this.maxImpulse) * MAX_PULL));
         this.beginStrike(strength);
     }
 
     beginStrike(strength) {
         this.strikeStrength = strength;
-        this.strikeVel = 1.2 + 2.5 * (strength / 1.5); // stroke speed, m/s
+        // Measured against a normal full shot, not the (stretched) break
+        // scale, so a break visibly comes through faster than anything else.
+        this.strikeVel = 1.2 + 2.5 * (strength / MAX_IMPULSE); // stroke speed, m/s
         this.state = 'striking';
     }
 
@@ -491,7 +508,7 @@ class CueStick {
         } else if (this.gameState.charging) {
             // Mirror the charging strength bar as backswing.
             const bar = this.gameState.ui.strengthBar;
-            this.pull = (bar.strength / 1.5) * MAX_PULL;
+            this.pull = Math.min(MAX_PULL, (bar.strength / this.maxImpulse) * MAX_PULL);
         }
 
         // A fresh address after every shot: in random mode the stick settles

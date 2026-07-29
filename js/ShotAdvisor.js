@@ -1,8 +1,8 @@
 import { Ball } from './Ball.js';
 import { Table } from './Table.js';
 import { RAIL_X, RAIL_Z } from './AimAssist.js';
+import { MAX_IMPULSE, BREAK_SCALE } from './StrengthBar.js';
 
-const MAX_IMPULSE = 1.5;      // max shot impulse (N·s) — matches StrengthBar
 const D = Ball.RADIUS * 2;
 
 // Pace model shared with AimAssist / WhiteBall: A = v² eaten per metre of roll,
@@ -174,7 +174,9 @@ class ShotAdvisor {
         };
         return {
             kind: 'break', ball: apex, dir,
-            impulse: MAX_IMPULSE,
+            // A break gets the same extra power the player's bar unlocks.
+            impulse: MAX_IMPULSE * BREAK_SCALE,
+            maxImpulse: MAX_IMPULSE * BREAK_SCALE,
             errMult: 1,
             cuePath: [{ x: cue.x, z: cue.z },
                       { x: apex.mesh.position.x - dir.x * D,

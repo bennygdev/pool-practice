@@ -947,6 +947,83 @@ body.match #trainerDot{
   background-color: #0a7d4f;
 }
 
+/* Lag toggle under the difficulty buttons. The rules explanation lives in a
+   hover/focus tooltip on the "?" so the menu stays a menu. */
+#lagOption{
+  /* The tooltip is positioned against this row, not against the "?" itself —
+     centred on a 18px span it runs off the side of a phone screen. */
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 10px;
+  font-size: 14px;
+  color: #ccc;
+}
+#lagOption label{
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+#lagOption input{
+  width: 16px;
+  height: 16px;
+  accent-color: #123ecd;
+}
+#lagHelp{
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border: 1px solid #888;
+  border-radius: 50%;
+  font-size: 11px;
+  line-height: 1;
+  color: #ddd;
+  cursor: help;
+}
+#lagHelp .tip{
+  position: absolute;
+  bottom: calc(100% + 9px);
+  left: 50%;
+  transform: translateX(-50%);
+  box-sizing: border-box;
+  width: max-content;
+  max-width: 300px;
+  padding: 9px 11px;
+  border-radius: 8px;
+  background: #14161c;
+  border: 1px solid #3a3f4b;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.55);
+  font-size: 12px;
+  line-height: 1.5;
+  text-align: left;
+  color: #ddd;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.12s;
+  pointer-events: none;
+  z-index: 5;
+}
+/* Hover or keyboard focus on desktop; `open` is the tap toggle, since a phone
+   has no hover at all and this tooltip is where the lag rules now live. */
+#lagHelp:hover .tip,
+#lagHelp:focus .tip,
+#lagHelp.open .tip{
+  opacity: 1;
+  visibility: visible;
+}
+#lagHelp.open{
+  border-color: #ddd;
+}
+@media (max-width: 400px){
+  #lagHelp .tip{
+    max-width: 78vw;
+  }
+}
+
 /* ---------- Match HUD: Player 1 / AI panels ---------- */
 
 #matchHud{

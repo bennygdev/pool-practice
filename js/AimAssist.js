@@ -1,6 +1,7 @@
 import * as THREE from '../../libs/three137/three.module.js';
 import { Ball } from './Ball.js';
 import { Table } from './Table.js';
+import { MAX_IMPULSE } from './StrengthBar.js';
 
 const D = Ball.RADIUS * 2; // ball diameter
 
@@ -427,8 +428,7 @@ class AimAssist {
         const vLaunch = Math.sqrt(vCue * vCue + A * dCue) / SETTLE;
         // Cap the suggested power: hard shots rattle out of tight pockets.
         // Banks are allowed more — the cushion will bleed the excess anyway.
-        // 1.5 is the max shot impulse (see StrengthBar).
-        best.power = Math.min(best.bank ? 1.0 : 0.85, vLaunch * Ball.MASS / 1.5);
+        best.power = Math.min(best.bank ? 1.0 : 0.85, vLaunch * Ball.MASS / MAX_IMPULSE);
         best.label = `${best.ball.id} ball → ${best.pocket.name}${best.bank ? ' (bank)' : ''}${best.rail ? ' (along the rail)' : ''}`;
 
         return best;

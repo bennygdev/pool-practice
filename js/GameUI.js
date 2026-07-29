@@ -74,9 +74,7 @@ class GameUI{
 
   hideMessage(){
     this.hide('message');
-    this.hide('playAgainBtn');
-    this.hide('rematchBtn');
-    this.hide('msgMenuBtn');
+    ['playAgainBtn', 'rematchBtn', 'msgMenuBtn'].forEach(id => this.hide(id));
   }
 
   /** Hide every in-game HUD element — used when returning to the main menu. */

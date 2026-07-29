@@ -1,7 +1,47 @@
 import { AIPlayer } from './AIPlayer.js';
+import { Ball } from './Ball.js';
+import { Table } from './Table.js';
+import { WALL_X } from './AimAssist.js';
 
 const SOLIDS = [1, 2, 3, 4, 5, 6, 7];
 const STRIPES = [9, 10, 11, 12, 13, 14, 15];
+
+// --- The lag (WPA 3.2) ---------------------------------------------------
+// Both players shoot a ball simultaneously from behind the head string, one
+// either side of the long string, off the foot cushion and back; whoever's
+// ball stops closest to the head cushion wins and chooses who breaks.
+// How far each ball sits either side of the centre line. Close enough that
+// both are in view together; the trade-off is that a ball has only this much
+// lateral drift before it crosses the long string and loses the lag, so the
+// aim errors below are sized against it.
+const LAG_Z = 0.15;
+const LAG_DEAD_HEAT = 0.003; // closer than 3mm apart is a re-lag, as at a real table
+
+// How each level lags, measured in-engine (50 lags per level, 4.6m round
+// trip): the pace it aims for, the spread on it, and how straight it rolls.
+//
+// The pace is the honest difficulty knob here. Cushion rebounds in this engine
+// keep anywhere from 59% to 88% of the ball's speed depending on how the
+// contact lands, which puts ±60cm of noise on every lag no matter how well it
+// is struck — so a tighter stroke alone stops separating the levels once the
+// spread is under ~7%. What does separate them is pace judgement, exactly as
+// it does at a real table: a beginner has no feel for how hard a 4.6m roll
+// needs to be hit and leaves it short, a pro knows it in their hands.
+//
+// Measured medians: pro 94cm off the rail, hard 100, medium 110, easy 169
+// (and easy loses 6% of lags outright to a foul). Head to head, pro beats
+// easy 86%, medium 62%, hard 57%.
+// aimDeg is sized against LAG_Z: over the 4.6m round trip a ball drifts
+// sideways by roughly its aim error times the path, so the angle that puts it
+// over the long string is only ~1.9° from 0.15m out. Halving LAG_Z therefore
+// halved these, which keeps the foul rates where they were (easy ~6%, the
+// rest clean) instead of easy crossing the middle on half its lags.
+const LAG_SKILL = {
+    easy:   { impulse: 0.375, powerErr: 0.24,  aimDeg: 1.10 },
+    medium: { impulse: 0.425, powerErr: 0.12,  aimDeg: 0.55 },
+    hard:   { impulse: 0.440, powerErr: 0.06,  aimDeg: 0.25 },
+    pro:    { impulse: 0.445, powerErr: 0.025, aimDeg: 0.10 },
+};
 
 // WPA ball colours, shared by a solid and the stripe seven above it.
 const BALL_COLORS = {
@@ -11,6 +51,15 @@ const BALL_COLORS = {
 
 const groupOf = id => id === 8 ? 'eight' : (id < 8 ? 'solid' : 'stripe');
 const colorOf = id => BALL_COLORS[id <= 8 ? id : id - 8];
+
+/** Standard normal (Box-Muller) — lag errors cluster around the intended
+    stroke instead of spreading evenly, the way a real one does. */
+function gauss(){
+    let u = 0, v = 0;
+    while (u === 0) u = Math.random();
+    while (v === 0) v = Math.random();
+    return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
+}
 
 /**
  * A match of 8-ball against the AI. Owns the turn state machine and rules:
@@ -40,6 +89,9 @@ class MatchManager {
         // that is the only way the cue ball can ever be moved by hand.
         this.ballInHand = null;   // 'player' | 'ai' | null
 
+        // 'lag' while the two of you are rolling for the break, 'play' after.
+        this.phase = 'play';
+
         document.getElementById('aiDifficulty').onchange =
             evt => this.setDifficulty(evt.target.value);
     }
@@ -61,7 +113,7 @@ class MatchManager {
         if (this.active) this.ui.log(`AI difficulty: ${level}`);
     }
 
-    start(difficulty){
+    start(difficulty, lag = true){
         this.active = true;
         this.setDifficulty(difficulty);
         this.groups = { player: null, ai: null };
@@ -72,20 +124,162 @@ class MatchManager {
         this.ballInHand = null;
         this.aiDelay = 0;
         document.body.classList.add('match');
-        this.setTurn('player', true);
         this.updateHud();
-        this.ui.log(`Match vs AI (${difficulty}) — your break!`);
-        // The break can be placed anywhere: offer Free Cam to set the cue ball.
-        this.ui.show('freecamBtn');
-        this.ui.log('Place your break with Free Cam (F), or just shoot from here');
+        this.ui.log(`Match vs AI (${difficulty})`);
+        if (lag) this.startLag();
+        else this.startBreak('player');
     }
 
     abort(){
         this.active = false;
         this.shotActive = false;
         this.ballInHand = null;
+        this.phase = 'play';
+        this.lag = null;
         this.ai.cancel();
+        this.game.lagBall.removeFromTable();
         document.body.classList.remove('match');
+    }
+
+    /* ---------- The lag: who gets the break (WPA 3.2) ---------- */
+
+    /** Set up the lag: bare table, both balls on the head string either side
+        of the long string, the AI already down on its shot. Nothing is racked
+        until the lag is settled — as at a real table. */
+    startLag(){
+        this.phase = 'lag';
+        this.isBreak = false;
+        this.shotActive = false;
+        this.lagFired = false;
+        this.lagTime = 0;
+
+        this.game.clearTable();
+        const x = -Table.LENGTH / 4;   // on the head string
+        this.game.cueball.placeAt(x, LAG_Z);
+        this.game.lagBall.placeAt(x, -LAG_Z);
+
+        const fresh = () => ({ foot: 0, side: 0, lastFoot: -1, crossed: false, potted: false });
+        this.lag = { player: fresh(), ai: fresh() };
+
+        this.setTurn('player', true);
+        this.ui.log('Lag for the break — roll off the far cushion and stop as close ' +
+                    'to the near rail as you can, without crossing the middle');
+        this.ui.log('Around 30% power is the length of the table and back (K for the coach)');
+
+        // The AI gets down on its ball now and waits: both strokes come
+        // through together the moment you play yours.
+        const skill = LAG_SKILL[this.difficulty] || LAG_SKILL.medium;
+        const err = gauss() * skill.aimDeg * Math.PI / 180;
+        this.ai.addressLag(this.game.lagBall,
+            { x: Math.cos(err), z: Math.sin(err) },
+            skill.impulse * (1 + gauss() * skill.powerErr));
+    }
+
+    /** Cushion contacts, routed here from Game.onBallCollide. The lag cares
+        which rail: the foot cushion exactly once, a side rail never. */
+    onRailContact(ball, rail){
+        if (this.phase !== 'lag') return;
+        const who = ball === this.game.cueball ? 'player'
+                  : (ball === this.game.lagBall ? 'ai' : null);
+        if (!who) return;
+        const st = this.lag[who];
+        if (rail === 'long'){
+            st.side++;
+        } else if (rail === 'foot'){
+            // Cannon fires a contact per step while the ball is against the
+            // cushion; only count separate visits to it.
+            if (this.lagTime - st.lastFoot > 0.25) st.foot++;
+            st.lastFoot = this.lagTime;
+        }
+    }
+
+    updateLag(dt){
+        this.lagTime += dt;
+
+        // Both of you are down on the shot: the AI's backswing tracks yours,
+        // so the two cues draw back together and come through together.
+        if (!this.lagFired){
+            const gs = this.gameState;
+            const drawing = gs.charging || gs.cueStick.pulling;
+            this.ai.setLagPull(drawing ? gs.ui.strengthBar.progress : 0);
+        }
+
+        // Crossing into the opponent's half loses the lag, so watch the whole
+        // roll rather than just where the ball finishes.
+        const watch = (who, ball, side) => {
+            if (!ball.onTable) return;
+            if (ball.mesh.position.z * side < 0) this.lag[who].crossed = true;
+        };
+        watch('player', this.game.cueball, 1);
+        watch('ai', this.game.lagBall, -1);
+
+        if (!this.lagFired) return;
+        this.settleDelay -= dt;
+        if (this.settleDelay > 0) return;
+        const settled = b => !b.onTable || b.isSleeping;
+        if (settled(this.game.cueball) && settled(this.game.lagBall)) this.resolveLag();
+    }
+
+    /** Was this lag legal, and if so how close to the head cushion did it
+        finish? Distance is measured from the ball's edge to the cushion. */
+    judgeLag(who){
+        const st = this.lag[who];
+        const ball = who === 'player' ? this.game.cueball : this.game.lagBall;
+        if (st.potted || !ball.onTable) return { foul: 'the ball was pocketed' };
+        if (st.crossed) return { foul: 'the ball crossed the middle of the table' };
+        if (st.side) return { foul: 'the ball hit a side cushion' };
+        if (!st.foot) return { foul: "the ball never reached the far cushion" };
+        if (st.foot > 1) return { foul: 'the ball came back off the far cushion twice' };
+        return { dist: Math.max(0, ball.mesh.position.x + WALL_X - Ball.RADIUS) };
+    }
+
+    resolveLag(){
+        this.lagFired = false;
+        const P = this.judgeLag('player');
+        const A = this.judgeLag('ai');
+        const cm = d => `${(d * 100).toFixed(1)} cm`;
+
+        if (P.foul) this.ui.log(`Your lag: no good — ${P.foul}`);
+        else this.ui.log(`Your lag: ${cm(P.dist)} off the rail`);
+        if (A.foul) this.ui.log(`The AI's lag: no good — ${A.foul}`);
+        else this.ui.log(`The AI's lag: ${cm(A.dist)} off the rail`);
+
+        if (P.foul && A.foul){
+            this.ui.log('Both lags lost — lag again');
+            this.startLag();
+            return;
+        }
+        if (!P.foul && !A.foul && Math.abs(P.dist - A.dist) < LAG_DEAD_HEAT){
+            this.ui.log('Too close to call — lag again');
+            this.startLag();
+            return;
+        }
+
+        // One of them fouled, or both are legal and one finished closer. The
+        // winner breaks — nobody hands the break away, so nobody is asked.
+        const winner = P.foul ? 'ai' : A.foul ? 'player' : (P.dist < A.dist ? 'player' : 'ai');
+        this.ui.log(winner === 'player'
+            ? 'You win the lag — your break'
+            : 'The AI wins the lag and breaks');
+        this.startBreak(winner);
+    }
+
+    /** Lag settled (or skipped): rack a fresh pyramid and hand `who` the break. */
+    startBreak(who){
+        this.phase = 'play';
+        this.isBreak = true;
+        this.shotActive = false;
+        this.lag = null;
+        this.game.rack();
+        this.setTurn(who, true);
+        if (who === 'player'){
+            this.ui.log('Your break — the power bar opens up to 150% for it');
+            // The break can be placed anywhere: offer Free Cam to set the cue ball.
+            this.ui.show('freecamBtn');
+            this.ui.log('Place your break with Free Cam (F), or just shoot from here');
+        } else {
+            this.ui.log('The AI breaks');
+        }
     }
 
     other(who){
@@ -120,6 +314,7 @@ class MatchManager {
     /** Legal target balls for `who` right now: everything but the 8 while the
         table is open, then their own group, then the 8 once it's cleared. */
     targetsFor(who){
+        if (this.phase === 'lag') return []; // nothing to aim at but the far rail
         const group = this.groups[who];
         let ids;
         if (!group){
@@ -150,6 +345,14 @@ class MatchManager {
     }
 
     onShotFired(by){
+        if (this.phase === 'lag'){
+            // Your stroke is the starting gun: the AI's comes through with it.
+            this.lagFired = true;
+            this.settleDelay = 0.6;
+            this.ai.releaseLag();
+            this.ui.hide('freecamBtn');
+            return;
+        }
         this.shotEvents = {
             potted: [],
             scratch: false,
@@ -166,12 +369,20 @@ class MatchManager {
     }
 
     onBallPotted(id){
+        if (this.phase === 'lag'){
+            // A potted lag ball loses the lag; it is not part of any rack.
+            if (id === -1) this.lag.ai.potted = true;
+            return;
+        }
         this.potted.add(id);
         if (this.shotActive) this.shotEvents.potted.push(id);
         this.updateHud();
     }
 
     onScratch(){
+        // The cue ball respots itself rather than leaving the table, so a lag
+        // scratch has to be caught here rather than read off the ball.
+        if (this.phase === 'lag'){ this.lag.player.potted = true; return; }
         if (this.shotActive) this.shotEvents.scratch = true;
     }
 
@@ -179,6 +390,11 @@ class MatchManager {
         if (!this.active) return;
 
         this.ai.update(dt);
+
+        if (this.phase === 'lag'){
+            this.updateLag(dt);
+            return;
+        }
 
         if (this.aiDelay > 0 && !this.shotActive && this.turn === 'ai'
             && this.gameState.state === 'watching'){

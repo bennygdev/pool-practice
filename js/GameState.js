@@ -6,6 +6,7 @@ import { SpinControl } from './SpinControl.js';
 import { CueStick } from './CueStick.js';
 import { MatchManager } from './MatchManager.js';
 import { TEMPLATES, templateSVG } from './PracticeTemplates.js';
+import { BREAK_SCALE } from './StrengthBar.js';
 import { trackAction } from './tracker.js';
 import { Vector3, Raycaster, Vector2 } from '../../libs/three137/three.module.js';
 
@@ -34,6 +35,9 @@ class GameState{
       // 'rack' = classic 8-ball rack (clear-the-table goal); 'sandbox' = empty
       // table you populate yourself from the ball catalogue.
       this.practiceMode = null;
+      // The rack in front of you hasn't been broken yet — free practice's own
+      // version of the match's isBreak, and what unlocks the 150% power bar.
+      this.breakPending = false;
       this.placeMode = false;   // ball-setup drawer + drag-any-ball camera
       this.templatesOpen = false;
       // Lesson mode: a miss rewinds the table to the state before the shot; a
@@ -63,6 +67,11 @@ class GameState{
         this.ui.hide('difficultyMenu');
         this.ui.show('mainMenu');
       };
+      // The lag rules live in a tooltip on the "?" — hover shows it on a
+      // desktop, a tap is the only way in on a phone.
+      const lagHelp = document.getElementById('lagHelp');
+      lagHelp.onclick = () => lagHelp.classList.toggle('open');
+      lagHelp.onblur = () => lagHelp.classList.remove('open');
       document.getElementById('diffEasyBtn').onclick = () => this.startMatch('easy');
       document.getElementById('diffMediumBtn').onclick = () => this.startMatch('medium');
       document.getElementById('diffHardBtn').onclick = () => this.startMatch('hard');
@@ -215,6 +224,16 @@ class GameState{
     /** Everything is loaded — offer the mode menu. */
     showPlayBtn(){
       this.ui.show('mainMenu');
+    }
+
+    /** Is the shot being lined up right now a break? Only a break may reach
+        past 100% power — it is the one stroke you throw your whole body into. */
+    get breakShot(){
+      const mm = this.matchManager;
+      if (mm.active){
+        return mm.phase === 'play' && mm.isBreak && mm.turn === 'player';
+      }
+      return this.practiceMode === 'rack' && this.breakPending;
     }
 
     get canShoot(){
@@ -375,11 +394,12 @@ class GameState{
       if (this.templatesOpen) this.closeTemplates();
       if (this.freeCam.enabled) this.toggleFreeCam();
       this.matchManager.abort();
+      this.breakPending = false;
       if (setup === 'empty'){
         this.game.clearTable();
         this.ballsOnTable = [];
       } else {
-        this.game.reset();
+        this.game.rack(); // a fresh, legal, differently-ordered rack each time
         this.ballsOnTable = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15];
       }
       this.spinControl.setSpin(0, 0); // centre-ball each new rack
@@ -416,16 +436,20 @@ class GameState{
     rack8Ball(){
       this.resetTable('rack');
       this.practiceMode = 'rack';
+      this.breakPending = true;
       this.state = 'playing';
       this.ui.showPracticeHud();
-      this.ui.log('8-ball racked — line up your break!');
+      this.ui.log('8-ball racked (fresh WPA order) — line up your break!');
+      this.ui.log('Break shot: the power bar opens up to 150%');
       trackAction('practice');
     }
 
     startMatch(difficulty){
       this.resetTable('rack');
       this.ui.showMatchHud();
-      this.matchManager.start(difficulty); // sets state via setTurn
+      // Lag for the break like the pros, unless you'd rather always go first.
+      this.matchManager.start(difficulty,
+        document.getElementById('lagChk').checked); // sets state via setTurn
       trackAction('match');
     }
 
@@ -954,6 +978,17 @@ class GameState{
 
         if (this.templatesOpen) this.closeTemplates();
 
+        // A lag has no target ball, so the shot brain has nothing to say —
+        // the only thing being judged is pace.
+        if (this.matchManager.active && this.matchManager.phase === 'lag'){
+          this.showAdviceText('Lag: this one is all pace.',
+            'Straight up the table, off the far cushion and back. Around 30% ' +
+            'power is the length of the table and back — too soft and you die ' +
+            'short, too hard and you come off the near rail and lose ground. ' +
+            'Keep it your side of the middle and off the side cushions.');
+          return;
+        }
+
         const advice = this.advisor.advise(this.adviceContext());
         this.adviceOpen = true;
         document.getElementById('coachBtn').classList.add('active');
@@ -982,6 +1017,18 @@ class GameState{
         // which you can't sight down a cue, so those get drawn.
         if (advice.kind === 'pot') this.aimAssist.clear();
         else this.aimAssist.drawAdvice(advice);
+    }
+
+    /** Open the coach panel on a plain headline + detail, with no shot drawn
+        on the cloth (the advisor fills in the chips for real shots). */
+    showAdviceText(headline, detail){
+        this.adviceOpen = true;
+        document.getElementById('coachBtn').classList.add('active');
+        this.ui.show('coachPanel');
+        document.getElementById('coachHeadline').textContent = headline;
+        document.getElementById('coachDetail').textContent = detail;
+        document.getElementById('coachMeta').innerHTML = '';
+        this.aimAssist.clear();
     }
 
     hideAdvice(){
@@ -1045,6 +1092,7 @@ class GameState{
     fireShot(strength, elevation = 0){
       this.hideAdvice(); // the advice was for the position you just left
       this.aimAssist.clear();
+      this.breakPending = false; // the rack has been hit; back to normal power
       this.game.strikeCueball(strength, elevation);
       // Practice: recentre the cue-ball spin for the next shot, the way the
       // match resets the pad at the start of every turn. (Spin was already
@@ -1144,7 +1192,9 @@ class GameState{
 
     whiteBallEnteredHole() {
       if (this.matchManager.active) {
-        this.ui.log('Scratch!');
+        this.ui.log(this.matchManager.phase === 'lag'
+          ? 'Your lag ball went down — that loses the lag'
+          : 'Scratch!');
         this.matchManager.onScratch();
       } else {
         this.ui.log('Scratch! Cue ball respotted.');
@@ -1155,6 +1205,16 @@ class GameState{
 
     coloredBallEnteredHole(id) {
       if (id === undefined || id === 0) return;
+
+      // The AI's lag ball (id -1) belongs to no rack — hand it straight to
+      // the lag referee before any of the potting bookkeeping runs.
+      if (id === -1) {
+        if (this.matchManager.active) {
+          this.ui.log("The AI's lag ball went down — that loses the lag");
+          this.matchManager.onBallPotted(id);
+        }
+        return;
+      }
 
       if (this.lessonPending) this.lessonPotted++;
 
@@ -1184,6 +1244,10 @@ class GameState{
     }
 
     update(dt){
+      // Arm (or stand down) the extra break power before anything reads the
+      // bar — the charge meter, the cue stick's drag range and the readout all
+      // take their scale from it.
+      if (!this.charging) this.ui.strengthBar.max = this.breakShot ? BREAK_SCALE : 1;
       this.ui.update(dt);
       this.cueStick.update(dt);
       if (this.coach && this.state === 'playing') this.updateShotCoach();
