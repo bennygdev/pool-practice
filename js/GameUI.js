@@ -32,6 +32,7 @@ class GameUI{
     this.show('catalogBtn');
     this.show('templatesBtn');
     this.show('lessonBtn');
+    this.show('timedBtn');
     this.show('clearBtn');
     this.show('mobileControls');
     this.show('spinControl');
@@ -47,6 +48,8 @@ class GameUI{
     this.show('trainerBtn');
     this.show('sightBtn');
     this.show('coachBtn');
+    // The break is the one shot a match and free practice share a toggle for.
+    this.show('timedBtn');
     this.show('mobileControls');
     this.show('spinControl');
     this.show('matchHud');
@@ -81,6 +84,7 @@ class GameUI{
   hideAllHud(){
     ['gamelog', 'help', 'exitBtn', 'playBtn', 'clearBtn', 'modeBtn', 'freecamBtn',
      'cueBtn', 'trainerBtn', 'sightBtn', 'catalogBtn', 'templatesBtn', 'lessonBtn',
+     'timedBtn',
      'coachBtn', 'coachPanel', 'ballCatalog', 'templatesMenu', 'trainerDot',
      'mobileControls', 'spinControl',
      'cuePanel', 'freecamControls', 'cancelBtn', 'matchHud', 'aiDiffWrap']

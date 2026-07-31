@@ -6,7 +6,7 @@ import { SpinControl } from './SpinControl.js';
 import { CueStick } from './CueStick.js';
 import { MatchManager } from './MatchManager.js';
 import { TEMPLATES, templateSVG } from './PracticeTemplates.js';
-import { BREAK_SCALE } from './StrengthBar.js';
+import { BREAK_SCALE, BREAK_TIMED_SCALE, BREAK_ZONES, MAX_IMPULSE } from './StrengthBar.js';
 import { trackAction } from './tracker.js';
 import { Vector3, Raycaster, Vector2 } from '../../libs/three137/three.module.js';
 
@@ -49,6 +49,15 @@ class GameState{
       this.lessonPotted = 0;
       this.lessonScratch = false;
       this.lessonSettle = 0;       // grace time before judging the shot settled
+      // Timed break: the break's power bar becomes a needle sweeping nested
+      // scoring zones, topping out at 200% for the middle one. Covers free
+      // practice and matches alike, and the AI plays the same bar (badly, at
+      // the lower difficulties). Off by default — the plain 150% bar is the
+      // default break, this is opt-in.
+      this.timedBreak = false;
+      // Set while the AI is playing its break on that same meter, which is
+      // also what stops update() from re-arming the bar underneath it.
+      this.aiMeter = null;
 
       // "Play 8-ball" racks the pyramid; the main-menu Free Practice starts empty.
       document.getElementById('playBtn').onclick = this.rack8Ball.bind(this);
@@ -63,6 +72,7 @@ class GameState{
       document.getElementById('templatesBtn').onclick = this.toggleTemplates.bind(this);
       document.getElementById('templatesClose').onclick = this.closeTemplates.bind(this);
       document.getElementById('lessonBtn').onclick = this.toggleLesson.bind(this);
+      document.getElementById('timedBtn').onclick = this.toggleTimedBreak.bind(this);
       document.getElementById('diffBackBtn').onclick = () => {
         this.ui.hide('difficultyMenu');
         this.ui.show('mainMenu');
@@ -234,6 +244,91 @@ class GameState{
         return mm.phase === 'play' && mm.isBreak && mm.turn === 'player';
       }
       return this.practiceMode === 'rack' && this.breakPending;
+    }
+
+    /** Is `who` about to break with the timed bar armed? The AI breaks too, so
+        this takes a side rather than assuming the player's turn — but only the
+        player's break puts the meter on screen. */
+    timedBreakFor(who){
+      if (!this.timedBreak) return false;
+      const mm = this.matchManager;
+      if (mm.active) return mm.phase === 'play' && mm.isBreak && mm.turn === who;
+      return who === 'player' && this.practiceMode === 'rack' && this.breakPending;
+    }
+
+    get timedBreakArmed(){
+      return this.timedBreakFor('player');
+    }
+
+    /** Timed break on/off. Takes effect on the next break — flipping it mid-rack
+        does nothing until there is a rack to break. */
+    toggleTimedBreak(){
+      this.timedBreak = !this.timedBreak;
+      document.getElementById('timedBtn').classList.toggle('active', this.timedBreak);
+      if (this.timedBreak){
+        this.ui.log('Timed break on — stop the needle in the zones: ' +
+                    'blue 100%, yellow 135%, orange 165%, red 200%');
+        this.ui.log('Miss them all and the break is a flat 100%, so it is a bet');
+      } else {
+        this.ui.log('Timed break off — breaks go back to the plain 150% bar');
+      }
+      // update() re-arms the bar's scale and zones on the next frame.
+    }
+
+    /* ---------- The AI's break meter ---------- */
+
+    /** Put the timed-break meter up for the AI and start it sweeping. The AI
+        plays the same bar you do rather than having a power picked for it off
+        screen, so its break is something you watch happen. `at` is the point
+        on the bar its needle is going to stop at. */
+    showAIBreakMeter(at){
+      this.aiMeter = { at, locked: false, prev: 0, started: false };
+      const bar = this.ui.strengthBar;
+      bar.max = BREAK_TIMED_SCALE;
+      bar.zones = BREAK_ZONES;
+      bar.owner = 'AI';
+      bar.auto = true;
+      bar.visible = true; // resets the needle to 0 and the sweep to rising
+    }
+
+    /** Stop the needle dead on the AI's number. */
+    lockAIBreakMeter(){
+      const m = this.aiMeter;
+      if (!m || m.locked) return;
+      m.locked = true;
+      const bar = this.ui.strengthBar;
+      bar.auto = false;
+      bar.strength = m.at * bar.max;
+    }
+
+    /** Watch the sweep for the moment it passes through the AI's number, so the
+        needle genuinely stops there instead of teleporting onto it. Driven from
+        update() every frame the meter is up — polling it only once the AI is
+        ready would compare against a stale position and lock early. */
+    updateAIBreakMeter(){
+      const m = this.aiMeter;
+      if (!m || m.locked) return;
+      const p = this.ui.strengthBar.progress;
+      // Crossed its number this frame, sweeping either way.
+      if (m.started && ((m.prev <= m.at && p >= m.at) || (m.prev >= m.at && p <= m.at))){
+        this.lockAIBreakMeter();
+        return;
+      }
+      m.prev = p;
+      m.started = true; // one full frame of travel before a crossing can count
+    }
+
+    get aiMeterLocked(){
+      return !!this.aiMeter && this.aiMeter.locked;
+    }
+
+    hideAIBreakMeter(){
+      if (!this.aiMeter) return;
+      this.aiMeter = null;
+      const bar = this.ui.strengthBar;
+      bar.visible = false;
+      bar.auto = true;
+      bar.owner = null;
     }
 
     get canShoot(){
@@ -440,7 +535,9 @@ class GameState{
       this.state = 'playing';
       this.ui.showPracticeHud();
       this.ui.log('8-ball racked (fresh WPA order) — line up your break!');
-      this.ui.log('Break shot: the power bar opens up to 150%');
+      this.ui.log(this.timedBreak
+        ? 'Timed break: stop the needle in the zones — up to 200%'
+        : 'Break shot: the power bar opens up to 150%');
       trackAction('practice');
     }
 
@@ -794,6 +891,9 @@ class GameState{
         case 'KeyL':
           this.toggleLesson();
           break;
+        case 'KeyB':
+          this.toggleTimedBreak();
+          break;
         case 'Escape':
           this.cancelCharge();
           break;
@@ -877,8 +977,11 @@ class GameState{
       const raycaster = new Raycaster();
       raycaster.setFromCamera( mouse, this.game.camera );
 
-      // In cue-stick mode the stick's own drag is the trigger, not the ball.
-      if (this.cueStick.enabled) return;
+      // In cue-stick mode the stick's own drag is the trigger, not the ball —
+      // except on a timed break, where power comes off the meter instead of
+      // the backswing, so the ball is once again what starts the shot. (The
+      // stick still plays the stroke; it just mirrors the meter.)
+      if (this.cueStick.enabled && !this.timedBreakArmed) return;
 
       if (raycaster.intersectObject( this.game.cueball.mesh ).length > 0){
         this.startCharge();
@@ -1078,7 +1181,16 @@ class GameState{
       this.charging = false;
       this.ui.strengthBar.visible = false;
       this.ui.hide('cancelBtn');
-      const strength = this.ui.strengthBar.strength;
+      // A timed break scores by which zone the needle stopped in, not by how
+      // far along the bar it got — every zone pays its flat power, so a
+      // mistimed break is still a break.
+      const zone = this.ui.strengthBar.zone;
+      const strength = zone ? zone.power * MAX_IMPULSE : this.ui.strengthBar.strength;
+      if (zone){
+        const pct = Math.round(zone.power * 100);
+        this.ui.log(zone.label ? `${zone.label}! Break at ${pct}%`
+                               : `Mistimed — break at ${pct}%`);
+      }
       if (this.cueStick.enabled){
         // The stick plays the stroke and fires at the moment of tip contact.
         this.cueStick.strikeFromCharge(strength);
@@ -1247,8 +1359,16 @@ class GameState{
       // Arm (or stand down) the extra break power before anything reads the
       // bar — the charge meter, the cue stick's drag range and the readout all
       // take their scale from it.
-      if (!this.charging) this.ui.strengthBar.max = this.breakShot ? BREAK_SCALE : 1;
+      // The AI's meter owns the bar outright while it is up.
+      if (!this.charging && !this.aiMeter){
+        const timed = this.timedBreakArmed;
+        this.ui.strengthBar.max = timed ? BREAK_TIMED_SCALE
+                                        : (this.breakShot ? BREAK_SCALE : 1);
+        this.ui.strengthBar.zones = timed ? BREAK_ZONES : null;
+      }
       this.ui.update(dt);
+      // Straight after the bar has advanced, so the AI sees its lock this frame.
+      this.updateAIBreakMeter();
       this.cueStick.update(dt);
       if (this.coach && this.state === 'playing') this.updateShotCoach();
       this.matchManager.update(dt);

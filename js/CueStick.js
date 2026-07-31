@@ -307,6 +307,9 @@ class CueStick {
         if (!this.enabled || this.pulling || this.state !== 'aim') return;
         if (e.target !== this.game.renderer.domElement) return;
         if (!this.aiming || this.gameState.charging) return;
+        // A timed break's power is won on the meter, so the backswing must not
+        // also be able to set it — tap the ball (or space) to open the meter.
+        if (this.gameState.timedBreakArmed) return;
 
         this.ndc.set(
             (e.clientX / window.innerWidth) * 2 - 1,

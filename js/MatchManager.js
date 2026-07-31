@@ -273,7 +273,9 @@ class MatchManager {
         this.game.rack();
         this.setTurn(who, true);
         if (who === 'player'){
-            this.ui.log('Your break — the power bar opens up to 150% for it');
+            this.ui.log(this.gameState.timedBreak
+                ? 'Your break — time the needle, up to 200% if you find the red'
+                : 'Your break — the power bar opens up to 150% for it');
             // The break can be placed anywhere: offer Free Cam to set the cue ball.
             this.ui.show('freecamBtn');
             this.ui.log('Place your break with Free Cam (F), or just shoot from here');
@@ -352,6 +354,14 @@ class MatchManager {
             this.ai.releaseLag();
             this.ui.hide('freecamBtn');
             return;
+        }
+        // The AI's timed break gets the same call-out the player's does, so a
+        // pro burying the red reads as a thing that just happened to you.
+        const zone = by === 'ai' && this.ai.plan && this.ai.plan.breakZone;
+        if (zone){
+            const pct = Math.round(zone.power * 100);
+            this.ui.log(zone.label ? `The AI times the break ${zone.label} — ${pct}%`
+                                   : `The AI mistimes the break — ${pct}%`);
         }
         this.shotEvents = {
             potted: [],

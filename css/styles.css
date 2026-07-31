@@ -86,6 +86,8 @@ body{
 #templatesBtn.active{ background-color: #6b74e6; }
 #lessonBtn{ background-color: #b58a1b; }
 #lessonBtn.active{ background-color: #e0ad2a; }
+#timedBtn{ background-color: #a8324a; }
+#timedBtn.active{ background-color: #d94b67; }
 #modeBtn{ background-color: #0a7d4f; }
 #cueBtn{ background-color: #b5541b; }
 #cueBtn.active{ background-color: #e07a2a; }

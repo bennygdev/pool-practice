@@ -2,6 +2,7 @@ import * as THREE from '../../libs/three137/three.module.js';
 import * as CANNON from '../../libs/cannon-es.js';
 import { Ball } from './Ball.js';
 import { MAX_IMPULSE } from './ShotAdvisor.js';
+import { BREAK_ZONES, zoneAt } from './StrengthBar.js';
 import { buildStickMeshes, gatherStickConstraints, TIP_GAP, MAX_PULL } from './CueStick.js';
 
 const PULLBACK_TIME = 1.0;    // seconds for the eased backswing
@@ -22,19 +23,23 @@ const PAUSE_TIME = 0.35;      // beat at the top of the backswing before strikin
 // spinPlay — 'none': always centre ball; 'safe': stop/draw only to avoid
 //   following the object ball into a pocket; 'full': picks follow/stop/draw
 //   for position on the next ball.
+// breakTiming — with the timed break on, σ of where the AI stops the needle,
+//   in bar-fractions either side of the middle of the red. The perfect window
+//   is ±0.023 wide, so this reads roughly as: easy finds red 6% of the time,
+//   medium 18%, hard 38%, pro ~94% — a pro who misses it is news.
 const PROFILES = {
     easy:   { aimErrDeg: 2.60, powerErr: 0.18, think: 1.5, pickRandom: true,
               minPotScore: 0, sprayChance: 1.0, safetyPool: 3, safetyErrMult: 1,
-              bihSamples: 6, spinPlay: 'none' },
+              bihSamples: 6, spinPlay: 'none', breakTiming: 0.30 },
     medium: { aimErrDeg: 0.90, powerErr: 0.08, think: 1.1, pickRandom: false,
               minPotScore: 0, sprayChance: 0.5, safetyPool: 3, safetyErrMult: 2,
-              bihSamples: 50, spinPlay: 'safe' },
+              bihSamples: 50, spinPlay: 'safe', breakTiming: 0.10 },
     hard:   { aimErrDeg: 0.50, powerErr: 0.05, think: 1.0, pickRandom: false,
               minPotScore: 0.02, sprayChance: 0.25, safetyPool: 2, safetyErrMult: 1.4,
-              bihSamples: 100, spinPlay: 'full' },
+              bihSamples: 100, spinPlay: 'full', breakTiming: 0.045 },
     pro:    { aimErrDeg: 0.22, powerErr: 0.03, think: 0.8, pickRandom: false,
               minPotScore: 0, sprayChance: 0, safetyPool: 1, safetyErrMult: 1,
-              bihSamples: 160, spinPlay: 'full' },
+              bihSamples: 160, spinPlay: 'full', breakTiming: 0.012 },
 };
 
 /** Standard normal via Box-Muller — misses should cluster near the pot, not
@@ -101,6 +106,9 @@ class AIPlayer {
         // the same control the player uses, moving in real time.
         if (this.plan){
             this.game.gameState.spinControl.setSpin(0, this.plan.spinY || 0);
+            // A timed break is played on the meter in front of you, not decided
+            // off screen — put the bar up and let it sweep while the AI settles.
+            if (this.plan.breakZone) this.game.gameState.showAIBreakMeter(this.plan.breakAt);
         }
     }
 
@@ -108,6 +116,9 @@ class AIPlayer {
         this.state = 'idle';
         this.ball = null;
         this.group.visible = false;
+        // An abandoned turn must not leave its meter on screen. Guarded: this
+        // can be reached before GameState has finished constructing.
+        if (this.game.gameState) this.game.gameState.hideAIBreakMeter();
     }
 
     /** Lag: get down on the lag ball and wait at address — tip on the ball,
@@ -173,7 +184,38 @@ class AIPlayer {
         plan.impulse = Math.min(plan.maxImpulse || MAX_IMPULSE,
             Math.max(0.1, plan.impulse * (1 + gauss() * this.profile.powerErr)));
 
+        // With the timed break on, a break is not stroked freehand — the AI
+        // plays the same meter the player does, and the zone it stops in sets
+        // the power outright. Its timing error replaces the usual power error
+        // rather than stacking on top of it.
+        if (plan.kind === 'break' && this.game.gameState.timedBreakFor('ai')){
+            const roll = this.rollBreakZone();
+            plan.breakZone = roll.zone;
+            plan.breakAt = roll.at;   // where its needle will stop on the bar
+            plan.impulse = roll.zone.power * MAX_IMPULSE;
+        }
+
         return plan;
+    }
+
+    /** Where this level stops the needle on the timed-break meter. Aims at the
+        middle of the red and misses by a gaussian `breakTiming`, so the levels
+        differ in how tightly they cluster on it rather than in what they are
+        trying to do — same as every other skill in the profile. The raw spot
+        is kept, not just the zone: the needle you watch stops where it landed,
+        so scraping the edge of a band looks like exactly that. */
+    rollBreakZone(){
+        const perfect = BREAK_ZONES[BREAK_ZONES.length - 1];
+        const centre = (perfect.from + perfect.to) / 2;
+        // Overshoots fold back off the ends rather than clamping: at the easy
+        // level nearly a fifth of the rolls land past the top of the bar, and
+        // clamping would pile them all onto the very last pixel — a needle
+        // parked dead on the rail every few breaks, which reads as a bug.
+        let at = centre + gauss() * this.profile.breakTiming;
+        if (at < 0) at = -at;
+        if (at > 1) at = 2 - at;
+        at = Math.max(0, Math.min(1, at));
+        return { at, zone: zoneAt(BREAK_ZONES, at) };
     }
 
     /** Nothing pottable: break an unbroken rack, else defend by difficulty.
@@ -250,6 +292,12 @@ class AIPlayer {
         this.stick.position.set(0, cy, surf + TIP_GAP + this.pull);
     }
 
+    /** Backswing length for the power this shot ended up with. */
+    setPullTarget(){
+        this.pullTarget = Math.max(0.06,
+            Math.min(MAX_PULL, (this.plan.impulse / MAX_IMPULSE) * MAX_PULL));
+    }
+
     update(dt){
         if (this.state === 'idle') return;
         if (!this.plan){ this.cancel(); return; }
@@ -259,8 +307,19 @@ class AIPlayer {
                 // Sighting the shot — the stick rests at address.
                 this.timer -= dt;
                 if (this.timer <= 0){
-                    this.pullTarget = Math.max(0.06,
-                        Math.min(MAX_PULL, (this.plan.impulse / MAX_IMPULSE) * MAX_PULL));
+                    // On a timed break the power isn't settled yet: the AI has
+                    // to play the meter for it first.
+                    this.state = this.plan.breakZone ? 'meter' : 'pullback';
+                    if (this.state === 'pullback') this.setPullTarget();
+                    this.timer = 0;
+                }
+                break;
+
+            case 'meter':
+                // Watching its own needle, exactly as you would. The backswing
+                // only begins once the sweep has stopped on its number.
+                if (this.game.gameState.aiMeterLocked){
+                    this.setPullTarget();
                     this.timer = 0;
                     this.state = 'pullback';
                 }
@@ -306,6 +365,9 @@ class AIPlayer {
                         b.rigidBody.applyImpulse(new CANNON.Vec3(d.x * imp, 0, d.z * imp));
                         return;
                     }
+                    // The meter has been locked on its number right through the
+                    // backswing and the pause; the stroke is the end of reading it.
+                    this.game.gameState.hideAIBreakMeter();
                     // Re-assert the planned tip contact (the pad is still
                     // interactive) and strike.
                     this.game.cueball.setSpin(0, this.plan.spinY || 0);
