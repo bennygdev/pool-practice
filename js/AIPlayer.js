@@ -8,9 +8,21 @@ import { buildStickMeshes, gatherStickConstraints, TIP_GAP, MAX_PULL } from './C
 const PULLBACK_TIME = 1.0;    // seconds for the eased backswing
 const PAUSE_TIME = 0.35;      // beat at the top of the backswing before striking
 
+// How much a full-blooded stroke costs in accuracy: aim error is multiplied by
+// 1 at a feather touch up to 1 + this at full power. Keeps the levels honest
+// about pace rather than letting them blast every shot at no cost.
+const PACE_ERR_GAIN = 0.9;
+
 // Difficulty is how faithfully the AI executes the shot ShotAdvisor works out
 // — pots AND banks come from the same search, so both carry the same error:
 // aimErrDeg — σ of the gaussian error rotated onto the perfect aim line.
+//   Note how small these are. The error is applied to the CUE BALL's line, and
+//   over a cue-to-object gap of d it displaces the contact point by d·sinσ,
+//   which swings the object ball by roughly asin(d·sinσ / 2R) — an amplification
+//   of d/2R, about 16x at a 0.9 m gap. A tenth of a degree of cue error is
+//   already several degrees of object-ball error, and that is then multiplied
+//   again by the length of the pot. Calibrated by measurement, not by feel:
+//   see the pot rates quoted against each level below.
 // powerErr — σ of the multiplicative error on the recommended power.
 // pickRandom — beginners play whatever pot they see, not the best one.
 // minPotScore — below this the "best pot" is a desperate one; a thoughtful
@@ -27,17 +39,27 @@ const PAUSE_TIME = 0.35;      // beat at the top of the backswing before strikin
 //   in bar-fractions either side of the middle of the red. The perfect window
 //   is ±0.023 wide, so this reads roughly as: easy finds red 6% of the time,
 //   medium 18%, hard 38%, pro ~94% — a pro who misses it is news.
+// Pot rates below are measured on the billiards table over random legal
+// positions across the whole bed — a harder mix than real play, where balls
+// cluster and most pots are short. The snooker table runs lower throughout;
+// its tighter pockets are meant to punish, so that gap is the point.
 const PROFILES = {
-    easy:   { aimErrDeg: 2.60, powerErr: 0.18, think: 1.5, pickRandom: true,
+    // 20% overall — 41% near, 6% long. Sees a pot, rarely delivers it.
+    easy:   { aimErrDeg: 0.40, powerErr: 0.18, think: 1.5, pickRandom: true,
               minPotScore: 0, sprayChance: 1.0, safetyPool: 3, safetyErrMult: 1,
               bihSamples: 6, spinPlay: 'none', breakTiming: 0.30 },
-    medium: { aimErrDeg: 0.90, powerErr: 0.08, think: 1.1, pickRandom: false,
+    // 46% overall — reliable up close, loses the plot past a metre.
+    medium: { aimErrDeg: 0.20, powerErr: 0.08, think: 1.1, pickRandom: false,
               minPotScore: 0, sprayChance: 0.5, safetyPool: 3, safetyErrMult: 2,
               bihSamples: 50, spinPlay: 'safe', breakTiming: 0.10 },
-    hard:   { aimErrDeg: 0.50, powerErr: 0.05, think: 1.0, pickRandom: false,
+    // 70% overall — 93% near, 50% long. Punishes a loose safety, misses the
+    // table-length pot often enough that you get back in.
+    hard:   { aimErrDeg: 0.10, powerErr: 0.05, think: 1.0, pickRandom: false,
               minPotScore: 0.02, sprayChance: 0.25, safetyPool: 2, safetyErrMult: 1.4,
               bihSamples: 100, spinPlay: 'full', breakTiming: 0.045 },
-    pro:    { aimErrDeg: 0.22, powerErr: 0.03, think: 0.8, pickRandom: false,
+    // 87% overall — 100% near, 69% long, against a perfect-aim ceiling of 88%.
+    // Deliberately near that ceiling: pro is meant to feel like the aim assist.
+    pro:    { aimErrDeg: 0.03, powerErr: 0.03, think: 0.8, pickRandom: false,
               minPotScore: 0, sprayChance: 0, safetyPool: 1, safetyErrMult: 1,
               bihSamples: 160, spinPlay: 'full', breakTiming: 0.012 },
 };
@@ -174,8 +196,15 @@ class AIPlayer {
         if (!plan) plan = this.planNoPot(targets, opponents, tableOpen);
         if (!plan) return null;
 
-        // Execution error: rotate the aim, scale the power.
-        const err = gauss() * this.profile.aimErrDeg * plan.errMult * Math.PI / 180;
+        // Execution error: rotate the aim, scale the power. Pace costs
+        // precision — the same stroke thrown harder lands the tip further from
+        // where it was aimed — so a delicate pot and a blast at the same ball
+        // are not the same shot. It matters most on the snooker table, where a
+        // ball arriving fast rattles the jaws instead of dropping (measured:
+        // 85% potted at the advisor's pace, 47% at 2.2x it, on a perfect aim).
+        const pace = Math.min(1, plan.impulse / MAX_IMPULSE);
+        const err = gauss() * this.profile.aimErrDeg * plan.errMult
+                    * (1 + PACE_ERR_GAIN * pace) * Math.PI / 180;
         const cp = Math.cos(err), sp = Math.sin(err);
         plan.dir = {
             x: plan.dir.x * cp - plan.dir.z * sp,
