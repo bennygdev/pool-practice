@@ -15,7 +15,6 @@ const STRIPES = [9, 10, 11, 12, 13, 14, 15];
 // lateral drift before it crosses the long string and loses the lag, so the
 // aim errors below are sized against it.
 const LAG_Z = 0.15;
-const LAG_DEAD_HEAT = 0.003; // closer than 3mm apart is a re-lag, as at a real table
 // Dead straight down the table (+x, into the foot cushion) as a yaw angle:
 // Game.aimAngle() maps θ to the direction (−sinθ, 0, −cosθ), so +x is −90°.
 // The lag opens on exactly this angle — see startLag.
@@ -249,7 +248,17 @@ class MatchManager {
         this.lagFired = false;
         const P = this.judgeLag('player');
         const A = this.judgeLag('ai');
-        const cm = d => `${(d * 100).toFixed(1)} cm`;
+
+        // No referee here, so there is no "too close to call" — the engine has
+        // both distances exactly and simply calls the closer one. The readout
+        // has to be able to justify that, though: at a fixed 0.1cm a tight lag
+        // prints two identical numbers next to a decisive verdict. So print to
+        // whatever precision actually separates them, and no further.
+        let dp = 1;
+        if (!P.foul && !A.foul){
+            while (dp < 4 && (P.dist * 100).toFixed(dp) === (A.dist * 100).toFixed(dp)) dp++;
+        }
+        const cm = d => `${(d * 100).toFixed(dp)} cm`;
 
         if (P.foul) this.ui.log(`Your lag: no good — ${P.foul}`);
         else this.ui.log(`Your lag: ${cm(P.dist)} off the rail`);
@@ -261,8 +270,10 @@ class MatchManager {
             this.startLag();
             return;
         }
-        if (!P.foul && !A.foul && Math.abs(P.dist - A.dist) < LAG_DEAD_HEAT){
-            this.ui.log('Too close to call — lag again');
+        // The one case the numbers genuinely cannot separate: judgeLag clamps at
+        // zero, so two balls both finishing hard against the rail read the same.
+        if (!P.foul && !A.foul && P.dist === A.dist){
+            this.ui.log('Dead level — lag again');
             this.startLag();
             return;
         }
