@@ -16,6 +16,10 @@ const STRIPES = [9, 10, 11, 12, 13, 14, 15];
 // aim errors below are sized against it.
 const LAG_Z = 0.15;
 const LAG_DEAD_HEAT = 0.003; // closer than 3mm apart is a re-lag, as at a real table
+// Dead straight down the table (+x, into the foot cushion) as a yaw angle:
+// Game.aimAngle() maps θ to the direction (−sinθ, 0, −cosθ), so +x is −90°.
+// The lag opens on exactly this angle — see startLag.
+const LAG_AIM = -Math.PI / 2;
 
 // How each level lags, measured in-engine (50 lags per level, 4.6m round
 // trip): the pace it aims for, the spread on it, and how straight it rolls.
@@ -162,6 +166,14 @@ class MatchManager {
         this.lag = { player: fresh(), ai: fresh() };
 
         this.setTurn('player', true);
+
+        // You address the lag dead straight, the way you would at a real table
+        // where your stance sets the line. The camera is the aim and it is a
+        // continuous angle, so there is no straight to find by dragging: over
+        // the 4.6m round trip the cushion mirrors any error and doubles it, and
+        // a dead heat here is 3mm — an angle far finer than a mouse can hold.
+        // Everything after this first frame is still yours to move.
+        this.gameState.aimAlong(LAG_AIM);
         this.ui.log('Lag for the break — roll off the far cushion and stop as close ' +
                     'to the near rail as you can, without crossing the middle');
         this.ui.log('Around 30% power is the length of the table and back (K for the coach)');

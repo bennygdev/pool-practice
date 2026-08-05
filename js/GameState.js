@@ -1012,6 +1012,31 @@ class GameState{
       this.game.controls.update();
     }
 
+    /** Swing the aim onto an absolute table-plane yaw, the same angle
+        `Game.aimAngle()` reports back. Manual cue: the stick carries it;
+        otherwise the camera does, orbiting the cue ball at its current
+        height and distance. */
+    aimAlong(theta){
+      if (this.cueStick.manualActive){
+        this.cueStick.aimAngle = theta;
+        return;
+      }
+      const camera = this.game.camera;
+      // Pivot about the cue ball itself, not controls.target — the render loop
+      // only re-targets on the next frame, so pivoting about a stale target
+      // would leave the azimuth slightly off the angle just asked for.
+      const pivot = this.game.cueball.onTable
+        ? this.game.cueball.mesh.position : this.game.controls.target;
+      const offset = camera.position.clone().sub(pivot);
+      const radius = Math.hypot(offset.x, offset.z);
+      camera.position.set(
+        pivot.x + Math.sin(theta) * radius,
+        camera.position.y,
+        pivot.z + Math.cos(theta) * radius
+      );
+      this.game.controls.update();
+    }
+
     /** Ball closest to the current aim direction (smallest angular offset).
         In a match, only the player's legal targets count — the aim helper
         won't recommend the opponent's balls or an early 8. */
@@ -1155,23 +1180,7 @@ class GameState{
         return;
       }
 
-      // Rotate the aim onto the shot: the stick itself in manual-cue mode,
-      // the camera (which is the aim) otherwise.
-      const theta = Math.atan2(-shot.aimDir.x, -shot.aimDir.z);
-      if (this.cueStick.manualActive){
-        this.cueStick.aimAngle = theta;
-      } else {
-        const camera = this.game.camera;
-        const target = this.game.controls.target;
-        const offset = camera.position.clone().sub(target);
-        const radius = Math.hypot(offset.x, offset.z);
-        camera.position.set(
-          target.x + Math.sin(theta) * radius,
-          camera.position.y,
-          target.z + Math.cos(theta) * radius
-        );
-        this.game.controls.update();
-      }
+      this.aimAlong(Math.atan2(-shot.aimDir.x, -shot.aimDir.z));
 
       this.ui.log(`${shot.label} — cut ${shot.cutDeg}°, power ~${Math.round(shot.power * 100)}%`);
     }
