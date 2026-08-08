@@ -3,7 +3,8 @@ import * as CANNON from '../../libs/cannon-es.js';
 import { Ball } from './Ball.js';
 import { MAX_IMPULSE } from './ShotAdvisor.js';
 import { BREAK_ZONES, zoneAt } from './StrengthBar.js';
-import { buildStickMeshes, gatherStickConstraints, TIP_GAP, MAX_PULL } from './CueStick.js';
+import { buildStickMeshes, gatherStickConstraints, reachableYMin, elevationFor,
+         TIP_GAP, MAX_PULL, MAX_TIP } from './CueStick.js';
 
 const PULLBACK_TIME = 1.0;    // seconds for the eased backswing
 const PAUSE_TIME = 0.35;      // beat at the top of the backswing before striking
@@ -116,6 +117,12 @@ class AIPlayer {
         return this.state !== 'idle';
     }
 
+    /** Down on the cue ball proper — not idle, and not the lag, which is a
+        centre-ball push on its own ball and never touches the spin pad. */
+    get addressing(){
+        return this.state !== 'idle' && !this.ball;
+    }
+
     /** Plan a shot at one of `targets` and start the stroke sequence.
         `opponents` are the other side's balls (for judging safeties);
         `tableOpen` allows the full-power cluster break. */
@@ -138,9 +145,13 @@ class AIPlayer {
         this.state = 'idle';
         this.ball = null;
         this.group.visible = false;
-        // An abandoned turn must not leave its meter on screen. Guarded: this
-        // can be reached before GameState has finished constructing.
-        if (this.game.gameState) this.game.gameState.hideAIBreakMeter();
+        // An abandoned turn must not leave its meter on screen, or its spin
+        // restriction on the pad. Guarded: this can be reached before
+        // GameState has finished constructing.
+        if (this.game.gameState){
+            this.game.gameState.hideAIBreakMeter();
+            this.releasePad();
+        }
     }
 
     /** Lag: get down on the lag ball and wait at address — tip on the ball,
@@ -294,6 +305,23 @@ class AIPlayer {
         cue.mesh.position.set(x, Ball.RADIUS, z);
     }
 
+    /** What the restriction allows from where the AI is standing, worked out
+        from the player's own rule (`reachableYMin` / `elevationFor`) against
+        the same constraints: the lowest strikeable tip placement, the contact
+        the plan actually gets after that clamp, and the elevation the stroke
+        is delivered at. The AI plays auto mode — it never "raises the slider"
+        to unlock a jacked-up draw the way you can, so a ball behind the cue
+        ball costs it the screw shot exactly as it costs you one. */
+    resolveStroke(){
+        const dir = this.plan.dir;
+        const constraints = gatherStickConstraints(
+            this.game, -dir.x, -dir.z, this.target.mesh.position);
+        const yMin = reachableYMin(constraints);
+        const spinY = Math.max(yMin, this.plan.spinY || 0);
+        const cy = spinY * MAX_TIP * Ball.RADIUS;
+        return { yMin, spinY, cy, elev: elevationFor(constraints, cy).elev };
+    }
+
     /** Keep the stick addressed to the cue ball along the planned aim, lifted
         just enough to clear whatever sits behind (same rule as the player's
         stick), with the current backswing applied. */
@@ -305,20 +333,26 @@ class AIPlayer {
         // group +Z is backwards after this yaw, so forward lands on `dir`.
         this.group.rotation.y = Math.atan2(-dir.x, -dir.z);
 
-        const bx = -dir.x, bz = -dir.z;
-        const constraints = gatherStickConstraints(this.game, bx, bz, ballPos);
-        let elev = 0;
-        for (const c of constraints){
-            const n = Math.atan((c.H - Ball.RADIUS) / c.s);
-            if (n > elev) elev = n;
-        }
-        this.pitch.rotation.x = -elev;
+        const stroke = this.resolveStroke();
+        this.pitch.rotation.x = -stroke.elev;
 
-        // Address the planned contact point (the spin pad mirrors it), with
-        // the backswing behind it.
-        const cy = (this.plan.spinY || 0) * 0.7 * Ball.RADIUS;
+        // Post the restriction on the spin pad, so an obstructed AI shot shows
+        // the red unreachable zone you'd see in its position. setYMin also
+        // drags the mark up out of that zone, which is what puts the tip where
+        // `resolveStroke` says it can go.
+        if (this.addressing) this.game.gameState.spinControl.setYMin(stroke.yMin);
+
+        // Address the contact that survived, with the backswing behind it.
+        const cy = stroke.cy;
         const surf = Math.sqrt(Math.max(Ball.RADIUS * Ball.RADIUS - cy * cy, 1e-6));
         this.stick.position.set(0, cy, surf + TIP_GAP + this.pull);
+    }
+
+    /** Hand the spin pad back once the AI is off the shot. The player's stick
+        does this itself while it is up; with it switched off nobody else will. */
+    releasePad(){
+        const gs = this.game.gameState;
+        if (gs) gs.spinControl.setYMin(-1);
     }
 
     /** Backswing length for the power this shot ended up with. */
@@ -397,10 +431,15 @@ class AIPlayer {
                     // The meter has been locked on its number right through the
                     // backswing and the pause; the stroke is the end of reading it.
                     this.game.gameState.hideAIBreakMeter();
-                    // Re-assert the planned tip contact (the pad is still
-                    // interactive) and strike.
-                    this.game.cueball.setSpin(0, this.plan.spinY || 0);
-                    this.game.cueball.hitDir(this.plan.dir, this.plan.impulse);
+                    // Re-assert the tip contact the restriction leaves it (the
+                    // pad is still interactive) and strike from there, at the
+                    // elevation it was forced to. No compensation for the power
+                    // a jacked-up cue drives into the cloth: the backswing it
+                    // pulled is the backswing it gets, same as yours.
+                    const stroke = this.resolveStroke();
+                    this.releasePad();
+                    this.game.cueball.setSpin(0, stroke.spinY);
+                    this.game.cueball.hitDir(this.plan.dir, this.plan.impulse, stroke.elev);
                     if (this.onShot) this.onShot();
                     return;
                 }

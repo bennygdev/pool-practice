@@ -339,6 +339,14 @@ class GameState{
              !(this.matchManager.active && this.matchManager.shotActive);
     }
 
+    /** True while the AI is down on the cue ball. Its stick drives the spin
+        pad through those frames — the same red unreachable zone you get — so
+        the player's stick must leave the pad alone. */
+    get aiAddressing(){
+      const mm = this.matchManager;
+      return !!(mm && mm.ai && mm.ai.addressing);
+    }
+
     /** Manual-cue mode: hardcore IRL aiming. The camera stops orbiting the
         cue ball and flies free (same controls as ball setup), while the cue
         stick itself is aimed by hand — walk around the table, line the stick

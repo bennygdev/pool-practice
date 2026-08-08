@@ -119,6 +119,33 @@ function gatherStickConstraints(game, bx, bz, ball) {
     return constraints;
 }
 
+/** The lowest strikeable tip placement, as a spin-pad y in -1..1, for a cue
+    that can be raised to `userElev` (auto mode lifts to each obstruction's own
+    cap by itself). -1 means the whole ball is reachable. Shared with the AI's
+    stick so both sides are held to the same restriction. */
+function reachableYMin(constraints, userElev = 0) {
+    if (!constraints.length) return -1;
+    let contactMin = -Infinity;
+    for (const c of constraints) {
+        const avail = Math.max(userElev, c.cap);
+        const cy = c.H - c.s * Math.tan(avail);
+        if (cy > contactMin) contactMin = cy;
+    }
+    return Math.max(-1, Math.min(0.9, (contactMin / Ball.RADIUS - 1) / MAX_TIP));
+}
+
+/** Elevation needed to clear every constraint from a tip contacting at height
+    `cy` above the ball centre, and which obstruction forced it. */
+function elevationFor(constraints, cy) {
+    const tipY = Ball.RADIUS + cy;
+    let elev = 0, blockedBy = '';
+    for (const c of constraints) {
+        const n = Math.atan((c.H - tipY) / c.s);
+        if (n > elev) { elev = n; blockedBy = c.type; }
+    }
+    return { elev: Math.min(MAX_ELEV, Math.max(0, elev)), blockedBy };
+}
+
 /**
  * Poolians-style cue stick: the stick hangs behind the cue ball along the
  * current aim (the orbit camera's azimuth), its tip pointing at the contact
@@ -504,9 +531,10 @@ class CueStick {
             this._addressed = false;
             this.group.visible = false;
             // Off the table there is no obstruction — free the spin pad, so a
-            // stale clamp can't block low contact points (the AI's draw shots
-            // route through the same pad).
-            this.gameState.spinControl.setYMin(-1);
+            // stale clamp can't block low contact points. Not while the AI is
+            // down on a shot though: its stick owns the pad then, and posts
+            // its own restriction there from the same rule.
+            if (!this.gameState.aiAddressing) this.gameState.spinControl.setYMin(-1);
             return;
         } else if (this.gameState.charging) {
             // Mirror the charging strength bar as backswing.
@@ -534,15 +562,7 @@ class CueStick {
         // obstruction's cap on its own, and the elevation slider extends
         // that — so raising the cue unlocks lower tip placements, down to a
         // full jacked-up draw. With nothing behind, the whole ball is open.
-        let contactMin = -Infinity;
-        for (const c of constraints) {
-            const avail = Math.max(this.userElev, c.cap);
-            const cy = c.H - c.s * Math.tan(avail);
-            if (cy > contactMin) contactMin = cy;
-        }
-        const yMin = constraints.length
-            ? Math.max(-1, Math.min(0.9, (contactMin / Ball.RADIUS - 1) / MAX_TIP))
-            : -1;
+        const yMin = reachableYMin(constraints, this.userElev);
         this.gameState.spinControl.setYMin(yMin);
 
         // Aim the tip at the (now clamped) contact point on the ball surface.
@@ -562,14 +582,9 @@ class CueStick {
 
         // Elevation needed to clear everything from that contact. The clamp
         // above guarantees this never exceeds max(slider, the type's cap).
-        const tipY = Ball.RADIUS + cy;
-        let need = 0;
-        this.blockedBy = '';
-        for (const c of constraints) {
-            const n = Math.atan((c.H - tipY) / c.s);
-            if (n > need) { need = n; this.blockedBy = c.type; }
-        }
-        this.minElev = Math.min(MAX_ELEV, Math.max(0, need));
+        const need = elevationFor(constraints, cy);
+        this.blockedBy = need.blockedBy;
+        this.minElev = need.elev;
         this.effElev = Math.min(MAX_ELEV, Math.max(this.userElev, this.minElev));
         this.pitch.rotation.x = -this.effElev;
 
@@ -588,4 +603,5 @@ class CueStick {
     }
 }
 
-export { CueStick, buildStickMeshes, gatherStickConstraints, TIP_GAP, MAX_PULL };
+export { CueStick, buildStickMeshes, gatherStickConstraints, reachableYMin,
+         elevationFor, TIP_GAP, MAX_PULL, MAX_TIP };
