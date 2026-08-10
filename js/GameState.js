@@ -477,7 +477,7 @@ class GameState{
       this.setTableMode(next);
       this.ui.log(next === 'billiards'
         ? 'Billiards mode — wide pockets, blue cloth'
-        : 'Snooker mode — tight pockets');
+        : 'Heyball mode — tight pockets');
     }
 
     /** Switch the table type, keeping the practice toggle and the main-menu
@@ -485,7 +485,7 @@ class GameState{
     setTableMode(mode){
       this.game.setMode(mode);
       this.aimAssist.clear();
-      document.getElementById('modeBtn').textContent = mode === 'snooker' ? 'Snooker' : 'Billiards';
+      document.getElementById('modeBtn').textContent = mode === 'snooker' ? 'Heyball' : 'Billiards';
       document.getElementById('tableSnookerBtn').classList.toggle('active', mode === 'snooker');
       document.getElementById('tableBilliardsBtn').classList.toggle('active', mode === 'billiards');
     }
