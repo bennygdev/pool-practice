@@ -299,9 +299,9 @@ class MatchManager {
             this.ui.log(this.gameState.timedBreak
                 ? 'Your break — time the needle, up to 200% if you find the red'
                 : 'Your break — the power bar opens up to 150% for it');
-            // The break can be placed anywhere: offer Free Cam to set the cue ball.
-            this.ui.show('freecamBtn');
-            this.ui.log('Place your break with Free Cam (F), or just shoot from here');
+            // The break can be placed anywhere: offer the placement camera.
+            this.ui.show('placeBallBtn');
+            this.ui.log('Place your break with Place Ball (P), or just shoot from here');
         } else {
             this.ui.log('The AI breaks');
         }
@@ -333,6 +333,11 @@ class MatchManager {
             // Fresh stroke: the red dot returns to centre for every player turn.
             this.gameState.spinControl.setSpin(0, 0);
             if (!keepTurn) this.ui.log('Your turn');
+            // You may have been off walking the table while the AI played —
+            // nothing forces you down, but say where the way back is.
+            if (this.gameState.freeCam.enabled && !this.gameState.placeMode){
+                this.ui.log('Free cam is still on — F or Esc to come back and shoot');
+            }
         }
     }
 
@@ -375,7 +380,7 @@ class MatchManager {
             this.lagFired = true;
             this.settleDelay = 0.6;
             this.ai.releaseLag();
-            this.ui.hide('freecamBtn');
+            this.ui.hide('placeBallBtn');
             return;
         }
         // The AI's timed break gets the same call-out the player's does, so a
@@ -394,8 +399,9 @@ class MatchManager {
             onEight: this.isOnEight(by),
         };
         // Taking the shot spends any placement (break or ball-in-hand): stow
-        // the Free Cam button until the player may next place the ball.
-        if (by === 'player') this.ui.hide('freecamBtn');
+        // the Place Ball button until the player may next move the cue ball.
+        // Free look is untouched — it is always available.
+        if (by === 'player') this.ui.hide('placeBallBtn');
         this.ballInHand = null;
         this.shotActive = true;
         this.settleDelay = 0.6; // let the struck balls wake before settle checks
@@ -489,10 +495,10 @@ class MatchManager {
             this.ui.log(`Foul by ${shooter === 'player' ? 'you' : 'the AI'} — ${foul}`);
             this.setTurn(opp, true);
             if (opp === 'player'){
-                // Free cam is the precise way to place the ball — allowed in a
-                // match only while ball in hand is held (exit cam = confirm).
-                this.ui.show('freecamBtn');
-                this.ui.log('Ball in hand — use Free Cam (F) to place the cue ball, exit to confirm');
+                // The placement camera is the precise way to set the ball down —
+                // offered in a match only while ball in hand is held (exit = confirm).
+                this.ui.show('placeBallBtn');
+                this.ui.log('Ball in hand — press Place Ball (P) to move the cue ball, exit to confirm');
             } else {
                 this.ui.log('The AI has ball in hand');
             }

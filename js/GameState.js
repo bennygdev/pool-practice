@@ -39,6 +39,7 @@ class GameState{
       // version of the match's isBreak, and what unlocks the 150% power bar.
       this.breakPending = false;
       this.placeMode = false;   // ball-setup drawer + drag-any-ball camera
+      this._sightBeforeCam = false; // sight view to re-enter when the camera lands
       this.templatesOpen = false;
       // Lesson mode: a miss rewinds the table to the state before the shot; a
       // pot lets you carry on. A toggle covering all of free practice.
@@ -124,6 +125,7 @@ class GameState{
 
       document.getElementById('modeBtn').onclick = this.toggleMode.bind(this);
       document.getElementById('freecamBtn').onclick = this.toggleFreeCam.bind(this);
+      document.getElementById('placeBallBtn').onclick = this.togglePlaceCam.bind(this);
       document.getElementById('cueBtn').onclick = this.toggleCueMode.bind(this);
       document.getElementById('cueLineChk').onchange = evt => this.setGuideLine(evt.target.checked);
       document.getElementById('objLineChk').onchange = evt => this.setTargetLine(evt.target.checked);
@@ -166,50 +168,147 @@ class GameState{
       btn.addEventListener('pointercancel', up);
     }
 
+    /* ---------- The flying cameras ---------- */
+
+    /** May the camera fly right now? Free look is an inspection tool — it
+        touches nothing — so the answer is yes in every mode and on either
+        player's turn, balls rolling or not. The only bar is a stroke that is
+        already being thrown. */
     canEnterFreeCam(){
-      if (this.state !== 'playing' || this.charging) return false;
-      // Free cam lets you drag the cue ball around — in a match that's only
-      // legal while you hold ball in hand after an AI foul: fly in, place the
-      // ball precisely, and exit the cam to confirm.
-      return !this.matchManager.active || this.matchManager.playerPlacing;
+      if (this.state !== 'playing' && this.state !== 'watching' &&
+          this.state !== 'cleared') return false;
+      return !this.charging && !this.cueStick.pulling;
     }
 
-    /** Toggle ball-in-hand free camera mode. */
-    toggleFreeCam(){
-      // The ball-setup drawer also drives the free camera; the Free Cam button
-      // (or Esc/F) just steps back out of it rather than stacking a second mode.
+    /** May the cue ball be picked up and put down by hand? Free practice: any
+        time it is at rest. A match: only holding ball in hand after a foul, or
+        placing for your own break. This is the one rule the flying cameras
+        answer to — where the camera goes is nobody's business. */
+    canPlaceCueBall(){
+      const cue = this.game.cueball;
+      if (!cue.onTable || !cue.isSleeping || this.charging) return false;
+      if (this.matchManager.active) return this.matchManager.playerPlacing;
+      return this.state === 'playing';
+    }
+
+    /** Hand the camera to FreeCam in `mode` and swap the aiming HUD for the
+        fly pad. Shared by free look, ball placement and the setup drawer. */
+    enterCam(mode){
+      // Flying and a pinned eye-level camera don't mix — step out of the sight
+      // view, and step back into it when the camera comes home.
+      if (!this.freeCam.enabled){
+        this._sightBeforeCam = this.sightView;
+        if (this.sightView) this.toggleSightView();
+      }
+      this.aimAssist.clear();
+      this.freeCam.enable(mode);
+      this.ui.show('freecamControls');
+      // The aim pad, spin pad and cue panel all belong to a shot you aren't
+      // taking right now — and the fly pad sits where the spin pad does.
+      this.ui.hide('mobileControls');
+      this.ui.hide('spinControl');
+      this.ui.hide('cuePanel');
+    }
+
+    /** Give the camera back: FreeCam restores the view you flew away from and
+        the aiming HUD comes back with it. */
+    exitCam(){
+      this.freeCam.disable();
+      this.ui.hide('freecamControls');
+      this.ui.show('mobileControls');
+      this.ui.show('spinControl');
+      if (this.cueStick.enabled) this.ui.show('cuePanel');
+      if (this._sightBeforeCam && !this.sightView) this.toggleSightView();
+      this._sightBeforeCam = false;
+    }
+
+    /** Land the camera, whichever mode is flying it — the Esc key's door, and
+        the one every mode change goes through on its way out. */
+    leaveCam(){
       if (this.placeMode){ this.exitPlaceMode(); return; }
-      // Manual-cue mode owns the free camera — leave through its checkbox.
-      if (this.cueStick.manualActive){
-        this.ui.log('Manual cue owns the camera — untick it in Cue settings to go back');
+      // Manual cue IS the flying camera; it is left by its own checkbox.
+      if (this.cueStick.manualActive) return;
+      if (!this.freeCam.enabled) return;
+      this.exitCam();
+      this.refreshCamButtons();
+      this.ui.log(this.canShoot ? 'Camera back on the shot — line it up'
+                                : 'Camera back on the table');
+    }
+
+    /** Keep the two camera buttons showing what the camera is actually doing. */
+    refreshCamButtons(){
+      const fc = this.freeCam;
+      const looking = fc.enabled && fc.mode === 'inspect';
+      const placing = fc.enabled && fc.mode === 'place';
+      const look = document.getElementById('freecamBtn');
+      look.textContent = looking ? 'Exit Cam' : 'Free Cam';
+      look.classList.toggle('active', looking);
+      const place = document.getElementById('placeBallBtn');
+      place.textContent = placing ? 'Done Placing' : 'Place Ball';
+      place.classList.toggle('active', placing);
+    }
+
+    /** Free look: fly anywhere, in any mode, on either player's turn — walk
+        round the table while the AI is down on its shot, or while the balls
+        are still rolling. Nothing on the cloth can be touched from here, so
+        there is nothing to confirm: exit and you are back on your shot. */
+    toggleFreeCam(){
+      const fc = this.freeCam;
+      if (fc.enabled){
+        // The setup drawer and manual cue own the camera outright — leave them
+        // by their own door rather than stacking a second mode on top.
+        if (this.placeMode){ this.exitPlaceMode(); return; }
+        if (this.cueStick.manualActive){
+          this.ui.log('Manual cue owns the camera — untick it in Cue settings to go back');
+          return;
+        }
+        // Mid-placement: put the ball down but stay up in the air.
+        if (fc.mode === 'place'){
+          fc.mode = 'inspect';
+          this.refreshCamButtons();
+          this.ui.log('Cue ball placed — still flying, F or Esc to come back');
+          return;
+        }
+        this.leaveCam();
         return;
       }
-      const btn = document.getElementById('freecamBtn');
-      if (this.freeCam.enabled){
-        this.freeCam.disable();
-        this.ui.hide('freecamControls');
-        this.ui.show('mobileControls');
-        this.ui.show('spinControl');
-        if (this.cueStick.enabled) this.ui.show('cuePanel');
-        btn.textContent = 'Free Cam';
-        btn.classList.remove('active');
-        this.ui.log('Free cam off');
-      } else {
-        if (!this.canEnterFreeCam()) return;
-        // Free flying and a pinned eye-level camera don't mix — step out of
-        // the sight view first (press V again after placing the ball).
-        if (this.sightView) this.toggleSightView();
-        this.aimAssist.clear();
-        this.freeCam.enable();
-        this.ui.show('freecamControls');
-        // The aim pad and spin control aren't useful while placing the ball.
-        this.ui.hide('mobileControls');
-        this.ui.hide('spinControl');
-        this.ui.hide('cuePanel');
-        btn.textContent = 'Exit Cam';
-        btn.classList.add('active');
-        this.ui.log('Free cam — move to look, drag the cue ball to place it');
+      if (!this.canEnterFreeCam()){
+        if (this.charging || this.cueStick.pulling){
+          this.ui.log('Finish or cancel the shot before flying off');
+        }
+        return;
       }
+      this.enterCam('inspect');
+      this.refreshCamButtons();
+      this.ui.log('Free cam — WASD/arrows or the pad to fly, drag to look around');
+      this.ui.log('F or Esc brings you back to the shot you left');
+    }
+
+    /** Ball in hand: the same flying camera, but the cue ball comes with you.
+        Drag it wherever you want it and exit to confirm. Only offered when
+        the rules actually allow the ball to be moved. */
+    togglePlaceCam(){
+      const fc = this.freeCam;
+      if (this.placeMode){ this.exitPlaceMode(); return; }
+      if (this.cueStick.manualActive){
+        this.ui.log('Manual cue is already flying — drag the cue ball from there');
+        return;
+      }
+      if (fc.enabled && fc.mode === 'place'){
+        this.leaveCam();
+        return;
+      }
+      if (!this.canPlaceCueBall()){
+        this.ui.log(this.matchManager.active
+          ? 'The cue ball only moves with ball in hand, or when placing your break'
+          : 'Wait for the cue ball to settle');
+        return;
+      }
+      // Already up in the air on a look-around: just pick the ball up.
+      if (fc.enabled) fc.mode = 'place';
+      else this.enterCam('place');
+      this.refreshCamButtons();
+      this.ui.log('Ball in hand — drag the cue ball where you want it, then exit to confirm');
     }
 
     /** Tap-and-hold an aim button to nudge the aim, mirroring arrow-key repeat. */
@@ -360,15 +459,21 @@ class GameState{
       if (on){
         // The stick keeps the aim you had; the camera is now yours.
         cs.aimAngle = this.game.controls.getAzimuthalAngle();
-        this.freeCam.manualCue = true;
-        this.freeCam.enable();
-        this.ui.show('freecamControls');
+        this.enterCam('manual');
+        this.refreshCamButtons();
         this.ui.log('Manual cue — fly with WASD/E/Q or the pad, drag empty space to look. ' +
                     'Grab the stick: slide sideways to swing the aim, pull back for power, release to shoot.');
       } else {
-        this.freeCam.manualCue = false;
-        if (this.freeCam.enabled && !this.placeMode) this.freeCam.disable();
-        this.ui.hide('freecamControls');
+        // The setup drawer outranks manual cue and keeps the camera flying.
+        if (this.placeMode){
+          this.freeCam.mode = 'setup';
+        } else if (this.freeCam.enabled){
+          this.exitCam();
+          // The stick carried the aim while it was yours — hand that angle
+          // back to the camera rather than reverting to the old one.
+          this.aimAlong(cs.aimAngle);
+          this.refreshCamButtons();
+        }
         this.ui.log('Manual cue off — camera aims again');
       }
     }
@@ -401,7 +506,10 @@ class GameState{
       const cam = this.game.camera;
       const c = this.game.controls;
       if (!this.sightView){
-        if (this.freeCam.enabled) return;
+        if (this.freeCam.enabled){
+          this.ui.log('Land the camera first — sight view stands you behind the cue ball');
+          return;
+        }
         this.sightView = true;
         this._savedView = {
           fov: cam.fov,
@@ -495,7 +603,7 @@ class GameState{
     resetTable(setup = 'rack'){
       if (this.placeMode) this.exitPlaceMode();
       if (this.templatesOpen) this.closeTemplates();
-      if (this.freeCam.enabled) this.toggleFreeCam();
+      this.leaveCam();
       this.matchManager.abort();
       this.breakPending = false;
       if (setup === 'empty'){
@@ -585,23 +693,13 @@ class GameState{
       if (this.state !== 'playing' || this.charging || this.matchManager.active) return;
       if (this.templatesOpen) this.closeTemplates();
       this.hideAdvice();
-      // Fold a plain ball-in-hand cam into this richer mode rather than nesting.
-      if (this.freeCam.enabled){
-        this.freeCam.disable();
-        const fb = document.getElementById('freecamBtn');
-        fb.textContent = 'Free Cam';
-        fb.classList.remove('active');
-      }
       this.placeMode = true;
-      this.aimAssist.clear();
-      this.freeCam.placeAnyBall = true;
-      this.freeCam.enable();
+      // Fold a plain flying camera into this richer mode rather than nesting;
+      // enterCam keeps the view if one is already up.
+      this.enterCam('setup');
+      this.refreshCamButtons();
       this.buildCatalog();
       this.ui.show('ballCatalog');
-      this.ui.show('freecamControls');
-      this.ui.hide('mobileControls');
-      this.ui.hide('spinControl');
-      this.ui.hide('cuePanel');
       this.ui.hide('help'); // the drawer owns the top-left corner while open
       document.getElementById('catalogBtn').classList.add('active');
       this.ui.log('Ball setup — tap a ball to add it, drag any ball to place it, fly with the pad.');
@@ -610,20 +708,12 @@ class GameState{
     exitPlaceMode(){
       if (!this.placeMode) return;
       this.placeMode = false;
-      this.freeCam.placeAnyBall = false;
-      this.freeCam.disable();
+      this.exitCam();
       this.ui.hide('ballCatalog');
-      this.ui.hide('freecamControls');
-      this.ui.show('mobileControls');
-      this.ui.show('spinControl');
       this.ui.show('help');
-      if (this.cueStick.enabled) this.ui.show('cuePanel');
       // Manual-cue mode keeps the free camera; hand it straight back.
-      if (this.cueStick.manualActive){
-        this.freeCam.manualCue = true;
-        this.freeCam.enable();
-        this.ui.show('freecamControls');
-      }
+      if (this.cueStick.manualActive) this.enterCam('manual');
+      this.refreshCamButtons();
       document.getElementById('catalogBtn').classList.remove('active');
       this.recaptureLesson(); // the arranged table is the new checkpoint
       this.ui.log('Ball setup done');
@@ -829,7 +919,7 @@ class GameState{
       if (this.placeMode) this.exitPlaceMode();
       if (this.templatesOpen) this.closeTemplates();
       if (this.cueStick.manualAim) this.setManualCue(false);
-      if (this.freeCam.enabled) this.toggleFreeCam();
+      this.leaveCam();
       if (this.sightView) this.toggleSightView();
       this.matchManager.abort();
       this.cancelCharge();
@@ -847,6 +937,11 @@ class GameState{
         this.toggleFreeCam();
         return;
       }
+      if (evt.code === 'KeyP'){
+        evt.preventDefault();
+        this.togglePlaceCam();
+        return;
+      }
       if (evt.code === 'KeyM'){
         const muted = !this.game.sound.muted;
         this.game.sound.setMuted(muted);
@@ -856,7 +951,7 @@ class GameState{
       if (this.freeCam.enabled){
         if (evt.code === 'Escape'){
           // In manual-cue mode the free cam IS the mode — Esc doesn't exit it.
-          if (!this.cueStick.manualActive) this.toggleFreeCam();
+          this.leaveCam();
           return;
         }
         this.freeCam.onKeyDown(evt);

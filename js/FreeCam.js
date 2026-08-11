@@ -6,13 +6,22 @@ const UP = new THREE.Vector3(0, 1, 0);
 const MAX_PITCH = Math.PI / 2 - 0.05;
 
 /**
- * Free-fly camera + ball-in-hand placement.
+ * Free-fly camera, in four flavours.
  *
  * While enabled the OrbitControls are switched off and the camera is driven
- * directly: WASD / arrow keys (or the on-screen pad) fly it around, dragging on
- * empty space looks around, and pressing-and-dragging the cue ball slides it to
- * a new spot on the table. Pointer events are used throughout so mouse, touch
- * and pen all work the same way.
+ * directly: WASD / arrow keys (or the on-screen pad) fly it around and dragging
+ * on empty space looks around. What the pointer can pick UP depends on `mode`:
+ *
+ *   'inspect' — free look. Nothing on the table can be touched, so this one is
+ *               safe in any mode and on either player's turn.
+ *   'place'   — ball in hand: drag the cue ball to a new spot.
+ *   'setup'   — the ball-setup drawer: drag ANY ball on the bed.
+ *   'manual'  — manual cue: the camera walks the shot, and the cue ball may be
+ *               moved only when the rules would allow it anyway.
+ *
+ * Pointer events are used throughout so mouse, touch and pen all work the same
+ * way. Whatever the mode, the orbit view you left is saved on the way in and
+ * restored on the way out — fly off to study an angle, come back to your shot.
  */
 class FreeCam {
     constructor(game) {
@@ -20,6 +29,7 @@ class FreeCam {
         this.camera = game.camera;
         this.dom = game.renderer.domElement;
         this.enabled = false;
+        this.mode = 'inspect';
 
         // movement flags: forward/back/left/right/up/down
         this.move = { f: 0, b: 0, l: 0, r: 0, u: 0, d: 0 };
@@ -29,12 +39,8 @@ class FreeCam {
         this.lookPointer = null; // pointerId currently looking around
         this.ballPointer = null; // pointerId currently dragging a ball
         this.dragBall = null;    // the ball being dragged (cue ball by default)
-        // Ball-setup mode: drag ANY ball on the table, not just the cue ball.
-        this.placeAnyBall = false;
-        // Manual-cue mode: the cam is for walking the shot, and repositioning
-        // the cue ball is only legal when it would be anyway (practice, or
-        // ball in hand after a foul).
-        this.manualCue = false;
+        // The orbit view to hand back on the way out — see saveView/restoreView.
+        this.savedView = null;
         this.lastX = 0;
         this.lastY = 0;
 
@@ -56,9 +62,13 @@ class FreeCam {
         this._onWheel = this.onWheel.bind(this);
     }
 
-    enable() {
-        if (this.enabled) return;
+    enable(mode = 'inspect') {
+        // Already flying: this is one camera mode handing over to another
+        // (free look picking the cue ball up, say), so keep the view.
+        if (this.enabled) { this.mode = mode; return; }
         this.enabled = true;
+        this.mode = mode;
+        this.saveView();
         this.game.controls.enabled = false;
         this.dom.addEventListener('pointerdown', this._onDown);
         window.addEventListener('pointermove', this._onMove);
@@ -76,12 +86,30 @@ class FreeCam {
         window.removeEventListener('pointermove', this._onMove);
         window.removeEventListener('pointerup', this._onUp);
         this.dom.removeEventListener('wheel', this._onWheel);
+        this.restoreView();
+    }
 
-        // Hand control back to the orbit camera, re-centred on the cue ball.
+    /** Remember where the orbit camera was sitting relative to whatever it was
+        looking at, so the same view can be handed back on the way out. */
+    saveView() {
+        this.savedView = this.camera.position.clone().sub(this.game.controls.target);
+    }
+
+    /** Hand control back to the orbit camera, re-centred on the cue ball and
+        back at the angle and distance you flew away from. Storing the offset
+        rather than the absolute position is what makes this work after ball in
+        hand: the ball moved, the shot you were looking at didn't. */
+    restoreView() {
         const c = this.game.controls;
         c.enabled = true;
-        c.target.copy(this.game.cueball.mesh.position);
-        c.update();
+        const focus = this.game.cueball.onTable
+            ? this.game.cueball.mesh.position : this.game._tableCenter;
+        c.target.copy(focus);
+        if (this.savedView) {
+            this.camera.position.copy(focus).add(this.savedView);
+            this.savedView = null;
+        }
+        c.update(); // re-points the camera at the target
     }
 
     setNdc(e) {
@@ -89,16 +117,17 @@ class FreeCam {
         this.ndc.y = -(e.clientY / window.innerHeight) * 2 + 1;
     }
 
-    /** The ball under the pointer, or null. In ball-setup mode any on-table
-        ball can be grabbed; otherwise only the cue ball (ball in hand). */
+    /** The ball under the pointer, or null. Free look picks up nothing at all;
+        ball setup grabs any ball on the bed; the other two grab the cue ball,
+        but only when the rules would let you move it anyway (free practice,
+        ball in hand after a foul, or placing your own break). */
     pickBall(e) {
-        if (this.manualCue && !this.placeAnyBall) {
-            const mm = this.game.gameState && this.game.gameState.matchManager;
-            if (mm && mm.active && !mm.playerPlacing) return null;
-        }
+        if (this.mode === 'inspect') return null;
+        const gs = this.game.gameState;
+        if (this.mode !== 'setup' && gs && !gs.canPlaceCueBall()) return null;
         this.setNdc(e);
         this.raycaster.setFromCamera(this.ndc, this.camera);
-        if (this.placeAnyBall) {
+        if (this.mode === 'setup') {
             const meshes = this.game.balls.filter(b => b.onTable && !b.fallen).map(b => b.mesh);
             const hits = this.raycaster.intersectObjects(meshes);
             if (!hits.length) return null;

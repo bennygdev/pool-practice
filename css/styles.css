@@ -93,6 +93,8 @@ body{
 #cueBtn.active{ background-color: #e07a2a; }
 #freecamBtn{ background-color: #6a2fb5; }
 #freecamBtn.active{ background-color: #9900aa; }
+#placeBallBtn{ background-color: #2f5fb5; }
+#placeBallBtn.active{ background-color: #3f8ae0; }
 #trainerBtn{ background-color: #20707d; }
 #trainerBtn.active{ background-color: #2fa8bc; }
 #sightBtn{ background-color: #46551c; }

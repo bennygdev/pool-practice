@@ -25,6 +25,7 @@ class GameUI{
     this.show('exitBtn');
     this.show('modeBtn');
     this.show('freecamBtn');
+    this.show('placeBallBtn');
     this.show('cueBtn');
     this.show('trainerBtn');
     this.show('sightBtn');
@@ -48,16 +49,20 @@ class GameUI{
     this.show('trainerBtn');
     this.show('sightBtn');
     this.show('coachBtn');
+    // Free look touches nothing, so it stays available all match — walk round
+    // the table on the AI's turn, or while the balls are still rolling.
+    this.show('freecamBtn');
     // The break is the one shot a match and free practice share a toggle for.
     this.show('timedBtn');
     this.show('mobileControls');
     this.show('spinControl');
     this.show('matchHud');
     this.show('aiDiffWrap');
-    // No re-rack, table swapping, ball setup or ball-in-hand camera mid-match.
+    // No re-rack, table swapping or ball setup mid-match. Placing the cue ball
+    // is the referee's call — MatchManager puts that button up when it's legal.
     this.hide('playBtn');
     this.hide('modeBtn');
-    this.hide('freecamBtn');
+    this.hide('placeBallBtn');
     this.hide('catalogBtn');
     this.hide('templatesBtn');
     this.hide('lessonBtn');
@@ -83,6 +88,7 @@ class GameUI{
   /** Hide every in-game HUD element — used when returning to the main menu. */
   hideAllHud(){
     ['gamelog', 'help', 'exitBtn', 'playBtn', 'clearBtn', 'modeBtn', 'freecamBtn',
+     'placeBallBtn',
      'cueBtn', 'trainerBtn', 'sightBtn', 'catalogBtn', 'templatesBtn', 'lessonBtn',
      'timedBtn',
      'coachBtn', 'coachPanel', 'ballCatalog', 'templatesMenu', 'trainerDot',
