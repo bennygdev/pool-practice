@@ -1,5 +1,6 @@
 import { GameUI } from './GameUI.js';
 import { AimAssist } from './AimAssist.js';
+import { GhostBall } from './GhostBall.js';
 import { ShotAdvisor } from './ShotAdvisor.js';
 import { FreeCam } from './FreeCam.js';
 import { SpinControl } from './SpinControl.js';
@@ -20,6 +21,9 @@ class GameState{
       this.game = game;
       this.ui = new GameUI();
       this.aimAssist = new AimAssist(game);
+      // Ghost cue ball: a one-press contact mark that fades on its own. Its own
+      // scene group, so the aim assist's clear() calls leave it alone.
+      this.ghostBall = new GhostBall(game);
       // The shot brain, shared by the AI opponent and the player's coach —
       // built before MatchManager so the AI it creates can reach it.
       this.advisor = new ShotAdvisor(game);
@@ -94,7 +98,10 @@ class GameState{
       document.getElementById('playAgainBtn').onclick = this.rack8Ball.bind(this);
       document.getElementById('tableSnookerBtn').onclick = () => this.setTableMode('snooker');
       document.getElementById('tableBilliardsBtn').onclick = () => this.setTableMode('billiards');
-      document.getElementById('trainerBtn').onclick = this.toggleTrainer.bind(this);
+      document.getElementById('ghostBtn').onclick = this.showGhostBall.bind(this);
+      // Aim trainer, retired in favour of the ghost mark above — it graded the
+      // line rather than showing it, and the grade was never accurate enough.
+      // document.getElementById('trainerBtn').onclick = this.toggleTrainer.bind(this);
       document.getElementById('coachBtn').onclick = this.toggleAdvice.bind(this);
       document.getElementById('coachClose').onclick = this.hideAdvice.bind(this);
 
@@ -103,11 +110,12 @@ class GameState{
       // one advises BEFORE the shot, on demand.
       this.adviceOpen = false;
 
-      // Aim trainer: sight the pot yourself; the dot up top grades the line.
-      this.trainer = false;
-      this._trainerShot = null;
-      this._trainerBall = null;
-      this._trainerCooldown = 0;
+      // Aim trainer (retired): sight the pot yourself; the dot up top graded
+      // the line.
+      // this.trainer = false;
+      // this._trainerShot = null;
+      // this._trainerBall = null;
+      // this._trainerCooldown = 0;
       // IRL sight view: the orbit camera pinned at head height behind the cue
       // ball with a human-eye FOV, mimicking being down on the shot.
       this.sightView = false;
@@ -986,7 +994,7 @@ class GameState{
           this.toggleAdvice();
           break;
         case 'KeyG':
-          this.toggleTrainer();
+          this.showGhostBall();
           break;
         case 'KeyV':
           this.toggleSightView();
@@ -1012,9 +1020,41 @@ class GameState{
       this.setTargetLine(!this.game.cueball.showTargetLine);
     }
 
-    /** Aim trainer on/off: practise sighting the pot yourself — the dot at
-        the top pulses green when the camera aim matches a makeable shot on
-        the ball you're facing, amber when close, red when off the line. */
+    /** Flash the ghost cue ball at the contact point for the pot you're lining
+        up on the ball you're facing, then let it fade. No lines, no aim snap,
+        no commentary — just the mark, so working out the stroke stays yours.
+        The pocket is read off your current aim (see AimAssist.findIntended),
+        so it marks the pot you're attempting rather than the best one going.
+
+        Nothing to show means nothing appears — the ball isn't pottable from
+        here. The button flashes red so a dead press still feels answered. */
+    showGhostBall(){
+      const btn = document.getElementById('ghostBtn');
+      const deny = () => {
+        btn.classList.remove('deny');
+        void btn.offsetWidth; // reflow, so a repeat press replays the flash
+        btn.classList.add('deny');
+      };
+
+      if (!this.canShoot) return deny();
+
+      const ball = this.aimedBall();
+      if (!ball) return deny();
+
+      const angle = this.game.aimAngle();
+      const shot = this.aimAssist.findIntended(
+        ball, { x: -Math.sin(angle), z: -Math.cos(angle) });
+      if (!shot) return deny();
+
+      this.ghostBall.show(shot);
+    }
+
+    /* ---------- Aim trainer (retired) ----------
+       Replaced by the ghost mark above: grading the line with a coloured dot
+       told you "warmer / colder" without ever telling you where the line was,
+       and the grading itself leaned on a best-pot guess that often picked a
+       different pocket than the one being aimed at.
+
     toggleTrainer(){
       this.trainer = !this.trainer;
       const btn = document.getElementById('trainerBtn');
@@ -1061,6 +1101,7 @@ class GameState{
         dot.className = cls; // also clears 'hide'
       }
     }
+    ---------- end of retired aim trainer ---------- */
 
     onClick( evt ){
       if (this.state !== 'playing' || this.freeCam.enabled) return;
@@ -1316,6 +1357,7 @@ class GameState{
     fireShot(strength, elevation = 0){
       this.hideAdvice(); // the advice was for the position you just left
       this.aimAssist.clear();
+      this.ghostBall.clear();
       this.breakPending = false; // the rack has been hit; back to normal power
       this.game.strikeCueball(strength, elevation);
       // Practice: recentre the cue-ball spin for the next shot, the way the
@@ -1484,7 +1526,7 @@ class GameState{
       this.cueStick.update(dt);
       if (this.coach && this.state === 'playing') this.updateShotCoach();
       this.matchManager.update(dt);
-      this.updateTrainer(dt);
+      this.ghostBall.update(dt);
       this.updateLesson(dt);
     }
 }

@@ -383,6 +383,67 @@ class AimAssist {
         return { aimDir: { x: ax, z: az }, cut, distQG, Q, G };
     }
 
+    /** Where the current aim line would actually send `ball`. The cue ball
+        comes to rest against it with its centre one diameter away at I, so the
+        object ball leaves along C - I. An aim line that misses the ball
+        altogether falls out as a pure graze (back = 0, departure square to the
+        line), which is the right read for "you're cutting way too thin that
+        side" — a rough sighting still says which way you meant to send it. */
+    departureFor(ball, cue, dir){
+        const Q = { x: cue.mesh.position.x, z: cue.mesh.position.z };
+        const C = { x: ball.mesh.position.x, z: ball.mesh.position.z };
+
+        const wx = C.x - Q.x, wz = C.z - Q.z;
+        const proj = wx * dir.x + wz * dir.z;
+        if (proj <= 0) return null; // aimed away from the ball entirely
+
+        const perp = wx * dir.z - wz * dir.x;
+        const back = Math.sqrt(Math.max(0, D * D - perp * perp));
+        const t = proj - back;
+
+        const ox = C.x - (Q.x + dir.x * t), oz = C.z - (Q.z + dir.z * t);
+        const len = Math.hypot(ox, oz);
+        if (len < 1e-6) return null;
+        return { x: ox / len, z: oz / len };
+    }
+
+    /** The pot the player is LINING UP on `ball`, which is not always the best
+        one available: score every makeable pot by how closely the object ball's
+        line to that pocket matches where the current aim would actually send
+        it, and take the closest. Sighting the bottom-left corner should mark
+        the bottom-left corner's contact point, even when the scorer would
+        rather you played the other end of the table.
+
+        Banks are left out on purpose — with no line drawn, a contact point for
+        a ball that has to go off a cushion first is unreadable. */
+    findIntended(ball, aimDir){
+        const cue = this.game.cueball;
+        if (!ball || ball === cue || ball.fallen) return null;
+
+        const depart = this.departureFor(ball, cue, aimDir);
+        const C = { x: ball.mesh.position.x, z: ball.mesh.position.z };
+
+        let best = null, bestScore = -Infinity;
+        for (const pocket of this.pockets){
+            for (const shot of [this.evaluateDirect(ball, pocket, cue),
+                                this.evaluateRailShot(ball, pocket, cue)]){
+                if (!shot) continue;
+                // Cosine between the pot's object-ball line and the departure
+                // the current aim would produce. With no usable aim to read,
+                // fall back to the shot's own quality.
+                let score = shot.score;
+                if (depart){
+                    const T = shot.objectPath[1];
+                    const vx = T.x - C.x, vz = T.z - C.z;
+                    const len = Math.hypot(vx, vz) || 1;
+                    score = (vx * depart.x + vz * depart.z) / len;
+                }
+                if (score > bestScore){ bestScore = score; best = shot; }
+            }
+        }
+        return best;
+    }
+
     /** Best shot among `balls`, fully worked out (aim, cut, power) but not
         drawn — the match AI picks its shots through this. */
     findBest(balls){

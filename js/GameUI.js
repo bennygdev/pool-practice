@@ -27,7 +27,7 @@ class GameUI{
     this.show('freecamBtn');
     this.show('placeBallBtn');
     this.show('cueBtn');
-    this.show('trainerBtn');
+    this.show('ghostBtn');
     this.show('sightBtn');
     this.show('coachBtn');
     this.show('catalogBtn');
@@ -46,7 +46,7 @@ class GameUI{
     this.show('help');
     this.show('exitBtn');
     this.show('cueBtn');
-    this.show('trainerBtn');
+    this.show('ghostBtn');
     this.show('sightBtn');
     this.show('coachBtn');
     // Free look touches nothing, so it stays available all match — walk round
@@ -89,9 +89,9 @@ class GameUI{
   hideAllHud(){
     ['gamelog', 'help', 'exitBtn', 'playBtn', 'clearBtn', 'modeBtn', 'freecamBtn',
      'placeBallBtn',
-     'cueBtn', 'trainerBtn', 'sightBtn', 'catalogBtn', 'templatesBtn', 'lessonBtn',
+     'cueBtn', 'ghostBtn', 'sightBtn', 'catalogBtn', 'templatesBtn', 'lessonBtn',
      'timedBtn',
-     'coachBtn', 'coachPanel', 'ballCatalog', 'templatesMenu', 'trainerDot',
+     'coachBtn', 'coachPanel', 'ballCatalog', 'templatesMenu',
      'mobileControls', 'spinControl',
      'cuePanel', 'freecamControls', 'cancelBtn', 'matchHud', 'aiDiffWrap']
       .forEach(id => this.hide(id));
