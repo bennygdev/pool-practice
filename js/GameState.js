@@ -121,6 +121,13 @@ class GameState{
       // this._trainerBall = null;
       // this._trainerCooldown = 0;
       document.getElementById('parallelBtn').onclick = this.toggleParallelAim.bind(this);
+      // The "show me why" boxes for the dots. They live in the cue drawer and
+      // only appear when Parallel Aim and the cue stick are both on — see
+      // syncParallelSettings.
+      for (const [id, option] of [['paTraceChk', 'showTrace'], ['paLinkChk', 'showLink']]){
+        const chk = document.getElementById(id);
+        chk.addEventListener('change', () => this.parallelAim.setOption(option, chk.checked));
+      }
 
       /* IRL sight view (retired): the orbit camera pinned at head height behind
          the cue ball with a human-eye FOV, mimicking being down on the shot.
@@ -504,6 +511,7 @@ class GameState{
     toggleCueMode(){
       const btn = document.getElementById('cueBtn');
       this.cueStick.setEnabled(!this.cueStick.enabled);
+      this.syncParallelSettings();
       if (this.cueStick.enabled){
         this.ui.show('cuePanel');
         btn.classList.add('active');
@@ -525,9 +533,15 @@ class GameState{
         It reads the pot off your current aim exactly as the ghost mark does,
         so both features always describe the same shot. Unlike the ghost mark
         it stays up: this is a mode you shoot underneath, not a flash you sight
-        onto and lose. Switching it ON is refused when there's no pot from here
-        — a mode that shows nothing just looks broken, so the button flashes
-        red instead, the same answer a dead Ghost Ball press gives. */
+        onto and lose.
+
+        A plain toggle, and deliberately so. It used to refuse to switch on
+        without a pot in front of you, borrowed from the ghost mark — but that
+        only makes sense for a one-press flash, where a dead press produces
+        nothing ever. This is a live overlay that already goes quiet and comes
+        back on its own as you swing between balls, so refusing to arm it in
+        the very state it handles by itself was just an obstacle. Now it always
+        switches on and the dots turn up when there is something to mark. */
     toggleParallelAim(){
       const btn = document.getElementById('parallelBtn');
 
@@ -537,15 +551,12 @@ class GameState{
         return;
       }
 
-      if (!this.parallelAim.enable()){
-        btn.classList.remove('deny');
-        void btn.offsetWidth; // reflow, so a repeat press replays the flash
-        btn.classList.add('deny');
-        return;
-      }
-
+      const marked = this.parallelAim.enable();
       btn.classList.add('active');
-      this.ui.log('Parallel aim — bring the two dots together to pot. They stay up until you switch them off');
+      this.syncParallelSettings();
+      this.ui.log(marked
+        ? 'Parallel aim — bring the two dots together to pot. They stay up until you switch them off'
+        : 'Parallel aim on — the dots appear as soon as you line up a pot');
     }
 
     /** Mode off and button dark. Shared by the toggle and by leaving the
@@ -553,6 +564,14 @@ class GameState{
     stopParallelAim(){
       this.parallelAim.disable();
       document.getElementById('parallelBtn').classList.remove('active');
+      this.syncParallelSettings();
+    }
+
+    /** The dots' working belongs to the cue drawer, so it can only be on show
+        when that drawer is. Both toggles call this. */
+    syncParallelSettings(){
+      const on = this.parallelAim.enabled && this.cueStick.enabled;
+      this.ui[on ? 'show' : 'hide']('parallelSettings');
     }
 
     /* ---------- IRL sight view (retired) ----------

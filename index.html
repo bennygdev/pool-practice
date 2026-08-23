@@ -31,13 +31,26 @@
         <div id="cuePanelBody">
           <label><input type="checkbox" id="cueLineChk" checked> Cue-ball line</label>
           <label><input type="checkbox" id="objLineChk" checked> Object-ball line</label>
+          <!-- Retired to make room for the parallel-aim section below. The
+               bridge hand is simply always drawn now, and the cue distance is
+               always the slider's.
           <label><input type="checkbox" id="bridgeChk" checked> Bridge hand</label>
+          -->
           <label><input type="checkbox" id="manualAimChk"> Manual cue + free camera</label>
           <div id="gapLabel">Cue distance: 1.2 cm</div>
           <input type="range" id="gapSlider" min="1" max="30" step="0.1" value="1.2" aria-label="Cue tip distance from ball">
-          <label><input type="checkbox" id="gapRandChk"> Random distance each shot</label>
+          <!-- <label><input type="checkbox" id="gapRandChk"> Random distance each shot</label> -->
           <div id="elevLabel">Elevation: 0&deg;</div>
           <input type="range" id="elevSlider" min="0" max="60" step="1" value="0" aria-label="Cue elevation">
+
+          <!-- Only up while Parallel Aim and the cue stick are both on: these
+               are the "show me why" controls for the two dots, and they live
+               with the other advanced cue settings. -->
+          <div id="parallelSettings" class="hide">
+            <div class="settingHead">Parallel aim</div>
+            <label><input type="checkbox" id="paTraceChk"> Show how the dots are found</label>
+            <label><input type="checkbox" id="paLinkChk"> Line between the dots</label>
+          </div>
         </div>
       </div>
       <button type="button" id="coachBtn" class="hide">Coach</button>
@@ -131,7 +144,7 @@
         <li>A — recommend best shot (snaps your aim onto it)</li>
         <li>K or the Coach button — what a pro would do from here: pot, position, or play safe. Advice only, it never moves your aim</li>
         <li>G or the Ghost Ball button — flashes a wireframe cue ball where the cue ball has to be at contact, with a dot on the object ball marking the exact spot they touch. It reads your current aim to work out which pocket you're going for, so it marks the pot you're attempting, not the easiest one on the table. Sight onto it, then let it fade. Nothing appears if that ball can't be potted from where you are</li>
-        <li>V or the Parallel Aim button — parallel aiming, as two dots: one on the object ball on its far side from the pocket, one on the cue ball. Bring the two dots together and the ball drops. Like the ghost ball it reads your aim to work out which pocket you mean, but it does not fade — it stays up until you switch it off, and the dots only move when you change ball or pocket. Nothing happens if there is no pot from where you are</li>
+        <li>V or the Parallel Aim button — parallel aiming, as two dots: one on the object ball on its far side from the pocket, one on the cue ball. Bring the two dots together and the ball drops. Like the ghost ball it reads your aim to work out which pocket you mean, but it does not fade — it stays up until you switch it off, and the dots only move when you change ball or pocket. A plain on/off toggle: with no pot in front of you the dots just wait, and turn up the moment you line one up. With Cue Stick on too, the drawer gains boxes for showing how the dots are found and the line between them</li>
         <!-- Retired sight view:
         <li>V — sight view: eye-level camera behind the cue like a real stance; scroll to get down on / up off the shot, drag sideways to step around it</li>
         -->

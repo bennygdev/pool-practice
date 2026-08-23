@@ -12,6 +12,14 @@ const DOT_COLOR = 0xff2d95;
 // "this one's round the back".
 const HIDDEN_ALPHA = 0.55;
 
+// The optional "show me why" lines.
+const TRACE_POCKET = 0x00ff88;  // object ball -> pocket: where the direction comes from
+const TRACE_RADIUS = 0xff9a1f;  // the two parallel radii, centre out to each dot
+const LINK         = 0xff2d95;  // dot to dot, same magenta as the dots themselves
+// How far the pocket line's copy runs out of the cue ball. Long enough to read
+// as parallel to the green line it was copied from, short enough to stay tidy.
+const CARRY_LEN = 0.32;
+
 /**
  * Parallel aiming, cut down to the two dots it is actually about.
  *
@@ -47,7 +55,13 @@ class ParallelAim {
         this.enabled = false;
         this.signature = null;  // identity of the shot the dots describe
         this.spots = [];        // [object ball, cue ball]
+        this.lines = {};        // the optional working, by name
         this.owned = [];
+
+        // Both off by default: the plain two dots are the whole point, and the
+        // working is there for when you want to see where they came from.
+        this.showTrace = false;
+        this.showLink = false;
 
         this.build();
     }
@@ -73,12 +87,64 @@ class ParallelAim {
                                                            depthWrite: false });
             const solid = new THREE.Mesh(geometry, solidMat);
             const faint = new THREE.Mesh(geometry, faintMat);
+            // Draw order: working lines (1), then the solid dot (2) so a line
+            // crossing it can't paint over it, then the see-through dot (3) on
+            // top of everything. The solid dot still depth-tests, so putting it
+            // late does not stop a ball in front from hiding it.
+            solid.renderOrder = 2;
             faint.renderOrder = 3;
 
             this.group.add(solid, faint);
             this.spots.push({ solid, faint });
             this.owned.push(solidMat, faintMat);
         }
+
+        // The optional working. Every one of these is a single segment, so the
+        // geometry is allocated once at two vertices and rewritten in place —
+        // nothing is built or thrown away while you aim.
+        this.lines = {
+            pocket: this.buildLine(TRACE_POCKET, 0.55),
+            carry: this.buildLine(TRACE_POCKET, 0.6, true),
+            obRadius: this.buildLine(TRACE_RADIUS, 0.95),
+            cbRadius: this.buildLine(TRACE_RADIUS, 0.95),
+            link: this.buildLine(LINK, 0.85),
+        };
+    }
+
+    /** One two-vertex segment, drawn over the balls. Frustum culling is off
+        because the bounding sphere would go stale every time the endpoints
+        move, and a one-segment line is not worth culling anyway. */
+    buildLine(color, opacity, dashed = false){
+        const geometry = new THREE.BufferGeometry();
+        geometry.setAttribute('position',
+            new THREE.BufferAttribute(new Float32Array(6), 3));
+        const material = dashed
+            ? new THREE.LineDashedMaterial({ color, transparent: true, opacity,
+                                             depthTest: false, depthWrite: false,
+                                             dashSize: 0.022, gapSize: 0.016 })
+            : new THREE.LineBasicMaterial({ color, transparent: true,
+                                            opacity, depthTest: false,
+                                            depthWrite: false });
+        if (dashed){
+            // Dashes are measured along the line, so a dashed segment needs its
+            // own running-length attribute kept in step with the endpoints.
+            geometry.setAttribute('lineDistance',
+                new THREE.BufferAttribute(new Float32Array(2), 1));
+        }
+        const line = new THREE.Line(geometry, material);
+        line.renderOrder = 1;   // over the cloth, under the dots
+        line.frustumCulled = false;
+        line.visible = false;
+        this.group.add(line);
+        this.owned.push(geometry, material);
+        return line;
+    }
+
+    /** Turn one of the working overlays on or off and redraw. */
+    setOption(name, value){
+        this[name] = value;
+        this.signature = null;  // the drawing changed even if the shot didn't
+        this.update();
     }
 
     /** The pot currently being lined up, or null. Exactly the ghost mark's
@@ -96,15 +162,16 @@ class ParallelAim {
             ball, { x: -Math.sin(angle), z: -Math.cos(angle) });
     }
 
-    /** Switch the mode on, but only if there is a pot to mark right now.
-        Returns false if there isn't, so the caller can flash the button
-        rather than turning on a mode that would show nothing. */
+    /** Switch the mode on. Always allowed — this is a live overlay that comes
+        and goes with the shot by itself, so there is nothing to refuse: with no
+        pot in front of you the dots simply wait, exactly as they do when you
+        swing off one mid-session. Returns whether it found something to mark
+        straight away, only so the caller can word its log. */
     enable(){
-        const shot = this.findShot();
-        if (!shot) return false;
         this.enabled = true;
-        this.place(shot);
-        return true;
+        const shot = this.findShot();
+        if (shot) this.place(shot);
+        return !!shot;
     }
 
     disable(){
@@ -148,15 +215,55 @@ class ParallelAim {
         // ball. Standing them off the skin instead would tilt the dot-to-dot
         // line off the true aim line by the stand-off, which is the one error
         // this overlay must not have.
-        this.parkDot(0, C.x + nx * R, C.z + nz * R);
-        this.parkDot(1, Q.x - nx * R, Q.z - nz * R);
+        const obDot = { x: C.x + nx * R, z: C.z + nz * R };
+        const cbDot = { x: Q.x - nx * R, z: Q.z - nz * R };
+        this.parkDot(0, obDot);
+        this.parkDot(1, cbDot);
+
+        // The working, if it was asked for — the two dots, derived. The pocket
+        // line and the object ball's radius are collinear and point opposite
+        // ways out of the same centre, so together they read as one straight
+        // line from the pocket, through the ball, out the back to the dot:
+        // that is the first dot found. The carry line below, plus the cue
+        // ball's radius, is the same story told again at the cue ball.
+        const P = shot.objectPath[shot.objectPath.length - 1];
+        this.parkLine(this.lines.pocket, C, P, this.showTrace);
+        this.parkLine(this.lines.obRadius, C, obDot, this.showTrace);
+        // The parallel step itself: the object ball's line to the pocket,
+        // carried across to the cue ball. Dashed and in the pocket line's own
+        // green, so it reads as that line copied rather than a new one. The cue
+        // ball's dot is one radius along it — which is where that dot comes
+        // from, and the only reason the method is called parallel aiming.
+        this.parkLine(this.lines.carry, Q,
+            { x: Q.x - nx * CARRY_LEN, z: Q.z - nz * CARRY_LEN }, this.showTrace);
+        this.parkLine(this.lines.cbRadius, Q, cbDot, this.showTrace);
+        this.parkLine(this.lines.link, cbDot, obDot, this.showLink);
+
         this.group.visible = true;
     }
 
-    parkDot(i, x, z){
+    parkDot(i, p){
         const spot = this.spots[i];
-        spot.solid.position.set(x, R, z);
+        spot.solid.position.set(p.x, R, p.z);
         spot.faint.position.copy(spot.solid.position);
+    }
+
+    /** Move one segment's two ends. Everything lives at ball-centre height,
+        because that is the plane the whole method lives in. */
+    parkLine(line, a, b, visible){
+        line.visible = visible;
+        if (!visible) return;
+        const pos = line.geometry.attributes.position;
+        pos.setXYZ(0, a.x, R, a.z);
+        pos.setXYZ(1, b.x, R, b.z);
+        pos.needsUpdate = true;
+
+        const dist = line.geometry.attributes.lineDistance;
+        if (dist){
+            dist.setX(0, 0);
+            dist.setX(1, Math.hypot(b.x - a.x, b.z - a.z));
+            dist.needsUpdate = true;
+        }
     }
 
     /** What the dots depend on: which ball, into which pocket, from where.
@@ -176,6 +283,7 @@ class ParallelAim {
         for (const res of this.owned) res.dispose();
         this.owned = [];
         this.spots = [];
+        this.lines = {};
     }
 }
 

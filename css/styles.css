@@ -105,12 +105,14 @@ body{
 }
 #parallelBtn{ background-color: #46551c; }
 #parallelBtn.active{ background-color: #7d982f; }
-/* No pot to mark: the mode refuses to switch on, so the button has to say so. */
+/* Parallel Aim is a plain toggle now — it never refuses, so there is no dead
+   press left to flash for.
 #parallelBtn.deny{ animation: parallelDeny 0.45s ease-out; }
 @keyframes parallelDeny{
   0%   { background-color: #b52222; }
   100% { background-color: #46551c; }
 }
+*/
 /* Retired sight view:
 #sightBtn{ background-color: #46551c; }
 #sightBtn.active{ background-color: #7d982f; }
@@ -489,6 +491,22 @@ body.match #trainerDot{
 #elevSlider, #gapSlider{
   width: 100%;
   margin: 0;
+}
+
+/* Parallel-aim sub-section of the cue drawer: ruled off, because these
+   controls are about the dots on the balls, not about the stick. */
+#parallelSettings{
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 4px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.18);
+}
+
+.settingHead{
+  color: #ff86c4;   /* the dots' own magenta, so the tie-in is obvious */
+  font-weight: 600;
 }
 
 /* Cue-ball spin selector, bottom-right during normal play. */

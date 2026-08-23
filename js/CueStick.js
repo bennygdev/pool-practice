@@ -11,7 +11,8 @@ const BUTT_R = 0.0145;
 const TIP_GAP = 0.012;      // default resting gap between tip and ball surface
 const MIN_GAP = 0.01;       // closest the tip can address the ball (slider min)
 const MAX_GAP = 0.30;       // farthest address distance (slider max)
-const BRIDGE_BACK = 0.12;   // bridge hand sits this far behind the tip
+// Only the retired bridge-hand code uses this; kept so that code still reads.
+const BRIDGE_BACK = 0.12;   // bridge hand sat this far behind the tip
 const MAX_PULL = 0.34;      // full-power backswing
 // A stroke is cancelled when the grab never became a drag, not when it was
 // gentle — a soft tap is a shot like any other. The two guards below catch the
@@ -168,7 +169,7 @@ class CueStick {
         this.pull = 0;        // current backswing (metres, briefly negative while re-planting)
         this.tipGap = TIP_GAP; // resting tip-to-ball distance (the "bridge length")
         this.randomGap = false; // hardcore: a fresh natural distance every address
-        this.showHand = true;
+        // this.showHand = true;  // retired with the bridge hand, see buildStick
         this._addressed = false;
 
         // Manual-cue mode: the camera flies free and the stick is aimed by
@@ -214,6 +215,10 @@ class CueStick {
         this.gapSlider.addEventListener('input', () => {
             this.setGap(Number(this.gapSlider.value) / 100);
         });
+        /* Retired to make room for the parallel-aim section of the drawer.
+           randomGap keeps its field and its code paths, pinned false, so the
+           cue distance is always the slider's. The bridge hand went further:
+           the hand itself is gone, not just its checkbox — see buildStick.
         const randChk = document.getElementById('gapRandChk');
         randChk.addEventListener('change', () => {
             this.randomGap = randChk.checked;
@@ -225,6 +230,7 @@ class CueStick {
         bridgeChk.addEventListener('change', () => {
             this.showHand = bridgeChk.checked;
         });
+        */
 
         // Capture-phase on window so a grab of the stick wins over the
         // OrbitControls listeners on the canvas (stopPropagation keeps the
@@ -263,9 +269,11 @@ class CueStick {
         this.proxy.position.z = STICK_LEN / 2;
         this.stick.add(this.proxy);
 
-        // Closed-bridge hand: a fist the shaft slides through. It lives on
-        // the pitch group (not the stick), so it stays planted during the
-        // backswing and stroke like a real bridge hand.
+        /* Closed-bridge hand (retired along with its checkbox): a fist the
+           shaft slid through. It lived on the pitch group (not the stick), so
+           it stayed planted during the backswing and stroke like a real bridge
+           hand. Nothing builds it now, so `this.hand` no longer exists — see
+           the matching block in update() before bringing it back.
         this.hand = new THREE.Group();
         const skin = new THREE.MeshStandardMaterial({ color: 0xc98d64, roughness: 0.85, metalness: 0 });
         const palm = new THREE.Mesh(new THREE.SphereGeometry(0.03, 16, 12), skin);
@@ -281,6 +289,7 @@ class CueStick {
         thumb.castShadow = true;
         this.hand.add(thumb);
         this.pitch.add(this.hand);
+        */
     }
 
     /** A believable spread of where the bridge hand naturally lands. */
@@ -573,12 +582,13 @@ class CueStick {
         const surf = Math.sqrt(Math.max(Ball.RADIUS * Ball.RADIUS - cx * cx - cy * cy, 1e-6));
         this.stick.position.set(cx, cy, surf + this.tipGap + this.pull);
 
-        // Bridge hand planted behind the resting tip; the stick slides
-        // through it during the backswing and stroke.
+        /* Bridge hand planted behind the resting tip; the stick slid through
+           it during the backswing and stroke. Retired with its checkbox.
         this.hand.visible = this.showHand;
         if (this.showHand) {
             this.hand.position.set(cx, cy - 0.02, surf + this.tipGap + BRIDGE_BACK);
         }
+        */
 
         // Elevation needed to clear everything from that contact. The clamp
         // above guarantees this never exceeds max(slider, the type's cap).
