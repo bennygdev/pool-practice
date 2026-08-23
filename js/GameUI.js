@@ -28,7 +28,8 @@ class GameUI{
     this.show('placeBallBtn');
     this.show('cueBtn');
     this.show('ghostBtn');
-    this.show('sightBtn');
+    this.show('parallelBtn');
+    // Retired sight view: this.show('sightBtn');
     this.show('coachBtn');
     this.show('catalogBtn');
     this.show('templatesBtn');
@@ -47,7 +48,8 @@ class GameUI{
     this.show('exitBtn');
     this.show('cueBtn');
     this.show('ghostBtn');
-    this.show('sightBtn');
+    this.show('parallelBtn');
+    // Retired sight view: this.show('sightBtn');
     this.show('coachBtn');
     // Free look touches nothing, so it stays available all match — walk round
     // the table on the AI's turn, or while the balls are still rolling.
@@ -89,7 +91,7 @@ class GameUI{
   hideAllHud(){
     ['gamelog', 'help', 'exitBtn', 'playBtn', 'clearBtn', 'modeBtn', 'freecamBtn',
      'placeBallBtn',
-     'cueBtn', 'ghostBtn', 'sightBtn', 'catalogBtn', 'templatesBtn', 'lessonBtn',
+     'cueBtn', 'ghostBtn', 'parallelBtn', 'catalogBtn', 'templatesBtn', 'lessonBtn',
      'timedBtn',
      'coachBtn', 'coachPanel', 'ballCatalog', 'templatesMenu',
      'mobileControls', 'spinControl',

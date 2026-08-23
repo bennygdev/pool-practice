@@ -1,6 +1,7 @@
 import { GameUI } from './GameUI.js';
 import { AimAssist } from './AimAssist.js';
 import { GhostBall } from './GhostBall.js';
+import { ParallelAim } from './ParallelAim.js';
 import { ShotAdvisor } from './ShotAdvisor.js';
 import { FreeCam } from './FreeCam.js';
 import { SpinControl } from './SpinControl.js';
@@ -24,6 +25,9 @@ class GameState{
       // Ghost cue ball: a one-press contact mark that fades on its own. Its own
       // scene group, so the aim assist's clear() calls leave it alone.
       this.ghostBall = new GhostBall(game);
+      // Parallel aiming: the same shot the ghost mark reads, shown as the two
+      // contact dots and nothing else — and left up rather than faded out.
+      this.parallelAim = new ParallelAim(game);
       // The shot brain, shared by the AI opponent and the player's coach —
       // built before MatchManager so the AI it creates can reach it.
       this.advisor = new ShotAdvisor(game);
@@ -43,7 +47,7 @@ class GameState{
       // version of the match's isBreak, and what unlocks the 150% power bar.
       this.breakPending = false;
       this.placeMode = false;   // ball-setup drawer + drag-any-ball camera
-      this._sightBeforeCam = false; // sight view to re-enter when the camera lands
+      // this._sightBeforeCam = false; // retired with sight view, below
       this.templatesOpen = false;
       // Lesson mode: a miss rewinds the table to the state before the shot; a
       // pot lets you carry on. A toggle covering all of free practice.
@@ -116,8 +120,11 @@ class GameState{
       // this._trainerShot = null;
       // this._trainerBall = null;
       // this._trainerCooldown = 0;
-      // IRL sight view: the orbit camera pinned at head height behind the cue
-      // ball with a human-eye FOV, mimicking being down on the shot.
+      document.getElementById('parallelBtn').onclick = this.toggleParallelAim.bind(this);
+
+      /* IRL sight view (retired): the orbit camera pinned at head height behind
+         the cue ball with a human-eye FOV, mimicking being down on the shot.
+         Parallel Aim took over its button slot and the V key.
       this.sightView = false;
       this.sightStance = 0.35;  // 0 = chin on the cue, 1 = standing upright
       this._savedView = null;
@@ -130,6 +137,7 @@ class GameState{
           this.sightStance - Math.sign(evt.deltaY) * 0.07));
         this.applySightStance();
       }, { passive: false, capture: true });
+      */
 
       document.getElementById('modeBtn').onclick = this.toggleMode.bind(this);
       document.getElementById('freecamBtn').onclick = this.toggleFreeCam.bind(this);
@@ -202,12 +210,16 @@ class GameState{
     /** Hand the camera to FreeCam in `mode` and swap the aiming HUD for the
         fly pad. Shared by free look, ball placement and the setup drawer. */
     enterCam(mode){
-      // Flying and a pinned eye-level camera don't mix — step out of the sight
-      // view, and step back into it when the camera comes home.
+      /* Flying and a pinned eye-level camera don't mix — step out of the sight
+         view, and step back into it when the camera comes home. (Retired.)
       if (!this.freeCam.enabled){
         this._sightBeforeCam = this.sightView;
         if (this.sightView) this.toggleSightView();
       }
+      */
+      // Parallel aim needs no such handling: there's no shot to read while the
+      // camera is flying, so its dots go down on their own and come back when
+      // the camera lands.
       this.aimAssist.clear();
       this.freeCam.enable(mode);
       this.ui.show('freecamControls');
@@ -226,8 +238,9 @@ class GameState{
       this.ui.show('mobileControls');
       this.ui.show('spinControl');
       if (this.cueStick.enabled) this.ui.show('cuePanel');
-      if (this._sightBeforeCam && !this.sightView) this.toggleSightView();
-      this._sightBeforeCam = false;
+      // Retired with sight view:
+      // if (this._sightBeforeCam && !this.sightView) this.toggleSightView();
+      // this._sightBeforeCam = false;
     }
 
     /** Land the camera, whichever mode is flying it — the Esc key's door, and
@@ -503,12 +516,54 @@ class GameState{
       }
     }
 
-    /** IRL sight view: lock the orbit camera at head height behind the cue
-        ball, looking down the aim line with a human-eye FOV (~32° vertical,
-        about what a monitor subtends at arm's length — so cut angles read
-        the same as they do at a real table). Horizontal drag still swings
-        the aim (that's your feet stepping around the shot); the scroll
-        wheel raises/lowers the stance between chin-on-the-cue and standing. */
+    /** Parallel aiming, as two dots and nothing else: one on the object ball,
+        one radius from its centre pointing straight AWAY from the pocket — the
+        patch that has to be struck — and one on the cue ball, the same radius
+        laid the opposite way round its own centre, the patch that has to
+        arrive there. Bring the two together and the ball drops.
+
+        It reads the pot off your current aim exactly as the ghost mark does,
+        so both features always describe the same shot. Unlike the ghost mark
+        it stays up: this is a mode you shoot underneath, not a flash you sight
+        onto and lose. Switching it ON is refused when there's no pot from here
+        — a mode that shows nothing just looks broken, so the button flashes
+        red instead, the same answer a dead Ghost Ball press gives. */
+    toggleParallelAim(){
+      const btn = document.getElementById('parallelBtn');
+
+      if (this.parallelAim.enabled){
+        this.stopParallelAim();
+        this.ui.log('Parallel aim off');
+        return;
+      }
+
+      if (!this.parallelAim.enable()){
+        btn.classList.remove('deny');
+        void btn.offsetWidth; // reflow, so a repeat press replays the flash
+        btn.classList.add('deny');
+        return;
+      }
+
+      btn.classList.add('active');
+      this.ui.log('Parallel aim — bring the two dots together to pot. They stay up until you switch them off');
+    }
+
+    /** Mode off and button dark. Shared by the toggle and by leaving the
+        table, which must not leave a lit button behind. */
+    stopParallelAim(){
+      this.parallelAim.disable();
+      document.getElementById('parallelBtn').classList.remove('active');
+    }
+
+    /* ---------- IRL sight view (retired) ----------
+       Replaced by Parallel Aim above, which took over its button and the V key.
+       It locked the orbit camera at head height behind the cue ball, looking
+       down the aim line with a human-eye FOV (~32° vertical, about what a
+       monitor subtends at arm's length — so cut angles read the same as they do
+       at a real table). Horizontal drag still swung the aim (your feet stepping
+       around the shot); the scroll wheel raised/lowered the stance between
+       chin-on-the-cue and standing.
+
     toggleSightView(){
       const btn = document.getElementById('sightBtn');
       const cam = this.game.camera;
@@ -545,9 +600,10 @@ class GameState{
       }
     }
 
-    /** Pin the orbit distance/polar so the eye sits where a player's head
-        would for the current stance: low = eye just above the cue looking
-        down its length, high = standing over the shot. */
+    Pinned the orbit distance/polar so the eye sat where a player's head would
+    for the current stance: low = eye just above the cue looking down its
+    length, high = standing over the shot.
+
     applySightStance(){
       const t = this.sightStance;
       const h  = 0.12 + 0.48 * t;  // eye height above the cue ball (m)
@@ -557,6 +613,7 @@ class GameState{
       c.minDistance = c.maxDistance = dist;
       c.minPolarAngle = c.maxPolarAngle = Math.acos(h / dist);
     }
+    ---------- end of retired sight view ---------- */
 
     /** Expand/collapse the cue-settings drawer (header stays tappable). */
     toggleCuePanelDrawer(){
@@ -928,7 +985,8 @@ class GameState{
       if (this.templatesOpen) this.closeTemplates();
       if (this.cueStick.manualAim) this.setManualCue(false);
       this.leaveCam();
-      if (this.sightView) this.toggleSightView();
+      // if (this.sightView) this.toggleSightView(); // retired with sight view
+      this.stopParallelAim();
       this.matchManager.abort();
       this.cancelCharge();
       this.hideAdvice();
@@ -997,7 +1055,7 @@ class GameState{
           this.showGhostBall();
           break;
         case 'KeyV':
-          this.toggleSightView();
+          this.toggleParallelAim();
           break;
         case 'KeyL':
           this.toggleLesson();
@@ -1358,6 +1416,9 @@ class GameState{
       this.hideAdvice(); // the advice was for the position you just left
       this.aimAssist.clear();
       this.ghostBall.clear();
+      // The dots go down with the shot but the mode stays on — they come back
+      // on the next position, which is the point of leaving them switched on.
+      this.parallelAim.hide();
       this.breakPending = false; // the rack has been hit; back to normal power
       this.game.strikeCueball(strength, elevation);
       // Practice: recentre the cue-ball spin for the next shot, the way the
@@ -1527,6 +1588,7 @@ class GameState{
       if (this.coach && this.state === 'playing') this.updateShotCoach();
       this.matchManager.update(dt);
       this.ghostBall.update(dt);
+      this.parallelAim.update();
       this.updateLesson(dt);
     }
 }

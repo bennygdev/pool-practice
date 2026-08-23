@@ -103,8 +103,18 @@ body{
   0%   { background-color: #b52222; }
   100% { background-color: #20707d; }
 }
+#parallelBtn{ background-color: #46551c; }
+#parallelBtn.active{ background-color: #7d982f; }
+/* No pot to mark: the mode refuses to switch on, so the button has to say so. */
+#parallelBtn.deny{ animation: parallelDeny 0.45s ease-out; }
+@keyframes parallelDeny{
+  0%   { background-color: #b52222; }
+  100% { background-color: #46551c; }
+}
+/* Retired sight view:
 #sightBtn{ background-color: #46551c; }
 #sightBtn.active{ background-color: #7d982f; }
+*/
 
 /* ---------- Ball-setup catalogue drawer ---------- */
 
