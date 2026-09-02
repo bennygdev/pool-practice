@@ -393,6 +393,24 @@ class Game {
         this.loadGLTF();
 
         this.createBalls();
+
+        this.initPocketCapture();
+    }
+
+    /** Velocity-independent pocket capture. Runs on every 1/480 s physics
+        substep (not per rendered frame, where a full-power ball skips ~15 cm at
+        a time), steering any ball whose centre is over a pocket throat down into
+        the hole. Without it, fast balls reach the back of the pocket before they
+        have dropped and bounce back onto the table — obvious pots "flying out".
+        Pocket geometry (centres/radius) lives on the table and is swapped with
+        the mode, so this always reads the current layout. */
+    initPocketCapture(){
+        this.world.addEventListener('postStep', () => {
+            const centers = this.table.pocketCenters;
+            const radius = this.table.pocketRadius;
+            for (const ball of this.balls) ball.pocketCapture(centers, radius);
+            if (this.lagBall.onTable) this.lagBall.pocketCapture(centers, radius);
+        });
     }
 
     setEnvironment() {

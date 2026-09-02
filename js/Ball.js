@@ -234,6 +234,41 @@ class Ball{
         }
     }
 
+    /** Pocket capture. Called every physics substep (from Game's postStep hook),
+        not once per rendered frame like update() — a full-power ball leaps ~15 cm
+        between frames and would skip clean over the pocket, and the raw solver
+        lets a fast ball reach the back of the pocket while still at bed height and
+        rebound onto the table (the "obvious pot that flew out"). Once a ball's
+        centre is over a pocket throat it is going in, so cap the speed that would
+        carry it into the far jaw — keeping its heading, so an angled entry still
+        curves in — and give it a downward nudge to commit it to the drop. The
+        existing y < -RADIUS test in update() then does the actual potting. */
+    pocketCapture(centers, radius){
+        if (this.fallen) return;
+        const body = this.rigidBody;
+        const p = body.position;
+        if (p.y > Ball.RADIUS * 1.5) return; // hopping / already dropping — leave it
+
+        const v = body.velocity;
+        const horiz = Math.hypot(v.x, v.z);
+        // A near-stationary ball (a placed/dragged ball, or one trickling in with
+        // no energy to fly out) is left to the ordinary physics; only balls
+        // actually moving across a mouth need rescuing from the rebound.
+        if (horiz < 0.15) return;
+
+        let over = false;
+        const rSq = radius * radius;
+        for (const c of centers){
+            const dx = p.x - c.x, dz = p.z - c.z;
+            if (dx * dx + dz * dz < rSq){ over = true; break; }
+        }
+        if (!over) return;
+
+        const CAP = 1.2;                                   // m/s across the mouth: too slow to rattle out
+        if (horiz > CAP){ const s = CAP / horiz; v.x *= s; v.z *= s; }
+        if (v.y > -0.4) v.y = -0.4;                        // make sure it sinks, not skates the lip
+    }
+
     /** Constant cloth rolling resistance plus drilling friction. The linear
         slow-down scales v and the matching rolling spin together so the
         floor-contact friction doesn't fight it; separately, any spin that

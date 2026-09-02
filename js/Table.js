@@ -238,9 +238,27 @@ class Table{
     }
 
     createRigidBodies(params){
+        // Shared by the hole rigid bodies and the pocket-capture test in Game.
+        this.pocketRadius = params.pocketRadius;
+        this.pocketCenters = this.pocketPositions();
+
         this.felt = this.createFelt();
         this.holes = this.createHoles(params.pocketRadius);
         this.walls = this.createWalls(params.longWallHalf, params.shortWallHalf);
+    }
+
+    /** Centres of the six pockets in the table plane (4 corners + 2 middles).
+        The mouths sit just outside the playing surface, which is why the corner
+        centres clear the rail corners and the middles clear the long rail. */
+    pocketPositions(){
+        const cx = Table.LENGTH / 2 + 0.015;
+        const cz = Table.WIDTH / 2 + 0.015;
+        const mz = Table.WIDTH / 2 + 0.048;
+        return [
+            { x:  cx, z: -cz }, { x: -cx, z: -cz },  // -z corners
+            { x:   0, z: -mz }, { x:   0, z:  mz },   // middles
+            { x:  cx, z:  cz }, { x: -cx, z:  cz },   // +z corners
+        ];
     }
 
     /** Swap the pocket/cushion rigid bodies for the given mode's layout. */
@@ -279,22 +297,12 @@ class Table{
     }
 
     createHoles(radius){
-        const corner = { x: Table.LENGTH/2 + 0.015, z: Table.WIDTH/2 + 0.015, PIby4: Math.PI/4  }
-        const middleZ = Table.WIDTH/2 + 0.048;
+        // One rotation per centre in pocketPositions() order: the two -z
+        // corners, the two middles, then the two +z corners.
+        const PIby4 = Math.PI / 4;
+        const rotations = [PIby4, -PIby4, 0, Math.PI, 3 * PIby4, -3 * PIby4];
 
-        const holes = [
-            //corners of -z table side
-            new Hole(corner.x, 0, -corner.z,  corner.PIby4, radius),
-            new Hole(-corner.x, 0, -corner.z, -corner.PIby4, radius),
-            //middle holes
-            new Hole(0, 0, -middleZ, 0, radius),
-            new Hole(0, 0,  middleZ, Math.PI, radius),
-            //corners of +z table side
-            new Hole( corner.x, 0, corner.z,  3 * corner.PIby4, radius ),
-            new Hole(-corner.x, 0, corner.z, -3 * corner.PIby4, radius )
-        ];
-
-        return holes;
+        return this.pocketCenters.map((c, i) => new Hole(c.x, 0, c.z, rotations[i], radius));
     }
 
     createWalls(longHalf, shortHalf){
