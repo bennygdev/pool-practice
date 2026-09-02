@@ -220,14 +220,23 @@ class Ball{
         return mesh;
     };
  
+    /** Physics-model advance: the constant cloth braking. Runs once per FIXED
+        physics substep (from Game's step loop), NOT per rendered frame — so the
+        distance a ball rolls is decided by simulated time alone and no longer
+        drifts with the frame rate or a lag spike. dt is always the fixed step. */
+    stepPhysics(dt){
+        if (this.fallen) return;
+        this.applyRollingResistance(dt);
+    }
+
+    /** Per-frame visual sync: copy the body pose onto the mesh and catch drops.
+        No physics here — see stepPhysics. */
     update(dt){
         if (this.fallen) return;
 
-        this.applyRollingResistance(Math.min(dt || 1 / 60, 0.05));
-
         this.mesh.position.copy(this.rigidBody.position);
         this.mesh.quaternion.copy(this.rigidBody.quaternion);
-      
+
         // Has the ball fallen into a hole?
         if (this.rigidBody.position.y < -Ball.RADIUS && !this.fallen) {
           this.onEnterHole();

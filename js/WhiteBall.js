@@ -241,12 +241,12 @@ class WhiteBall extends Ball{
         return new THREE.Mesh(geometry, material);
     }
 
-    update(dt) {
-        super.update(dt);
-
-        const step = Math.min(dt || 1 / 60, 0.05);
-
-        this.applyVisualSpin(step);
+    /** Physics-model advance for the cue ball. Runs once per FIXED physics
+        substep (from Game's step loop) alongside the base cloth braking, so
+        spin erosion and follow/draw play out on simulated time — identical at
+        any frame rate, unaffected by lag. dt is always the fixed step. */
+    stepPhysics(dt){
+        super.stepPhysics(dt);
 
         // Cloth sliding friction pulls the spin ratio toward natural roll (1)
         // while the cue travels — this is what makes draw fade with distance
@@ -257,14 +257,22 @@ class WhiteBall extends Ball{
             const v = this.rigidBody.velocity;
             const speed = Math.hypot(v.x, v.z);
             if (speed > 0.05){
-                const erode = this.SLIP_DECEL * step / speed;
+                const erode = this.SLIP_DECEL * dt / speed;
                 this.spinRatio = this.spinRatio < 1
                     ? Math.min(1, this.spinRatio + erode)
                     : Math.max(1, this.spinRatio - erode);
             }
         }
 
-        this.updateFollowDraw(step);
+        this.updateFollowDraw(dt);
+    }
+
+    update(dt) {
+        super.update(dt);
+
+        // Visual-only spin overlay, kept per rendered frame (clamped like before
+        // so a long-hidden tab doesn't strobe the texture on return).
+        this.applyVisualSpin(Math.min(dt || 1 / 60, 0.05));
 
         //update the aiming guides if we're not moving
         if (this.rigidBody.sleepState == CANNON.Body.SLEEPING) {

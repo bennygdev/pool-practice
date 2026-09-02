@@ -344,6 +344,7 @@ class Game {
         // Small fixed step so a full-power cue ball (~11 m/s) moves less than one
         // ball radius per step — prevents tunnelling through balls and cushions.
         w.fixedTimeStep = 1.0 / 480.0; // seconds
+        this.physicsAccumulator = 0;   // leftover real time between fixed steps
 
         this.setCollisionBehaviour(w);
 
@@ -556,10 +557,23 @@ class Game {
         }
         if (this.helper) this.helper.update();
         this.gameState.update(dt);
-        // Advance the simulation by real elapsed time using fixed substeps,
-        // so physics speed is independent of the display refresh rate. At the
-        // 1/480 step, 30 substeps keeps up with real time down to ~16fps.
-        this.world.step(this.world.fixedTimeStep, dt, 30);
+        // Advance physics in whole fixed substeps via our own accumulator, so a
+        // shot plays out identically no matter the frame rate or a lag spike.
+        // Cannon's own (dt, maxSubSteps) form was discarding un-simulated time on
+        // slow frames (accumulator %= dt, plus a 2ms wall-clock bail-out), which
+        // is why the same lag returned a different distance every time. Each
+        // substep also advances the cloth/spin model (ball.stepPhysics) so that
+        // is frame-rate independent too. dt is clamped so a long-hidden tab
+        // doesn't try to simulate seconds of physics in one catch-up frame.
+        const FIXED = this.world.fixedTimeStep;
+        this.physicsAccumulator += Math.min(dt, 0.1);
+        while (this.physicsAccumulator >= FIXED) {
+            this.world.step(FIXED);
+            for (const ball of this.balls) ball.stepPhysics(FIXED);
+            if (this.lagBall.onTable) this.lagBall.stepPhysics(FIXED);
+            this.physicsAccumulator -= FIXED;
+        }
+        // Per-frame visual sync only (mesh pose, spin overlay, aiming guides).
         this.balls.forEach(ball => ball.update(dt));
         if (this.lagBall.onTable) this.lagBall.update(dt);
         this.renderer.render(this.scene, this.camera);
