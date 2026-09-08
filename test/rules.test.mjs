@@ -1,0 +1,195 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { NineBallRules, EightBallRules, lowestOnTable, tableView, rackSpacing } from '../js/Rules.js';
+
+const R = 0.05715 / 2;
+const FOOT = 2.7432 / 4;
+const { S, ROW } = rackSpacing(R);
+const near = (a, b, eps = 1e-9) => Math.abs(a - b) < eps;
+
+/** A table view with the `on` balls still up, for a game racking `ids`. */
+const table = (on, ids) => ids.map(id => ({ id, onTable: on.includes(id) }));
+const NINE = [1, 2, 3, 4, 5, 6, 7, 8, 9];
+
+/** A shot context with quiet defaults; each case overrides what it cares about. */
+const shot = (over = {}) => ({
+  shooter: 'player', potted: [], scratch: false, firstContact: null,
+  railAfter: false, breakRailBalls: new Set(), wasBreak: false, snapshot: null, table: null,
+  ...over,
+});
+
+test('tableView keeps object balls only, as {id, onTable}', () => {
+  const balls = [{ id: 0, onTable: true }, { id: 1, onTable: true },
+                 { id: 9, onTable: false }, { id: -1, onTable: false }];
+  assert.deepEqual(tableView(balls), [{ id: 1, onTable: true }, { id: 9, onTable: false }]);
+});
+
+test('lowestOnTable picks the smallest id still up', () => {
+  assert.equal(lowestOnTable(NINE, table([3, 9, 5], NINE)), 3);
+  assert.equal(lowestOnTable(NINE, table([], NINE)), null);
+});
+
+test('9-ball racks a diamond: 1 at the apex on the foot spot, 9 in the middle, 2-8 shuffled', () => {
+  const rules = new NineBallRules();
+  const { spots, ids } = rules.layout(R, FOOT);
+  assert.equal(spots.length, 9);
+  assert.equal(ids.length, 9);
+  assert.equal(ids[0], 1);
+  assert.equal(ids[4], 9);
+  assert.deepEqual([...ids].sort((a, b) => a - b), NINE);
+  assert.ok(near(spots[0].x, FOOT) && near(spots[0].z, 0));
+  // second row: one row back, half a ball either side of the centre line
+  assert.ok(near(spots[1].x, FOOT + ROW) && near(spots[1].z, -S / 2));
+  assert.ok(near(spots[2].x, FOOT + ROW) && near(spots[2].z, S / 2));
+  // the 9's slot is the middle of the third row
+  assert.ok(near(spots[4].x, FOOT + 2 * ROW) && near(spots[4].z, 0));
+  // the back ball sits on the centre line four rows back
+  assert.ok(near(spots[8].x, FOOT + 4 * ROW) && near(spots[8].z, 0));
+});
+
+test('9-ball: the lowest ball is the only target and the next lowest follows it', () => {
+  const rules = new NineBallRules();
+  const t = table([2, 5, 9], NINE);
+  assert.deepEqual(rules.targets('player', t), [2]);
+  assert.deepEqual(rules.nextTargets('player', t, 2), [5]);
+  assert.deepEqual(rules.nextTargets('player', t, 9), []);
+  assert.deepEqual(rules.practiceTargets(t), [2]);
+  assert.deepEqual(rules.practiceNextTargets(t, 2), [5]);
+  assert.deepEqual(rules.beforeShot('player', t), { lowest: 2 });
+  assert.equal(rules.tableOpen('ai', true), true);
+  assert.equal(rules.tableOpen('ai', false), false);
+  assert.deepEqual(rules.targets('player', table([], NINE)), []);
+});
+
+test('9-ball hud: next ball and potted list', () => {
+  const rules = new NineBallRules();
+  assert.deepEqual(rules.hud('player', table([3, 4, 9], NINE)),
+                   { next: 3, potted: [1, 2, 5, 6, 7, 8] });
+});
+
+test('9-ball verdicts', () => {
+  const rules = new NineBallRules();
+  const snap = { lowest: 1 };
+  const legal = over => rules.judge(shot({ firstContact: 1, snapshot: snap, ...over }));
+  let v;
+
+  // a legal pot keeps the turn
+  v = legal({ potted: [1] });
+  assert.equal(v.foul, null); assert.equal(v.keepTurn, true); assert.equal(v.end, null);
+  // a dry shot that reaches a rail passes the turn
+  v = legal({ railAfter: true });
+  assert.equal(v.foul, null); assert.equal(v.keepTurn, false);
+  // a dry shot with no rail is a foul
+  v = legal({});
+  assert.match(v.foul, /cushion/);
+  // wrong ball first, even if it pots
+  v = rules.judge(shot({ firstContact: 3, snapshot: snap, potted: [3] }));
+  assert.match(v.foul, /wrong ball first/); assert.equal(v.keepTurn, false);
+  // hit nothing
+  v = rules.judge(shot({ snapshot: snap }));
+  assert.match(v.foul, /hit nothing/);
+  // a scratch is a foul even with a pot; a 9 that fell goes back up, other balls stay down
+  v = legal({ potted: [1, 9], scratch: true });
+  assert.match(v.foul, /cue ball/); assert.deepEqual(v.respot, [9]); assert.equal(v.end, null);
+  v = legal({ potted: [1, 4], scratch: true });
+  assert.deepEqual(v.respot, []);
+  // a legal 9 wins, by combination too
+  v = legal({ potted: [9] });
+  assert.deepEqual(v.end, { winner: 'shooter', detail: 'You potted the 9 ball.' });
+  v = rules.judge(shot({ shooter: 'ai', firstContact: 1, snapshot: snap, potted: [1, 9] }));
+  assert.deepEqual(v.end, { winner: 'shooter', detail: 'The AI potted the 9 ball.' });
+  // the break: a pot or four balls to a cushion makes it legal
+  v = legal({ wasBreak: true, potted: [3] });
+  assert.equal(v.foul, null); assert.equal(v.keepTurn, true);
+  v = legal({ wasBreak: true, breakRailBalls: new Set([2, 3, 4, 5]), railAfter: true });
+  assert.equal(v.foul, null); assert.equal(v.keepTurn, false);
+  v = legal({ wasBreak: true, breakRailBalls: new Set([2, 3, 4]), railAfter: true });
+  assert.match(v.foul, /four balls/);
+  // the 9 on the break wins
+  v = legal({ wasBreak: true, potted: [9] });
+  assert.equal(v.end.winner, 'shooter'); assert.match(v.end.detail, /on the break/);
+  // a 9 potted on a foul never wins
+  v = rules.judge(shot({ firstContact: 2, snapshot: snap, potted: [9] }));
+  assert.equal(v.end, null); assert.deepEqual(v.respot, [9]);
+});
+
+const FIFTEEN = [...Array(15)].map((_, i) => i + 1);
+
+test('8-ball racks a triangle with the 8 in the middle and mixed back corners', () => {
+  const rules = new EightBallRules();
+  const { spots, ids } = rules.layout(R, FOOT);
+  assert.equal(spots.length, 15);
+  assert.equal(ids.length, 15);
+  assert.deepEqual([...ids].sort((a, b) => a - b), FIFTEEN);
+  assert.equal(ids[4], 8);                                     // middle of the third row
+  const corners = [ids[10], ids[14]].map(id => id < 8 ? 'solid' : 'stripe');
+  assert.deepEqual(corners.sort(), ['solid', 'stripe']);        // one of each, either way round
+  assert.ok(near(spots[0].x, FOOT) && near(spots[0].z, 0));    // apex on the foot spot
+  assert.ok(near(spots[10].x, FOOT + 4 * ROW) && near(spots[10].z, -2 * S));
+  assert.ok(near(spots[14].x, FOOT + 4 * ROW) && near(spots[14].z, 2 * S));
+});
+
+test('8-ball targets: open table, then the group, then the 8', () => {
+  const rules = new EightBallRules();
+  assert.deepEqual(rules.targets('player', table(FIFTEEN, FIFTEEN)), FIFTEEN.filter(id => id !== 8));
+  assert.equal(rules.tableOpen('ai', false), true);
+  rules.groups = { player: 'solid', ai: 'stripe' };
+  assert.equal(rules.tableOpen('ai', false), false);
+  assert.deepEqual(rules.targets('player', table([1, 2, 8, 9], FIFTEEN)), [1, 2]);
+  assert.deepEqual(rules.targets('ai', table([1, 2, 8, 9], FIFTEEN)), [9]);
+  assert.deepEqual(rules.targets('player', table([8, 9], FIFTEEN)), [8]);
+  assert.deepEqual(rules.beforeShot('player', table([8, 9], FIFTEEN)), { onEight: true });
+  assert.deepEqual(rules.beforeShot('player', table([1, 8, 9], FIFTEEN)), { onEight: false });
+  // next targets: the rest of the group, then the 8 once it is cleared, nothing after the 8
+  assert.deepEqual(rules.nextTargets('player', table([1, 2, 8, 9], FIFTEEN), 1), [2]);
+  assert.deepEqual(rules.nextTargets('player', table([1, 8, 9], FIFTEEN), 1), [8]);
+  assert.deepEqual(rules.nextTargets('player', table([8, 9], FIFTEEN), 8), []);
+  // a practice run-out has no groups: everything is a target, the 8 included
+  assert.deepEqual(rules.practiceTargets(table([1, 8, 9], FIFTEEN)), [1, 8, 9]);
+  assert.deepEqual(rules.practiceNextTargets(table([1, 8, 9], FIFTEEN), 1), [8, 9]);
+  assert.deepEqual(rules.hud('player', table([1, 8, 9], FIFTEEN)),
+                   { group: 'solid', potted: [2, 3, 4, 5, 6, 7, 10, 11, 12, 13, 14, 15] });
+  rules.reset();
+  assert.deepEqual(rules.groups, { player: null, ai: null });
+});
+
+test('8-ball verdicts match the old match manager branch for branch', () => {
+  const rules = new EightBallRules();
+  const open = { onEight: false };
+  let v;
+  // the 8 ends the game three ways
+  v = rules.judge(shot({ potted: [8], firstContact: 1, snapshot: open }));
+  assert.deepEqual(v.end, { winner: 'opponent', detail: 'You potted the 8 ball too early.' });
+  v = rules.judge(shot({ potted: [8], firstContact: 8, scratch: true, snapshot: { onEight: true } }));
+  assert.deepEqual(v.end, { winner: 'opponent', detail: 'You sank the 8 ball but scratched with it.' });
+  v = rules.judge(shot({ shooter: 'ai', potted: [8], firstContact: 8, snapshot: { onEight: true } }));
+  assert.deepEqual(v.end, { winner: 'shooter', detail: 'The AI cleared up and sank the 8 ball.' });
+  // the three fouls
+  assert.equal(rules.judge(shot({ scratch: true, firstContact: 1, snapshot: open })).foul, 'cue ball potted');
+  assert.equal(rules.judge(shot({ snapshot: open })).foul, 'the cue ball hit nothing');
+  assert.equal(rules.judge(shot({ firstContact: 8, snapshot: open })).foul, 'wrong ball first (the 8)');
+  // the break: a pot keeps the turn and leaves the table open; a dry break passes
+  v = rules.judge(shot({ wasBreak: true, potted: [3], firstContact: 1, snapshot: open }));
+  assert.equal(v.keepTurn, true); assert.deepEqual(rules.groups, { player: null, ai: null });
+  assert.ok(v.log.includes('Balls off the break — shoot again, table still open'));
+  v = rules.judge(shot({ wasBreak: true, firstContact: 1, snapshot: open }));
+  assert.equal(v.keepTurn, false); assert.equal(v.foul, null);
+  // open table: a dry shot passes, the first pot claims a group
+  v = rules.judge(shot({ firstContact: 1, snapshot: open }));
+  assert.equal(v.keepTurn, false); assert.equal(v.foul, null);
+  v = rules.judge(shot({ shooter: 'ai', potted: [12], firstContact: 12, snapshot: open }));
+  assert.equal(v.keepTurn, true); assert.deepEqual(rules.groups, { player: 'solid', ai: 'stripe' });
+  assert.ok(v.log.includes('The AI is on stripes'));
+  // groups set: wrong group first fouls, own ball keeps, opponent's ball stays down and passes
+  assert.equal(rules.judge(shot({ firstContact: 9, snapshot: open })).foul, 'wrong ball first (the 9)');
+  v = rules.judge(shot({ potted: [2], firstContact: 2, snapshot: open }));
+  assert.equal(v.keepTurn, true); assert.equal(v.foul, null);
+  assert.ok(v.log.includes('Nice — shoot again'));
+  v = rules.judge(shot({ potted: [9], firstContact: 2, snapshot: open }));
+  assert.equal(v.keepTurn, false); assert.equal(v.foul, null);
+  assert.ok(v.log.some(l => l.includes("the AI's 9 ball")));
+  // on the 8: only the 8 may be struck first
+  assert.equal(rules.judge(shot({ firstContact: 9, snapshot: { onEight: true } })).foul, 'wrong ball first (the 9)');
+  v = rules.judge(shot({ firstContact: 8, snapshot: { onEight: true } }));
+  assert.equal(v.foul, null); assert.equal(v.keepTurn, false);
+});

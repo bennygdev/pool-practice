@@ -55,6 +55,7 @@
       </div>
       <button type="button" id="coachBtn" class="hide">Coach</button>
       <button type="button" id="playBtn" class="hide">Play 8-ball</button>
+      <button type="button" id="play9Btn" class="hide">Play 9-ball</button>
       <button type="button" id="clearBtn" class="hide">Clear table</button>
       <button type="button" id="catalogBtn" class="hide">Balls</button>
       <button type="button" id="templatesBtn" class="hide">Templates</button>
@@ -91,6 +92,11 @@
 
     <div id="difficultyMenu" class="menu hide">
       <h1>AI Difficulty</h1>
+      <div id="gameChoice">
+        <span>Game</span>
+        <button type="button" id="gameEightBtn" class="active">8-ball</button>
+        <button type="button" id="gameNineBtn">9-ball</button>
+      </div>
       <button type="button" id="diffEasyBtn">Easy</button>
       <button type="button" id="diffMediumBtn">Medium</button>
       <button type="button" id="diffHardBtn">Hard</button>
@@ -117,6 +123,18 @@
         <div class="groupLabel">Open table</div>
         <div class="ballRow"></div>
       </div>
+    </div>
+
+    <!-- 9-ball HUD: one box. In a match the two name tabs sit above the
+         rack, the shooter's lit; in practice only the rack shows. The rack
+         is the nine balls in order, potted ones greyed out, the lowest still
+         up ringed as the ball to hit next. GameState.renderNineHud drives it. -->
+    <div id="nineHud" class="hide">
+      <div id="nineNames" class="hide">
+        <div class="nineTab" id="nineYou"><span class="nineName">You</span><span class="nineStatus"></span></div>
+        <div class="nineTab" id="nineAi"><span class="nineName">AI</span><span class="nineStatus"></span></div>
+      </div>
+      <div id="rackStrip"></div>
     </div>
 
     <div id="aiDiffWrap" class="hide">
@@ -156,7 +174,9 @@
         <li>B or the Timed Break button — the break's power bar becomes a needle sweeping nested zones: blue 100%, yellow 135%, orange 165%, red 200%. Miss every window and the break is a flat 100%, so the extra power is a gamble, not a gift. The AI plays the same meter, and the better the difficulty the more often it buries the red</li>
         <li>F — free cam: fly anywhere, in any mode, on either player's turn — walk round the table while the AI is down on its shot or the balls are still rolling. WASD/arrows (E/Q or Space/Shift for height) fly, drag to look, scroll to glide. It touches nothing on the cloth, so Esc/F just drops you back on the shot you left</li>
         <li>P — place ball: the same flying camera with the cue ball in hand, for when it's yours to move (free practice, after an opponent's foul, or placing your break). Drag the ball where you want it, exit to confirm</li>
-        <li>Balls — set up a shot: add any ball from the drawer, drag balls to place them; Play 8-ball racks a full pyramid</li>
+        <li>Balls — set up a shot: add any ball from the drawer, drag balls to place them; Play 8-ball racks a full pyramid, Play 9-ball racks the diamond</li>
+        <li>9-ball — the strip across the top shows the nine in order: greyed ones are down, the ringed one is next. Run them in order; the rack ends when the 9 drops. With Lesson on, hitting the wrong ball first rewinds the table</li>
+        <li>9-ball match — lowest ball first, every shot. A scratch, wrong ball first, hitting nothing, or no ball reaching a cushion after contact is a foul: ball in hand for the other side, and the 9 goes back on the spot if it fell. Break from behind the head string; a legal 9 wins the rack, on the break too</li>
         <li>L — lesson mode: miss a shot and the table rewinds to before it, so you can retry the same position</li>
       </ul>
     </div>

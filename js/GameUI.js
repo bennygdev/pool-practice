@@ -40,6 +40,7 @@ class GameUI{
     this.show('spinControl');
     document.getElementById('playBtn').textContent = 'Play 8-ball';
     this.show('playBtn');
+    this.show('play9Btn');
   }
 
   showMatchHud(){
@@ -63,6 +64,9 @@ class GameUI{
     // No re-rack, table swapping or ball setup mid-match. Placing the cue ball
     // is the referee's call — MatchManager puts that button up when it's legal.
     this.hide('playBtn');
+    this.hide('play9Btn');
+    // The 9-ball box comes up from MatchManager.updateHud when it is that game.
+    this.hide('nineHud');
     this.hide('modeBtn');
     this.hide('placeBallBtn');
     this.hide('catalogBtn');
@@ -89,13 +93,13 @@ class GameUI{
 
   /** Hide every in-game HUD element — used when returning to the main menu. */
   hideAllHud(){
-    ['gamelog', 'help', 'exitBtn', 'playBtn', 'clearBtn', 'modeBtn', 'freecamBtn',
+    ['gamelog', 'help', 'exitBtn', 'playBtn', 'play9Btn', 'clearBtn', 'modeBtn', 'freecamBtn',
      'placeBallBtn',
      'cueBtn', 'ghostBtn', 'parallelBtn', 'catalogBtn', 'templatesBtn', 'lessonBtn',
      'timedBtn',
      'coachBtn', 'coachPanel', 'ballCatalog', 'templatesMenu',
      'mobileControls', 'spinControl',
-     'cuePanel', 'freecamControls', 'cancelBtn', 'matchHud', 'aiDiffWrap']
+     'cuePanel', 'freecamControls', 'cancelBtn', 'matchHud', 'nineHud', 'aiDiffWrap']
       .forEach(id => this.hide(id));
     this.hideMessage();
   }

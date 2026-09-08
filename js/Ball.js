@@ -119,7 +119,7 @@ class Ball{
       // Read the fall speed before zeroing it, so a ball trickling in sounds
       // softer than one slammed home.
       const v = this.rigidBody.velocity;
-      if (this.game.sound) this.game.sound.pocket(Math.hypot(v.x, v.y, v.z));
+      if (this.game.sound && !this.game.simEvents) this.game.sound.pocket(Math.hypot(v.x, v.y, v.z));
 
       this.rigidBody.velocity = new CANNON.Vec3(0);
       this.rigidBody.angularVelocity = new CANNON.Vec3(0);

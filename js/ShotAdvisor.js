@@ -74,80 +74,103 @@ class ShotAdvisor {
         return shots;
     }
 
-    /** Pick the tip contact for a pot: predict where each option leaves the
-        cue ball — the same slide/grab model the cue ball itself runs — and
-        keep the one that avoids following it into a pocket ('safe') and, at
-        'full', leaves the best shot on the next ball. Returns the chosen
-        vertical tip offset along with the predicted cue-ball rest and the
-        shot that would then be on. */
-    choosePosition(shot, targets, style){
-        const none = { y: 0, rest: null, next: null };
+    /** Pick the tip contact and pace for a pot: predict where each option
+        leaves the cue ball — the same slide/grab model the cue ball itself
+        runs — and keep the one that avoids following it into a pocket
+        ('safe') and, at 'analytic', leaves the best shot on the next ball,
+        trying a few firmer strokes as well as the pot's own pace. Returns
+        the tip offset (x is always 0 here — side english is the shadow
+        search's job), the power as a fraction of a full stroke, the
+        predicted cue-ball rest and the shot that would then be on.
+
+        `nextBalls` is what the shooter is on once `shot.ball` drops. Callers
+        that know the rules pass it (9-ball: the next lowest); without it the
+        8-ball reading applies: any other target, then the 8. */
+    choosePosition(shot, targets, style, nextBalls = null){
+        const none = { x: 0, y: 0, power: shot.power, rest: null, next: null };
         if (style === 'none') return none;
+        if (style === 'full') style = 'analytic'; // the coach's old name for it
 
         const assist = this.assist;
         const q = shot.cuePath[0], g = shot.cuePath[1];
         const dCue = Math.hypot(g.x - q.x, g.z - q.z);
         if (dCue < 1e-3) return none;
         const dir = { x: (g.x - q.x) / dCue, z: (g.z - q.z) / dCue };
-
-        const v0 = (shot.power * MAX_IMPULSE / Ball.MASS) * SETTLE;
-        const vcSq = v0 * v0 - A * dCue;
-        if (vcSq <= 0.04) return none;
-        const vc = Math.sqrt(vcSq);
         const cos2 = shot.cut * shot.cut;
         const sin2 = 1 - cos2;
 
-        // What's left to shoot at after this ball drops (the 8 when it was
-        // the last of the group) — position play aims at that.
-        let next = targets.filter(b => b !== shot.ball && !b.fallen);
-        if (!next.length && shot.ball.id !== 8){
-            const eight = this.game.balls.find(b => b.id === 8 && !b.fallen);
-            if (eight) next = [eight];
+        // What's left to shoot at after this ball drops — position play aims
+        // at that. Callers that know the rules pass it in (9-ball: the next
+        // lowest); otherwise fall back to the 8-ball reading: any other
+        // target, then the 8 once the group is down.
+        let next;
+        if (nextBalls){
+            next = nextBalls.filter(b => !b.fallen);
+        } else {
+            next = targets.filter(b => b !== shot.ball && !b.fallen);
+            if (!next.length && shot.ball.id !== 8){
+                const eight = this.game.balls.find(b => b.id === 8 && !b.fallen);
+                if (eight) next = [eight];
+            }
         }
 
-        const options = style === 'safe' ? [0, -0.35, -0.7]
-                                         : [-0.7, -0.35, 0, 0.35, 0.7];
+        const tips = style === 'safe' ? [0, -0.35, -0.7] : [-0.7, -0.35, 0, 0.35, 0.7];
+        // 'safe' plays the pot's own pace; 'analytic' also tries firmer
+        // strokes for shape, each capped at a full stroke.
+        const powers = [];
+        for (const m of (style === 'analytic' ? [1, 1.4, 1.9] : [1])){
+            const p = Math.min(1, shot.power * m);
+            if (!powers.includes(p)) powers.push(p);
+        }
+
         const cue = this.game.cueball;
-        let best = { y: 0, rest: null, next: null, score: -Infinity };
-        for (const y of options){
-            // Tip offset sets ωR/v; the cloth erodes it toward natural roll
-            // over the approach, then the grab converts what survives.
-            const k0 = TIP_K * y;
-            const erode = SLIP_DECEL * dCue / Math.max(0.2, v0 * vc);
-            const k = k0 < 1 ? Math.min(1, k0 + erode) : Math.max(1, k0 - erode);
-            const spinTerm = Math.max(-SPIN_CAP,
-                Math.min(SPIN_CAP, ROLL_GAIN * k * vc * cos2));
-            const vAfter = vc * sin2 + spinTerm; // along the shot line after the grab
-            const run = Math.sign(vAfter) * vAfter * vAfter / A;
-            const rx = reflect1D(g.x + dir.x * run, RAIL_X);
-            const rz = reflect1D(g.z + dir.z * run, RAIL_Z);
+        let best = { ...none, score: -Infinity };
+        powers.forEach((power, pi) => {
+            const v0 = (power * MAX_IMPULSE / Ball.MASS) * SETTLE;
+            const vcSq = v0 * v0 - A * dCue;
+            if (vcSq <= 0.04) return;
+            const vc = Math.sqrt(vcSq);
+            for (const y of tips){
+                // Tip offset sets ωR/v; the cloth erodes it toward natural roll
+                // over the approach, then the grab converts what survives.
+                const k0 = TIP_K * y;
+                const erode = SLIP_DECEL * dCue / Math.max(0.2, v0 * vc);
+                const k = k0 < 1 ? Math.min(1, k0 + erode) : Math.max(1, k0 - erode);
+                const spinTerm = Math.max(-SPIN_CAP,
+                    Math.min(SPIN_CAP, ROLL_GAIN * k * vc * cos2));
+                const vAfter = vc * sin2 + spinTerm; // along the shot line after the grab
+                const run = Math.sign(vAfter) * vAfter * vAfter / A;
+                const rx = reflect1D(g.x + dir.x * run, RAIL_X);
+                const rz = reflect1D(g.z + dir.z * run, RAIL_Z);
 
-            let score = -0.05 * Math.abs(y); // prefer the natural stroke on ties
-            // Never follow (or screw) the cue toward a pocket mouth.
-            for (const p of assist.pockets){
-                if (Math.hypot(rx - p.x, rz - p.z) < 0.16) score -= 5;
+                // Prefer the natural stroke and the softer pace on ties.
+                let score = -0.05 * Math.abs(y) - 0.03 * pi;
+                // Never follow (or screw) the cue toward a pocket mouth.
+                for (const p of assist.pockets){
+                    if (Math.hypot(rx - p.x, rz - p.z) < 0.16) score -= 5;
+                }
+                let reply = null;
+                if (style === 'analytic' && next.length){
+                    const saved = cue.mesh.position.clone();
+                    const wasFallen = shot.ball.fallen;
+                    cue.mesh.position.set(rx, Ball.RADIUS, rz);
+                    shot.ball.fallen = true; // it will be in the pocket
+                    reply = assist.findBest(next);
+                    shot.ball.fallen = wasFallen;
+                    cue.mesh.position.copy(saved);
+                    if (reply) score += 3 * reply.score;
+                }
+                if (score > best.score){
+                    best = { x: 0, y, power, rest: { x: rx, z: rz }, next: reply, score };
+                }
             }
-            let reply = null;
-            if (style === 'full' && next.length){
-                const saved = cue.mesh.position.clone();
-                const wasFallen = shot.ball.fallen;
-                cue.mesh.position.set(rx, Ball.RADIUS, rz);
-                shot.ball.fallen = true; // it will be in the pocket
-                reply = assist.findBest(next);
-                shot.ball.fallen = wasFallen;
-                cue.mesh.position.copy(saved);
-                if (reply) score += 3 * reply.score;
-            }
-            if (score > best.score){
-                best = { y, rest: { x: rx, z: rz }, next: reply, score };
-            }
-        }
-        return best;
+        });
+        return best.score === -Infinity ? none : best;
     }
 
     /** A still-clustered rack (a break, or a barely-touched one after a foul):
         the proper play at every level is to smash it open at full power. */
-    planBreak(){
+    planBreak(mustHit = null){
         const balls = this.game.balls.filter(b => b.id !== 0 && !b.fallen);
         if (balls.length < 8) return null;
 
@@ -159,13 +182,19 @@ class ShotAdvisor {
             Math.hypot(b.mesh.position.x - cx, b.mesh.position.z - cz) < 0.3);
         if (packed.length < 8) return null;
 
-        // Drive through the ball of the cluster nearest the cue — the apex,
-        // off a fresh rack — so the full blow lands in the pack.
+        // The ball to drive through: the one the rules say must be struck
+        // first, if it is in the pack (9-ball's 1), else the one nearest the
+        // cue — the apex off a fresh rack — so the full blow lands in the pack.
         const cue = this.game.cueball.mesh.position;
         let apex = null, bestD = Infinity;
-        for (const b of packed){
-            const d = Math.hypot(b.mesh.position.x - cue.x, b.mesh.position.z - cue.z);
-            if (d < bestD){ bestD = d; apex = b; }
+        if (mustHit && packed.includes(mustHit)){
+            apex = mustHit;
+            bestD = Math.hypot(apex.mesh.position.x - cue.x, apex.mesh.position.z - cue.z);
+        } else {
+            for (const b of packed){
+                const d = Math.hypot(b.mesh.position.x - cue.x, b.mesh.position.z - cue.z);
+                if (d < bestD){ bestD = d; apex = b; }
+            }
         }
 
         const dir = {
@@ -322,6 +351,11 @@ class ShotAdvisor {
                 const dCue = (ROLL_GAIN * vc) * (ROLL_GAIN * vc) / A;
                 const rx = reflect1D(C.x - ux * D + ux * dCue, RAIL_X);
                 const rz = reflect1D(C.z - uz * D + uz * dCue, RAIL_Z);
+                // Does either ball reach a cushion? 9-ball's rail rule makes a
+                // safety that leaves both balls short a foul.
+                const railOk = Math.abs(C.x + ux * dOb) > RAIL_X || Math.abs(C.z + uz * dOb) > RAIL_Z
+                            || Math.abs(C.x - ux * D + ux * dCue) > RAIL_X
+                            || Math.abs(C.z - uz * D + uz * dCue) > RAIL_Z;
 
                 // Score the leave with the opponent's own shot search.
                 const savedCue = cue.mesh.position.clone();
@@ -337,6 +371,7 @@ class ShotAdvisor {
                     dir: { x: ux, z: uz },
                     impulse,
                     errMult: 1,
+                    railOk,
                     cueRest: { x: rx, z: rz },
                     objRest: { x: ex, z: ez },
                     reply,
@@ -351,8 +386,11 @@ class ShotAdvisor {
     }
 
     /** Ball in hand: sample legal cue-ball spots, keep the one offering the
-        best shot on a legal target. More samples = better placement sense. */
-    bestBallInHandSpot(targets, samples){
+        best shot on a legal target. More samples = better placement sense.
+        Levels that play position (`style` analytic or sim) also weigh the
+        leave on the next ball for the dozen best pots: the spot that makes
+        the pot AND leaves the run-out beats the spot that merely makes the pot. */
+    bestBallInHandSpot(targets, samples, nextFor = null, style = 'none'){
         const assist = this.assist;
         const cue = this.game.cueball;
         const saved = cue.mesh.position.clone();
@@ -369,15 +407,29 @@ class ShotAdvisor {
             return null;
         };
 
-        let best = null;
+        const cands = [];
         for (let i = 0; i < samples; i++){
             const spot = legalSpot();
             if (!spot) continue;
             cue.mesh.position.set(spot.x, Ball.RADIUS, spot.z);
             const s = assist.findBest(targets);
-            const score = s ? s.score : -1;
-            if (!best || score > best.score) best = { spot, score, shot: s };
+            cands.push({ spot, score: s ? s.score : -1, shot: s });
         }
+        cands.sort((a, b) => b.score - a.score);
+        let best = cands[0] || null;
+
+        if (best && nextFor && (style === 'analytic' || style === 'sim')){
+            let top = null;
+            for (const c of cands.slice(0, 12)){
+                if (!c.shot) continue;
+                cue.mesh.position.set(c.spot.x, Ball.RADIUS, c.spot.z);
+                const pos = this.choosePosition(c.shot, targets, 'analytic', nextFor(c.shot.ball));
+                const total = c.score + 0.5 * (pos.next ? pos.next.score : 0);
+                if (!top || total > top.total) top = { ...c, total, position: pos };
+            }
+            if (top) best = top;
+        }
+
         cue.mesh.position.copy(saved);
         return best;
     }
@@ -396,7 +448,8 @@ class ShotAdvisor {
      * `matchPlay: false` means "always take the best shot going".
      */
     advise(ctx){
-        const { targets, opponents = [], matchPlay = false, tableOpen = false } = ctx;
+        const { targets, opponents = [], matchPlay = false, tableOpen = false,
+                nextFor = null, rules = null } = ctx;
 
         if (!targets.length){
             return { kind: 'none', headline: 'Nothing legal to shoot at.', detail: '' };
@@ -404,20 +457,26 @@ class ShotAdvisor {
 
         // An untouched rack: there is nothing to think about.
         if (tableOpen){
-            const brk = this.planBreak();
+            // One legal ball only (9-ball's 1): the break has to go through it.
+            const brk = this.planBreak(targets.length === 1 ? targets[0] : null);
             if (brk) return this.describeBreak(brk);
         }
 
         const pots = this.potCandidates(targets);
         const pot = pots[0] || null;
-        const position = pot ? this.choosePosition(pot, targets, 'full') : null;
+        const position = pot
+            ? this.choosePosition(pot, targets, 'full', nextFor ? nextFor(pot.ball) : null)
+            : null;
         const potNext = position && position.next ? position.next.score : 0;
 
         // Safeties cost a findBest per candidate, so only work them out when
         // there is actually someone to play them against and a reason to.
         const wantSafety = matchPlay &&
             (!pot || pot.score < POT_SOLID);
-        const safety = wantSafety ? (this.safetyCandidates(targets, opponents)[0] || null) : null;
+        let safeties = wantSafety ? this.safetyCandidates(targets, opponents) : [];
+        // 9-ball: a safety that leaves both balls short of a cushion is a foul.
+        if (rules && rules.requiresRailAfterContact) safeties = safeties.filter(s => s.railOk);
+        const safety = safeties[0] || null;
 
         if (pot){
             const shoot =
@@ -491,6 +550,16 @@ class ShotAdvisor {
         return 'centre ball';
     }
 
+    /** The whole tip position in words: height as spinLabel has it, plus
+        the side, from the shooter's point of view (+x is right). */
+    tipLabel(x, y){
+        const height = this.spinLabel(y);
+        const ax = Math.abs(x);
+        if (ax < 0.2) return height;
+        const side = `${ax > 0.5 ? 'plenty of' : 'a touch of'} ${x > 0 ? 'right' : 'left'} english`;
+        return height === 'centre ball' ? side : `${height} with ${side}`;
+    }
+
     power(impulse){
         return Math.round((impulse / MAX_IMPULSE) * 100);
     }
@@ -499,6 +568,8 @@ class ShotAdvisor {
         const pocket = this.pocketLabel(shot.pocket);
         const side = this.cutSide(shot);
         const cut = shot.cutDeg;
+        // The pace the position search settled on, not the bare pot pace.
+        const pct = Math.round((position ? position.power : shot.power) * 100);
 
         let headline;
         if (shot.bank) headline = `Bank the ${shot.ball.id} into the ${pocket}.`;
@@ -507,10 +578,10 @@ class ShotAdvisor {
 
         const lines = [];
         if (cut <= 4){
-            lines.push(`Dead straight — ~${Math.round(shot.power * 100)}% power.`);
+            lines.push(`Dead straight — ~${pct}% power.`);
         } else {
             lines.push(`Cut it ${cut}° to the ${side} — strike the ${side === 'right' ? 'left' : 'right'} ` +
-                       `side of the ball — at ~${Math.round(shot.power * 100)}% power.`);
+                       `side of the ball — at ~${pct}% power.`);
         }
         if (shot.bank){
             lines.push('It goes off the cushion first, so aim at the mirrored pocket, not the pocket.');
@@ -543,7 +614,7 @@ class ShotAdvisor {
             detail: lines.join(' '),
             aimDir: shot.aimDir,
             spinY: position ? position.y : 0,
-            power: shot.power,
+            power: position ? position.power : shot.power,
             cuePath: shot.cuePath,
             objectPath: shot.objectPath,
             ghost: shot.cuePath[1],

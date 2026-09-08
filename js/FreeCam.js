@@ -52,14 +52,27 @@ class FreeCam {
         this.ndc = new THREE.Vector2();
 
         // Keep the ball centre inside the cushions — right up to the measured
-        // wall-contact lines, so it can be frozen against any cushion.
-        this.xLimit = WALL_X;
-        this.zLimit = WALL_Z;
+        // wall-contact lines, so it can be frozen against any cushion. A
+        // 9-ball break narrows this to the kitchen (see setBounds).
+        this.setBounds(null);
 
         this._onDown = this.onPointerDown.bind(this);
         this._onMove = this.onPointerMove.bind(this);
         this._onUp = this.onPointerUp.bind(this);
         this._onWheel = this.onWheel.bind(this);
+    }
+
+    /** Where a dragged ball may go. Any side left out of `b` falls back to
+        the cushion line; the match passes { xMax } to keep a 9-ball break
+        behind the head string. */
+    setBounds(b) {
+        this.bounds = { xMin: -WALL_X, xMax: WALL_X, zMin: -WALL_Z, zMax: WALL_Z, ...(b || {}) };
+    }
+
+    clampToBounds(x, z) {
+        const b = this.bounds;
+        return { x: Math.max(b.xMin, Math.min(b.xMax, x)),
+                 z: Math.max(b.zMin, Math.min(b.zMax, z)) };
     }
 
     enable(mode = 'inspect') {
@@ -181,8 +194,7 @@ class FreeCam {
         this.raycaster.setFromCamera(this.ndc, this.camera);
         if (!this.raycaster.ray.intersectPlane(this.plane, this.hit)) return;
 
-        const x = Math.max(-this.xLimit, Math.min(this.xLimit, this.hit.x));
-        const z = Math.max(-this.zLimit, Math.min(this.zLimit, this.hit.z));
+        const { x, z } = this.clampToBounds(this.hit.x, this.hit.z);
 
         const ball = this.dragBall || this.game.cueball;
         for (const b of this.game.balls) {

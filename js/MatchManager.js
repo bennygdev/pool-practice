@@ -2,9 +2,7 @@ import { AIPlayer } from './AIPlayer.js';
 import { Ball } from './Ball.js';
 import { Table } from './Table.js';
 import { WALL_X } from './AimAssist.js';
-
-const SOLIDS = [1, 2, 3, 4, 5, 6, 7];
-const STRIPES = [9, 10, 11, 12, 13, 14, 15];
+import { tableView } from './Rules.js';
 
 // --- The lag (WPA 3.2) ---------------------------------------------------
 // Both players shoot a ball simultaneously from behind the head string, one
@@ -52,7 +50,6 @@ const BALL_COLORS = {
     5: '#ff7f00', 6: '#269c0f', 7: '#a20000', 8: '#111111',
 };
 
-const groupOf = id => id === 8 ? 'eight' : (id < 8 ? 'solid' : 'stripe');
 const colorOf = id => BALL_COLORS[id <= 8 ? id : id - 8];
 
 /** Standard normal (Box-Muller) — lag errors cluster around the intended
@@ -65,16 +62,11 @@ function gauss(){
 }
 
 /**
- * A match of 8-ball against the AI. Owns the turn state machine and rules:
- * the player breaks; pots off the break keep the turn but leave the table
- * open; the first ball potted after that assigns solids/stripes; potting one
- * of your own keeps your turn; a dry shot or a scratch passes it (the cue
- * ball respots behind the headstring, as in practice). WPA rules on the
- * opponent's balls: sinking one off a legal hit is no foul — it stays down —
- * and the turn is decided purely by whether one of the shooter's own dropped
- * too (yes: shoot on; no: hand the table over). The 8 ball ends the game —
- * early it's a loss, after clearing your group it's the win, unless the cue
- * ball follows it down on the same shot, which loses instead.
+ * A match against the AI, 8-ball or 9-ball. Owns the turn state machine,
+ * ball in hand, the lag and the settle timing; the game's own rules — how to
+ * rack, what is legal to hit, what a finished shot means, what the HUD shows
+ * — come from the rules object handed to start() (see Rules.js), so this
+ * file never asks which game it is playing except to lay out the HUD.
  */
 class MatchManager {
     constructor(game, gameState){
@@ -94,6 +86,9 @@ class MatchManager {
 
         // 'lag' while the two of you are rolling for the break, 'play' after.
         this.phase = 'play';
+
+        // The rules object for the game being played; set by start().
+        this.rules = null;
 
         document.getElementById('aiDifficulty').onchange =
             evt => this.setDifficulty(evt.target.value);
@@ -116,11 +111,11 @@ class MatchManager {
         if (this.active) this.ui.log(`AI difficulty: ${level}`);
     }
 
-    start(difficulty, lag = true){
+    start(difficulty, lag = true, rules){
         this.active = true;
+        this.rules = rules;
+        this.rules.reset();
         this.setDifficulty(difficulty);
-        this.groups = { player: null, ai: null };
-        this.potted = new Set();
         this.isBreak = true;
         this.shotActive = false;
         this.shotEvents = null;
@@ -128,9 +123,28 @@ class MatchManager {
         this.aiDelay = 0;
         document.body.classList.add('match');
         this.updateHud();
-        this.ui.log(`Match vs AI (${difficulty})`);
+        this.ui.log(`${rules.name} match vs AI (${difficulty})`);
         if (lag) this.startLag();
         else this.startBreak('player');
+    }
+
+    /** The plain { id, onTable } list the rules read. */
+    tableView(){
+        return tableView(this.game.balls);
+    }
+
+    /** Ball objects for a list of ids, potted ones left out. */
+    ballsFor(ids){
+        return this.game.balls.filter(b => ids.includes(b.id) && !b.fallen);
+    }
+
+    /** May the player reposition the cue ball, and where? A 9-ball break has
+        to be placed behind the head string; ball in hand goes anywhere. */
+    placementBounds(){
+        if (this.active && this.isBreak && this.rules.breakInKitchen && this.turn === 'player'){
+            return { xMax: -Table.LENGTH / 4 };
+        }
+        return null;
     }
 
     abort(){
@@ -187,21 +201,29 @@ class MatchManager {
     }
 
     /** Cushion contacts, routed here from Game.onBallCollide. The lag cares
-        which rail: the foot cushion exactly once, a side rail never. */
+        which rail: the foot cushion exactly once, a side rail never. In play
+        the 9-ball rail rule only cares that some ball touched one after the
+        first contact, and the break counts how many object balls did. */
     onRailContact(ball, rail){
-        if (this.phase !== 'lag') return;
-        const who = ball === this.game.cueball ? 'player'
-                  : (ball === this.game.lagBall ? 'ai' : null);
-        if (!who) return;
-        const st = this.lag[who];
-        if (rail === 'long'){
-            st.side++;
-        } else if (rail === 'foot'){
-            // Cannon fires a contact per step while the ball is against the
-            // cushion; only count separate visits to it.
-            if (this.lagTime - st.lastFoot > 0.25) st.foot++;
-            st.lastFoot = this.lagTime;
+        if (this.phase === 'lag'){
+            const who = ball === this.game.cueball ? 'player'
+                      : (ball === this.game.lagBall ? 'ai' : null);
+            if (!who) return;
+            const st = this.lag[who];
+            if (rail === 'long'){
+                st.side++;
+            } else if (rail === 'foot'){
+                // Cannon fires a contact per step while the ball is against the
+                // cushion; only count separate visits to it.
+                if (this.lagTime - st.lastFoot > 0.25) st.foot++;
+                st.lastFoot = this.lagTime;
+            }
+            return;
         }
+        if (!this.shotActive) return;
+        const ev = this.shotEvents;
+        if (this.game.cueball.firstContactId !== null) ev.railAfter = true;
+        if (ball.id > 0) ev.railBalls.add(ball.id);
     }
 
     updateLag(dt){
@@ -287,21 +309,26 @@ class MatchManager {
         this.startBreak(winner);
     }
 
-    /** Lag settled (or skipped): rack a fresh pyramid and hand `who` the break. */
+    /** Lag settled (or skipped): rack the game and hand `who` the break. */
     startBreak(who){
         this.phase = 'play';
         this.isBreak = true;
         this.shotActive = false;
         this.lag = null;
-        this.game.rack();
+        this.game.rack(this.rules.layout(Ball.RADIUS, Table.LENGTH / 4));
         this.setTurn(who, true);
         if (who === 'player'){
             this.ui.log(this.gameState.timedBreak
                 ? 'Your break — time the needle, up to 200% if you find the red'
                 : 'Your break — the power bar opens up to 150% for it');
-            // The break can be placed anywhere: offer the placement camera.
+            // The break can be placed: offer the placement camera.
             this.ui.show('placeBallBtn');
-            this.ui.log('Place your break with Place Ball (P), or just shoot from here');
+            this.ui.log(this.rules.breakInKitchen
+                ? 'Place your break anywhere behind the head string with Place Ball (P), or just shoot from here'
+                : 'Place your break with Place Ball (P), or just shoot from here');
+            if (this.rules.id === '9ball'){
+                this.ui.log('Hit the 1 first — a pot or four balls to a cushion makes the break legal');
+            }
         } else {
             this.ui.log('The AI breaks');
         }
@@ -339,39 +366,31 @@ class MatchManager {
                 this.ui.log('Free cam is still on — F or Esc to come back and shoot');
             }
         }
+        this.updateHud();
     }
 
-    /** Legal target balls for `who` right now: everything but the 8 while the
-        table is open, then their own group, then the 8 once it's cleared. */
+    /** Legal target balls for `who` right now, from the rules. Nothing to
+        aim at during the lag but the far rail. */
     targetsFor(who){
-        if (this.phase === 'lag') return []; // nothing to aim at but the far rail
-        const group = this.groups[who];
-        let ids;
-        if (!group){
-            ids = [...SOLIDS, ...STRIPES];
-        } else {
-            ids = (group === 'solid' ? SOLIDS : STRIPES)
-                .filter(id => !this.potted.has(id));
-            if (!ids.length) ids = [8];
-        }
-        return this.game.balls.filter(b => ids.includes(b.id) && !b.fallen);
+        if (this.phase === 'lag') return [];
+        return this.ballsFor(this.rules.targets(who, this.tableView()));
     }
 
-    isOnEight(who){
-        const group = this.groups[who];
-        if (!group) return false;
-        return (group === 'solid' ? SOLIDS : STRIPES)
-            .every(id => this.potted.has(id));
+    /** What `who` would be on after potting `ball` — the AI and the coach
+        play position to this. */
+    nextFor(who, ball){
+        return this.ballsFor(this.rules.nextTargets(who, this.tableView(), ball.id));
     }
 
-    /** Was `id` a legal first contact for the shooter? Open table: anything
-        but the 8. On the 8: only the 8. Otherwise: their own group.
-        `wasOnEight` is the shooter's status when the shot began. */
-    legalFirstContact(who, id, wasOnEight){
-        const group = this.groups[who];
-        if (!group) return id !== 8;
-        if (wasOnEight) return id === 8;
-        return groupOf(id) === group;
+    /** Everything the AI needs to plan a turn. */
+    aiContext(){
+        return {
+            targets: this.targetsFor('ai'),
+            opponents: this.targetsFor('player'),
+            tableOpen: this.rules.tableOpen('ai', this.isBreak),
+            nextFor: ball => this.nextFor('ai', ball),
+            rules: this.rules,
+        };
     }
 
     onShotFired(by){
@@ -394,9 +413,15 @@ class MatchManager {
         this.shotEvents = {
             potted: [],
             scratch: false,
-            // Whether the 8 was the shooter's legal ball when the shot began —
-            // potting the last group ball and the 8 together still loses.
-            onEight: this.isOnEight(by),
+            // The rail rule: has any ball touched a cushion since the cue ball's
+            // first object-ball contact? And which object balls have touched
+            // one at all — the break needs four.
+            railAfter: false,
+            railBalls: new Set(),
+            // Whatever the verdict will need to know about how things stood
+            // when the shot began (8-ball: was the shooter on the 8?; 9-ball:
+            // which ball was lowest).
+            snapshot: this.rules.beforeShot(by, this.tableView()),
         };
         // Taking the shot spends any placement (break or ball-in-hand): stow
         // the Place Ball button until the player may next move the cue ball.
@@ -413,7 +438,6 @@ class MatchManager {
             if (id === -1) this.lag.ai.potted = true;
             return;
         }
-        this.potted.add(id);
         if (this.shotActive) this.shotEvents.potted.push(id);
         this.updateHud();
     }
@@ -441,11 +465,10 @@ class MatchManager {
             if (this.aiDelay <= 0){
                 if (this.ballInHand === 'ai'){
                     this.ballInHand = null;
-                    this.ai.chooseBallInHand(this.targetsFor('ai'));
+                    this.ai.chooseBallInHand(this.aiContext());
                     this.ui.log('The AI places the cue ball');
                 }
-                this.ai.beginTurn(this.targetsFor('ai'), this.targetsFor('player'),
-                                  !this.groups.ai);
+                this.ai.beginTurn(this.aiContext());
             }
         }
 
@@ -465,34 +488,33 @@ class MatchManager {
         const wasBreak = this.isBreak;
         this.isBreak = false;
 
-        // The 8 ball ends the game whichever way it went down.
-        if (ev.potted.includes(8)){
-            if (!ev.onEight){
-                this.endMatch(this.other(shooter),
-                    `${this.name(shooter)} potted the 8 ball too early.`);
-            } else if (ev.scratch){
-                this.endMatch(this.other(shooter),
-                    `${this.name(shooter)} sank the 8 ball but scratched with it.`);
-            } else {
-                this.endMatch(shooter,
-                    `${this.name(shooter)} cleared up and sank the 8 ball.`);
-            }
+        const v = this.rules.judge({
+            shooter,
+            potted: ev.potted,
+            scratch: ev.scratch,
+            firstContact: this.game.cueball.firstContactId,
+            railAfter: ev.railAfter,
+            breakRailBalls: ev.railBalls,
+            wasBreak,
+            snapshot: ev.snapshot,
+            table: this.tableView(),
+        });
+
+        for (const id of v.respot) this.gameState.respot(id);
+        for (const line of v.log) this.ui.log(line);
+        this.updateHud();
+
+        if (v.end){
+            const winner = v.end.winner === 'shooter' ? shooter : this.other(shooter);
+            this.endMatch(winner, v.end.detail);
             return;
         }
 
-        // Fouls: a scratch, a whiff, or the wrong ball first — the incoming
-        // player gets the cue ball in hand, anywhere on the table.
-        const first = this.game.cueball.firstContactId;
-        let foul = null;
-        if (ev.scratch) foul = 'cue ball potted';
-        else if (first === null) foul = 'the cue ball hit nothing';
-        else if (!this.legalFirstContact(shooter, first, ev.onEight))
-            foul = `wrong ball first (the ${first})`;
-
-        if (foul){
+        if (v.foul){
+            // The incoming player gets the cue ball in hand, anywhere on the table.
             const opp = this.other(shooter);
             this.ballInHand = opp;
-            this.ui.log(`Foul by ${shooter === 'player' ? 'you' : 'the AI'} — ${foul}`);
+            this.ui.log(`Foul by ${shooter === 'player' ? 'you' : 'the AI'} — ${v.foul}`);
             this.setTurn(opp, true);
             if (opp === 'player'){
                 // The placement camera is the precise way to set the ball down —
@@ -505,54 +527,8 @@ class MatchManager {
             return;
         }
 
-        if (wasBreak){
-            // Pots off the break keep the turn but leave the table open.
-            if (ev.potted.length){
-                this.ui.log(shooter === 'player'
-                    ? 'Balls off the break — shoot again, table still open'
-                    : 'The AI potted off the break and stays at the table');
-                this.setTurn(shooter, true);
-            } else {
-                this.setTurn(this.other(shooter));
-            }
-            return;
-        }
-
-        if (!this.groups.player){
-            // Open table: the first ball potted claims that group.
-            const first = ev.potted[0];
-            if (first !== undefined){
-                const g = groupOf(first);
-                this.groups[shooter] = g;
-                this.groups[this.other(shooter)] = g === 'solid' ? 'stripe' : 'solid';
-                this.ui.log(`${this.name(shooter)} ${shooter === 'player' ? 'are' : 'is'} on ${g}s`);
-                this.updateHud();
-                this.setTurn(shooter, true);
-            } else {
-                this.setTurn(this.other(shooter));
-            }
-            return;
-        }
-
-        // WPA: an opponent's ball dropping off a legal hit is no foul and
-        // stays down; only whether one of the shooter's OWN balls fell
-        // decides who shoots next — the 8 was already judged above.
-        const own = this.groups[shooter];
-        const oppGroup = this.groups[this.other(shooter)];
-        const gifted = ev.potted.find(id => groupOf(id) === oppGroup);
-        if (gifted !== undefined){
-            this.ui.log(shooter === 'player'
-                ? `You sank the AI's ${gifted} ball — it stays down`
-                : `The AI sank your ${gifted} ball for you`);
-        }
-        if (ev.potted.some(id => groupOf(id) === own)){
-            this.ui.log(shooter === 'player'
-                ? 'Nice — shoot again'
-                : 'The AI stays at the table');
-            this.setTurn(shooter, true);
-        } else {
-            this.setTurn(this.other(shooter));
-        }
+        if (v.keepTurn) this.setTurn(shooter, true);
+        else this.setTurn(this.other(shooter));
     }
 
     endMatch(winner, detail){
@@ -568,11 +544,25 @@ class MatchManager {
     }
 
     updateHud(){
-        this.renderPanel('p1Panel', this.groups.player);
-        this.renderPanel('aiPanel', this.groups.ai);
+        if (!this.rules) return;
+        const table = this.tableView();
+        if (this.rules.id === '9ball'){
+            // One shared rack for both sides, so one box: the name tabs above
+            // it say whose turn it is and whether they hold ball in hand. The
+            // 8-ball panels stay down. During the lag nothing is racked yet.
+            const lag = this.phase === 'lag';
+            const active = lag ? null : this.turn;
+            const status = lag ? '' : (this.ballInHand === active ? 'ball in hand' : 'shooting');
+            this.ui.hide('matchHud');
+            this.gameState.renderNineHud({ active, status, lag });
+            return;
+        }
+        this.ui.show('matchHud');
+        this.renderPanel('p1Panel', this.rules.hud('player', table));
+        this.renderPanel('aiPanel', this.rules.hud('ai', table));
     }
 
-    renderPanel(panelId, group){
+    renderPanel(panelId, { group, potted }){
         const panel = document.getElementById(panelId);
         const label = panel.querySelector('.groupLabel');
         const row = panel.querySelector('.ballRow');
@@ -585,12 +575,12 @@ class MatchManager {
 
         label.textContent = group === 'solid' ? 'Solids' : 'Stripes';
         row.innerHTML = '';
-        const ids = [...(group === 'solid' ? SOLIDS : STRIPES), 8];
+        const ids = [...this.rules.groupIds(group), 8];
         for (const id of ids){
             const icon = document.createElement('span');
             icon.className = 'ballIcon'
                 + (id > 8 ? ' stripe' : '')
-                + (this.potted.has(id) ? ' potted' : '');
+                + (potted.includes(id) ? ' potted' : '');
             icon.style.setProperty('--ball-color', colorOf(id));
             const num = document.createElement('span');
             num.className = 'ballNum';

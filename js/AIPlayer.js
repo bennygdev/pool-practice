@@ -5,6 +5,7 @@ import { MAX_IMPULSE } from './ShotAdvisor.js';
 import { BREAK_ZONES, zoneAt } from './StrengthBar.js';
 import { buildStickMeshes, gatherStickConstraints, reachableYMin, elevationFor,
          TIP_GAP, MAX_PULL, MAX_TIP } from './CueStick.js';
+import { PositionSearch } from './PositionSearch.js';
 
 const PULLBACK_TIME = 1.0;    // seconds for the eased backswing
 const PAUSE_TIME = 0.35;      // beat at the top of the backswing before striking
@@ -33,9 +34,13 @@ const PACE_ERR_GAIN = 0.9;
 // safetyPool — the top-N safeties the level can't tell apart (1 = the best).
 // safetyErrMult — extra aim error on safeties (defensive touch is a skill).
 // bihSamples — candidate cue-ball spots evaluated for ball in hand.
-// spinPlay — 'none': always centre ball; 'safe': stop/draw only to avoid
-//   following the object ball into a pocket; 'full': picks follow/stop/draw
-//   for position on the next ball.
+// position — how the level plays for shape: 'none' always centre ball at the
+//   pot's pace; 'safe' stop/draw only to avoid following the object ball into
+//   a pocket; 'analytic' tip heights and a few paces, leave scored on the next
+//   ball, and ball in hand weighed for the run-out; 'sim' the shadow-physics
+//   search (phase 3 — plays as 'analytic' until then).
+// tipErr — σ of where the tip actually lands, in spin-pad units, on both axes.
+//   A shaky cue costs position even when the pot drops.
 // breakTiming — with the timed break on, σ of where the AI stops the needle,
 //   in bar-fractions either side of the middle of the red. The perfect window
 //   is ±0.023 wide, so this reads roughly as: easy finds red 6% of the time,
@@ -48,21 +53,21 @@ const PROFILES = {
     // 20% overall — 41% near, 6% long. Sees a pot, rarely delivers it.
     easy:   { aimErrDeg: 0.40, powerErr: 0.18, think: 1.5, pickRandom: true,
               minPotScore: 0, sprayChance: 1.0, safetyPool: 3, safetyErrMult: 1,
-              bihSamples: 6, spinPlay: 'none', breakTiming: 0.30 },
+              bihSamples: 6, position: 'none', tipErr: 0.15, breakTiming: 0.30 },
     // 46% overall — reliable up close, loses the plot past a metre.
     medium: { aimErrDeg: 0.20, powerErr: 0.08, think: 1.1, pickRandom: false,
               minPotScore: 0, sprayChance: 0.5, safetyPool: 3, safetyErrMult: 2,
-              bihSamples: 50, spinPlay: 'safe', breakTiming: 0.10 },
+              bihSamples: 50, position: 'safe', tipErr: 0.10, breakTiming: 0.10 },
     // 70% overall — 93% near, 50% long. Punishes a loose safety, misses the
     // table-length pot often enough that you get back in.
     hard:   { aimErrDeg: 0.10, powerErr: 0.05, think: 1.0, pickRandom: false,
               minPotScore: 0.02, sprayChance: 0.25, safetyPool: 2, safetyErrMult: 1.4,
-              bihSamples: 100, spinPlay: 'full', breakTiming: 0.045 },
+              bihSamples: 100, position: 'analytic', tipErr: 0.05, breakTiming: 0.045 },
     // 87% overall — 100% near, 69% long, against a perfect-aim ceiling of 88%.
     // Deliberately near that ceiling: pro is meant to feel like the aim assist.
     pro:    { aimErrDeg: 0.03, powerErr: 0.03, think: 0.8, pickRandom: false,
               minPotScore: 0, sprayChance: 0, safetyPool: 1, safetyErrMult: 1,
-              bihSamples: 160, spinPlay: 'full', breakTiming: 0.012 },
+              bihSamples: 160, position: 'sim', tipErr: 0.02, breakTiming: 0.012 },
 };
 
 /** Standard normal via Box-Muller — misses should cluster near the pot, not
@@ -90,6 +95,10 @@ class AIPlayer {
         this.state = 'idle';  // idle | think | pullback | pause | hold | strike
         this.onShot = null;   // set by MatchManager: fires the moment the tip lands
         this.plan = null;
+        // Pro's shadow search for the shot in hand, and the plan before its
+        // execution error, so the search's answer can be re-erred fresh.
+        this.search = null;
+        this.basePlan = null;
         this.pull = 0;
         // Normally the AI strikes the cue ball; during the lag it strikes its
         // own lag ball instead.
@@ -123,18 +132,18 @@ class AIPlayer {
         return this.state !== 'idle' && !this.ball;
     }
 
-    /** Plan a shot at one of `targets` and start the stroke sequence.
-        `opponents` are the other side's balls (for judging safeties);
-        `tableOpen` allows the full-power cluster break. */
-    beginTurn(targets, opponents = [], tableOpen = false){
-        this.plan = this.planShot(targets, opponents, tableOpen);
+    /** Plan a shot from the match's context — legal targets, the other
+        side's balls (for judging safeties), whether a cluster break is on,
+        and what comes next after each ball — and start the stroke sequence. */
+    beginTurn(ctx){
+        this.plan = this.planShot(ctx);
         this.pull = 0;
         this.timer = this.profile.think;
         this.state = this.plan ? 'think' : 'idle';
         // Show the chosen tip contact on the spin pad as the AI settles in —
         // the same control the player uses, moving in real time.
         if (this.plan){
-            this.game.gameState.spinControl.setSpin(0, this.plan.spinY || 0);
+            this.game.gameState.spinControl.setSpin(this.plan.spinX || 0, this.plan.spinY || 0);
             // A timed break is played on the meter in front of you, not decided
             // off screen — put the bar up and let it sweep while the AI settles.
             if (this.plan.breakZone) this.game.gameState.showAIBreakMeter(this.plan.breakAt);
@@ -144,6 +153,7 @@ class AIPlayer {
     cancel(){
         this.state = 'idle';
         this.ball = null;
+        this.search = null;
         this.group.visible = false;
         // An abandoned turn must not leave its meter on screen, or its spin
         // restriction on the pad. Guarded: this can be reached before
@@ -185,7 +195,8 @@ class AIPlayer {
         return this.ball || this.game.cueball;
     }
 
-    planShot(targets, opponents, tableOpen){
+    /** The shot this level would play from here, before execution error. */
+    choosePlan({ targets, opponents = [], tableOpen = false, nextFor = null, rules = null }){
         const shots = this.advisor.potCandidates(targets);
 
         let plan = null;
@@ -196,17 +207,56 @@ class AIPlayer {
             // A desperate best pot (long, thin, or a low-percentage bank) —
             // a disciplined level would rather play safe than donate the table.
             if (shot.score >= this.profile.minPotScore){
+                // Position play by level. 'sim' is the shadow search of phase 3;
+                // until it lands, Pro plays the analytic search like Hard.
+                const style = this.profile.position === 'sim' ? 'analytic' : this.profile.position;
+                const pos = this.advisor.choosePosition(shot, targets, style,
+                                                        nextFor ? nextFor(shot.ball) : null);
                 plan = {
                     dir: { x: shot.aimDir.x, z: shot.aimDir.z },
-                    impulse: shot.power * MAX_IMPULSE,
+                    impulse: pos.power * MAX_IMPULSE,
                     errMult: 1,
-                    spinY: this.advisor.choosePosition(shot, targets, this.profile.spinPlay).y,
+                    spinX: pos.x,
+                    spinY: pos.y,
+                    shot,
                 };
             }
         }
-        if (!plan) plan = this.planNoPot(targets, opponents, tableOpen);
-        if (!plan) return null;
+        if (!plan) plan = this.planNoPot(targets, opponents, tableOpen, rules);
+        return plan;
+    }
 
+    /** A plan with its execution error applied. Pro's pots also start the
+        shadow search; the analytic plan stands in until it answers. */
+    planShot(ctx){
+        this.search = null;
+        const base = this.choosePlan(ctx);
+        if (!base) return null;
+        this.basePlan = { ...base, dir: { ...base.dir } };
+        if (this.profile.position === 'sim' && base.shot && ctx.rules){
+            this.search = new PositionSearch(this.game, base.shot,
+                ctx.nextFor ? ctx.nextFor(base.shot.ball) : [], ctx.rules, PositionSearch.QUICK);
+        }
+        return this.applyError({ ...base, dir: { ...base.dir } });
+    }
+
+    /** The search has answered: rebuild the plan on its aim, tip and pace,
+        with fresh execution error, and show the tip on the pad. */
+    adoptSearch(){
+        const best = this.search.best;
+        this.search = null;
+        if (!best) return;
+        this.plan = this.applyError({
+            ...this.basePlan, dir: { x: best.aimDir.x, z: best.aimDir.z },
+            impulse: best.power * MAX_IMPULSE, spinX: best.x, spinY: best.y,
+        });
+        this.game.gameState.spinControl.setSpin(this.plan.spinX, this.plan.spinY);
+    }
+
+    /** Execution error on a finished plan: rotate the aim, scale the power,
+        nudge the tip — pace costs precision — and, on a timed break, replace
+        the power error with the meter. */
+    applyError(plan){
         // Execution error: rotate the aim, scale the power. Pace costs
         // precision — the same stroke thrown harder lands the tip further from
         // where it was aimed — so a delicate pot and a blast at the same ball
@@ -223,6 +273,17 @@ class AIPlayer {
         };
         plan.impulse = Math.min(plan.maxImpulse || MAX_IMPULSE,
             Math.max(0.1, plan.impulse * (1 + gauss() * this.profile.powerErr)));
+
+        // The tip lands a little off the spot the level chose, so a shaky cue
+        // costs position even when the pot drops. Sampled once here, not per
+        // frame, so the stick addresses one contact and strikes that one.
+        const t = this.profile.tipErr;
+        let sx = (plan.spinX || 0) + gauss() * t;
+        let sy = (plan.spinY || 0) + gauss() * t;
+        const m = Math.hypot(sx, sy);
+        if (m > 1){ sx /= m; sy /= m; }
+        plan.spinX = sx;
+        plan.spinY = sy;
 
         // With the timed break on, a break is not stroked freehand — the AI
         // plays the same meter the player does, and the zone it stops in sets
@@ -262,16 +323,17 @@ class AIPlayer {
         When every direct line to a legal ball is blocked, kick — bank the cue
         ball off a cushion to reach one — rather than foul on purpose; only
         with no kick on either does the AI accept the foul and blast through. */
-    planNoPot(targets, opponents, tableOpen){
+    planNoPot(targets, opponents, tableOpen, rules = null){
         const advisor = this.advisor;
 
         if (tableOpen){
-            const b = advisor.planBreak();
+            // One legal ball only (9-ball's lowest): the break must go through it.
+            const b = advisor.planBreak(targets.length === 1 ? targets[0] : null);
             if (b) return b;
         }
 
         if (Math.random() >= this.profile.sprayChance){
-            const s = this.pickSafety(targets, opponents);
+            const s = this.pickSafety(targets, opponents, rules);
             if (s) return s;
         }
         return advisor.planSpray(targets)
@@ -282,8 +344,10 @@ class AIPlayer {
     /** Take one of the advisor's ranked safeties. Lower levels can't tell
         their top few apart — any of the pool looks equally good to them — and
         a shaky defensive touch costs extra aim error on top. */
-    pickSafety(targets, opponents){
-        const candidates = this.advisor.safetyCandidates(targets, opponents);
+    pickSafety(targets, opponents, rules = null){
+        let candidates = this.advisor.safetyCandidates(targets, opponents);
+        // 9-ball: a safety that leaves both balls short of a cushion is a foul.
+        if (rules && rules.requiresRailAfterContact) candidates = candidates.filter(c => c.railOk);
         if (!candidates.length) return null;
         const pool = candidates.slice(0, Math.min(this.profile.safetyPool, candidates.length));
         const pick = pool[(Math.random() * pool.length) | 0];
@@ -291,9 +355,11 @@ class AIPlayer {
     }
 
     /** Ball in hand: sample legal cue-ball spots, keep the one offering the
-        best shot on a legal target. More samples = better placement sense. */
-    chooseBallInHand(targets){
-        const best = this.advisor.bestBallInHandSpot(targets, this.profile.bihSamples);
+        best shot on a legal target — and, at the levels that play position,
+        the best leave on the ball after it. More samples = better placement. */
+    chooseBallInHand(ctx){
+        const best = this.advisor.bestBallInHandSpot(
+            ctx.targets, this.profile.bihSamples, ctx.nextFor, this.profile.position);
         if (!best) return;
 
         const cue = this.game.cueball;
@@ -318,8 +384,12 @@ class AIPlayer {
             this.game, -dir.x, -dir.z, this.target.mesh.position);
         const yMin = reachableYMin(constraints);
         const spinY = Math.max(yMin, this.plan.spinY || 0);
+        // Side stays inside the pad's circle once the height is clamped.
+        const maxX = Math.sqrt(Math.max(0, 1 - spinY * spinY));
+        const spinX = Math.max(-maxX, Math.min(maxX, this.plan.spinX || 0));
+        const cx = spinX * MAX_TIP * Ball.RADIUS;
         const cy = spinY * MAX_TIP * Ball.RADIUS;
-        return { yMin, spinY, cy, elev: elevationFor(constraints, cy).elev };
+        return { yMin, spinX, spinY, cx, cy, elev: elevationFor(constraints, cy).elev };
     }
 
     /** Keep the stick addressed to the cue ball along the planned aim, lifted
@@ -343,9 +413,10 @@ class AIPlayer {
         if (this.addressing) this.game.gameState.spinControl.setYMin(stroke.yMin);
 
         // Address the contact that survived, with the backswing behind it.
-        const cy = stroke.cy;
-        const surf = Math.sqrt(Math.max(Ball.RADIUS * Ball.RADIUS - cy * cy, 1e-6));
-        this.stick.position.set(0, cy, surf + TIP_GAP + this.pull);
+        // Group +X is the shooter's right, as on the player's stick.
+        const { cx, cy } = stroke;
+        const surf = Math.sqrt(Math.max(Ball.RADIUS * Ball.RADIUS - cx * cx - cy * cy, 1e-6));
+        this.stick.position.set(cx, cy, surf + TIP_GAP + this.pull);
     }
 
     /** Hand the spin pad back once the AI is off the shot. The player's stick
@@ -367,9 +438,15 @@ class AIPlayer {
 
         switch (this.state){
             case 'think':
-                // Sighting the shot — the stick rests at address.
+                // Sighting the shot — the stick rests at address. Pro also
+                // plays candidates through the shadow simulation, one per
+                // frame, and only gets down once it has its answer.
                 this.timer -= dt;
-                if (this.timer <= 0){
+                if (this.search){
+                    if (!this.search.done) this.search.step();
+                    else this.adoptSearch();
+                }
+                if (this.timer <= 0 && !this.search){
                     // On a timed break the power isn't settled yet: the AI has
                     // to play the meter for it first.
                     this.state = this.plan.breakZone ? 'meter' : 'pullback';
@@ -438,7 +515,7 @@ class AIPlayer {
                     // pulled is the backswing it gets, same as yours.
                     const stroke = this.resolveStroke();
                     this.releasePad();
-                    this.game.cueball.setSpin(0, stroke.spinY);
+                    this.game.cueball.setSpin(stroke.spinX, stroke.spinY);
                     this.game.cueball.hitDir(this.plan.dir, this.plan.impulse, stroke.elev);
                     if (this.onShot) this.onShot();
                     return;

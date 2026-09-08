@@ -13,6 +13,10 @@
 - Each player has 30 seconds to make a shot, if the time runs out the player loses their turn.
 
 - On Mobile, you can click the cueball to start charging the shot and click the cueball again to shoot.
+- 9-ball: pick it on the AI difficulty screen for a match, or press "Play 9-ball" in free practice. Lowest ball first, any ball potted after a legal hit counts, the 9 wins. The strip at the top shows which ball is next. In 9-ball the A key also sets the spin-pad dot for position on the next ball.
+
+## Tests
+`node --test test/rules.test.mjs` — the pure rules of both games.
 
 
 ## Todo
@@ -25,7 +29,7 @@
 ## Stretch Goals
 - [ ] Add online multiplayer
 - [x] Add AI
-- [ ] Add 9-ball pool
+- [x] Add 9-ball pool
 - [ ] VR support
 
 

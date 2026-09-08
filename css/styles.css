@@ -79,6 +79,7 @@ body{
 #coachBtn{ background-color: #1c7a52; }
 #coachBtn.active{ background-color: #2ba871; }
 #playBtn{ background-color: #123ecd; }
+#play9Btn{ background-color: #b8860b; }
 #clearBtn{ background-color: #7a2f2f; }
 #catalogBtn{ background-color: #b51b7a; }
 #catalogBtn.active{ background-color: #e13fa0; }
@@ -960,8 +961,9 @@ body.match #trainerDot{
   padding: 5px 15px;
 }
 
-/* Table-type picker (snooker vs billiards) on the main menu. */
-#tableChoice{
+/* Game (8-ball vs 9-ball) and table-type (snooker vs billiards) pickers on
+   the main menu. */
+#tableChoice, #gameChoice{
   display: flex;
   align-items: center;
   gap: 8px;
@@ -969,20 +971,23 @@ body.match #trainerDot{
   font-size: 14px;
   color: #ccc;
 }
+/* The game picker lives on the difficulty menu, between its heading and the
+   difficulty buttons. */
+#gameChoice{ margin: 0 0 16px; }
 
-#tableChoice button{
+#tableChoice button, #gameChoice button{
   width: auto;
   padding: 7px 16px;
   font-size: 14px;
   background-color: rgba(255, 255, 255, 0.12);
 }
 
-#tableChoice button:hover{
+#tableChoice button:hover, #gameChoice button:hover{
   border: 3px solid #fff;
   padding: 4px 13px;
 }
 
-#tableChoice button.active{
+#tableChoice button.active, #gameChoice button.active{
   background-color: #0a7d4f;
 }
 
@@ -1295,7 +1300,7 @@ body.match #coachPanel{
   body.match #coachPanel{ top: 120px; max-height: 48vh; }
 
   .menu button{ width: 200px; padding: 12px; font-size: 18px; }
-  #tableChoice button{ width: auto; padding: 7px 14px; font-size: 13px; }
+  #tableChoice button, #gameChoice button{ width: auto; padding: 7px 14px; font-size: 13px; }
 
   #messageButtons{
     flex-wrap: wrap;
@@ -1311,4 +1316,108 @@ body.match #coachPanel{
     font-size: 11px;
     padding: 4px 6px;
   }
+}
+
+/* ---- 9-ball HUD: one box, the two names above the nine balls ---- */
+#nineHud{
+  position: absolute;
+  top: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px 18px;
+  border-radius: 16px;
+  background: rgba(20, 20, 20, 0.6);
+  z-index: 12;
+}
+#nineNames{
+  display: flex;
+  gap: 10px;
+  width: 100%;
+}
+.nineTab{
+  flex: 1;
+  min-width: 120px;
+  padding: 5px 10px;
+  border-radius: 8px;
+  background-color: rgba(40, 40, 40, 0.45);
+  color: #eaeaea;
+  text-align: center;
+  /* Not your turn: the tab goes translucent, like the 8-ball panels. */
+  opacity: 0.45;
+  transition: opacity 0.3s, background-color 0.3s;
+}
+.nineTab.active{
+  background-color: rgba(20, 125, 45, 0.75);
+  opacity: 1;
+}
+.nineName{ display: block; font-size: 14px; font-weight: 600; }
+.nineStatus{ display: block; font-size: 11px; opacity: 0.85; min-height: 13px; }
+#rackStrip{
+  display: flex;
+  gap: 8px;
+}
+
+.stripBall{
+  position: relative;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.25);
+  box-sizing: border-box;
+  transition: transform 0.2s, opacity 0.2s;
+}
+.stripBall img{
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  display: block;
+  object-fit: cover;
+  pointer-events: none;
+}
+.stripBall.potted{
+  filter: grayscale(1);
+  opacity: 0.35;
+}
+.stripBall.potted::after{
+  content: '\2715';
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+  font-size: 18px;
+  font-weight: 700;
+  text-shadow: 0 0 3px #000;
+}
+.stripBall.next{
+  border-color: #ffd54a;
+  box-shadow: 0 0 10px #ffd54a;
+  transform: scale(1.12);
+}
+.stripBall .stripNext{
+  display: none;
+  position: absolute;
+  left: 50%;
+  top: 100%;
+  transform: translateX(-50%);
+  margin-top: 2px;
+  font-size: 9px;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  color: #ffd54a;
+  text-shadow: 0 0 3px #000;
+}
+.stripBall.next .stripNext{ display: block; }
+
+@media (max-width: 700px) {
+  #nineHud{ gap: 5px; padding: 6px 8px 15px; }
+  .nineTab{ min-width: 90px; padding: 4px 6px; }
+  #rackStrip{ gap: 5px; }
+  .stripBall{ width: 28px; height: 28px; }
+  .stripBall.potted::after{ font-size: 14px; }
 }

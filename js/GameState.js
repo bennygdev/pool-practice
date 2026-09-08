@@ -10,6 +10,11 @@ import { MatchManager } from './MatchManager.js';
 import { TEMPLATES, templateSVG } from './PracticeTemplates.js';
 import { BREAK_SCALE, BREAK_TIMED_SCALE, BREAK_ZONES, MAX_IMPULSE } from './StrengthBar.js';
 import { trackAction } from './tracker.js';
+import { EightBallRules, NineBallRules, tableView } from './Rules.js';
+import { RackStrip } from './RackStrip.js';
+import { PositionSearch } from './PositionSearch.js';
+import { Ball } from './Ball.js';
+import { Table } from './Table.js';
 import { Vector3, Raycaster, Vector2 } from '../../libs/three137/three.module.js';
 
 const Y_AXIS = new Vector3(0, 1, 0);
@@ -37,6 +42,23 @@ class GameState{
       this.cueStick = new CueStick(game, this);
       this.matchManager = new MatchManager(game, this);
 
+      // The rules of the game on the table: null on a bare sandbox table, an
+      // EightBallRules / NineBallRules after a rack (practice or match). Free
+      // practice asks it which ball is next; the match manager asks it
+      // everything. Set by resetTable.
+      this.rules = null;
+      // Which game "Play again" re-racks.
+      this.practiceGame = '8ball';
+      // Which game the next match plays; the main-menu chooser sets it.
+      this.matchGame = '8ball';
+      // The 9-ball box across the top: the nine in order, potted greyed, the
+      // lowest still up ringed as next, and in a match the two name tabs
+      // above them. refreshStrip / renderNineHud keep it honest.
+      this.strip = new RackStrip(document.getElementById('nineHud'));
+      // The 9-ball A key's search, while it is working. update() drives it
+      // one simulation per frame and applies the answer when it finishes.
+      this.positionSearch = null;
+
       this.state = 'notstarted';
       this.charging = false;
       this.ballsOnTable = [];
@@ -58,6 +80,9 @@ class GameState{
       this.lessonPotted = 0;
       this.lessonScratch = false;
       this.lessonSettle = 0;       // grace time before judging the shot settled
+      // 9-ball lesson: the lowest ball when the shot was struck. The cue ball
+      // had to touch it first or the shot is rewound like a miss.
+      this.lessonLowest = null;
       // Timed break: the break's power bar becomes a needle sweeping nested
       // scoring zones, topping out at 200% for the middle one. Covers free
       // practice and matches alike, and the AI plays the same bar (badly, at
@@ -70,6 +95,7 @@ class GameState{
 
       // "Play 8-ball" racks the pyramid; the main-menu Free Practice starts empty.
       document.getElementById('playBtn').onclick = this.rack8Ball.bind(this);
+      document.getElementById('play9Btn').onclick = this.rack9Ball.bind(this);
       document.getElementById('menuMatchBtn').onclick = () => {
         this.ui.hide('mainMenu');
         this.ui.show('difficultyMenu');
@@ -99,9 +125,11 @@ class GameState{
       document.getElementById('msgMenuBtn').onclick = this.exitToMenu.bind(this);
       document.getElementById('rematchBtn').onclick =
         () => this.startMatch(this.matchManager.difficulty);
-      document.getElementById('playAgainBtn').onclick = this.rack8Ball.bind(this);
+      document.getElementById('playAgainBtn').onclick = this.rackAgain.bind(this);
       document.getElementById('tableSnookerBtn').onclick = () => this.setTableMode('snooker');
       document.getElementById('tableBilliardsBtn').onclick = () => this.setTableMode('billiards');
+      document.getElementById('gameEightBtn').onclick = () => this.setMatchGame('8ball');
+      document.getElementById('gameNineBtn').onclick = () => this.setMatchGame('9ball');
       document.getElementById('ghostBtn').onclick = this.showGhostBall.bind(this);
       // Aim trainer, retired in favour of the ghost mark above — it graded the
       // line rather than showing it, and the grade was never accurate enough.
@@ -229,6 +257,8 @@ class GameState{
       // the camera lands.
       this.aimAssist.clear();
       this.freeCam.enable(mode);
+      // A 9-ball break is placed behind the head string; otherwise anywhere.
+      this.freeCam.setBounds(this.matchManager.placementBounds());
       this.ui.show('freecamControls');
       // The aim pad, spin pad and cue panel all belong to a shot you aren't
       // taking right now — and the fly pad sits where the spin pad does.
@@ -241,6 +271,7 @@ class GameState{
         the aiming HUD comes back with it. */
     exitCam(){
       this.freeCam.disable();
+      this.freeCam.setBounds(null);
       this.ui.hide('freecamControls');
       this.ui.show('mobileControls');
       this.ui.show('spinControl');
@@ -333,8 +364,12 @@ class GameState{
         return;
       }
       // Already up in the air on a look-around: just pick the ball up.
-      if (fc.enabled) fc.mode = 'place';
-      else this.enterCam('place');
+      if (fc.enabled){
+        fc.mode = 'place';
+        fc.setBounds(this.matchManager.placementBounds());
+      } else {
+        this.enterCam('place');
+      }
       this.refreshCamButtons();
       this.ui.log('Ball in hand — drag the cue ball where you want it, then exit to confirm');
     }
@@ -682,21 +717,36 @@ class GameState{
       document.getElementById('tableBilliardsBtn').classList.toggle('active', mode === 'billiards');
     }
 
-    /** Clean slate shared by every mode. `setup` is 'rack' for a full 8-ball
-        pyramid or 'empty' for a bare table you populate yourself. */
-    resetTable(setup = 'rack'){
+    /** Which game the next match plays. The chooser buttons and the
+        difficulty menu's heading follow it. */
+    setMatchGame(id){
+      this.matchGame = id;
+      document.getElementById('gameEightBtn').classList.toggle('active', id === '8ball');
+      document.getElementById('gameNineBtn').classList.toggle('active', id === '9ball');
+      document.querySelector('#difficultyMenu h1').textContent =
+        id === '9ball' ? '9-ball · AI difficulty' : 'AI difficulty';
+    }
+
+    /** Clean slate shared by every mode. `setup` is 'rack' for a full rack of
+        `rules` (an EightBallRules when none is given) or 'empty' for a bare
+        table you populate yourself. */
+    resetTable(setup = 'rack', rules = null){
       if (this.placeMode) this.exitPlaceMode();
       if (this.templatesOpen) this.closeTemplates();
       this.leaveCam();
       this.matchManager.abort();
       this.breakPending = false;
       if (setup === 'empty'){
+        this.rules = null;
         this.game.clearTable();
         this.ballsOnTable = [];
       } else {
-        this.game.rack(); // a fresh, legal, differently-ordered rack each time
-        this.ballsOnTable = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15];
+        this.rules = rules || new EightBallRules();
+        // A fresh, legal, differently-ordered rack each time.
+        this.game.rack(this.rules.layout(Ball.RADIUS, Table.LENGTH / 4));
+        this.ballsOnTable = this.rules.ids.slice();
       }
+      this.refreshStrip();
       this.spinControl.setSpin(0, 0); // centre-ball each new rack
       this.aimAssist.clear();
       // Re-assert the aim lines from their checkboxes. A browser can restore the
@@ -723,30 +773,44 @@ class GameState{
       this.practiceMode = 'sandbox';
       this.state = 'playing';
       this.ui.showPracticeHud();
-      this.ui.log('Empty table — tap "Balls" to set up a shot, or "Play 8-ball" to rack.');
+      this.ui.log('Empty table — tap "Balls" to set up a shot, or "Play 8-ball" / "Play 9-ball" to rack.');
       trackAction('practice');
     }
 
-    /** Rack the classic 8-ball pyramid and break as usual. */
-    rack8Ball(){
-      this.resetTable('rack');
+    /** Rack `rules` and break as usual — the shared path behind the Play
+        8-ball and Play 9-ball buttons. */
+    rackGame(rules){
+      this.resetTable('rack', rules);
+      this.practiceGame = rules.id;
       this.practiceMode = 'rack';
       this.breakPending = true;
       this.state = 'playing';
       this.ui.showPracticeHud();
-      this.ui.log('8-ball racked (fresh WPA order) — line up your break!');
+      this.ui.log(rules.id === '9ball'
+        ? '9-ball racked — 1 at the front, 9 in the middle. Break, then run them in order'
+        : '8-ball racked (fresh WPA order) — line up your break!');
       this.ui.log(this.timedBreak
         ? 'Timed break: stop the needle in the zones — up to 200%'
         : 'Break shot: the power bar opens up to 150%');
       trackAction('practice');
     }
 
+    rack8Ball(){ this.rackGame(new EightBallRules()); }
+
+    rack9Ball(){ this.rackGame(new NineBallRules()); }
+
+    /** "Play again" on the cleared banner: the same game, freshly racked. */
+    rackAgain(){
+      this.rackGame(this.practiceGame === '9ball' ? new NineBallRules() : new EightBallRules());
+    }
+
     startMatch(difficulty){
-      this.resetTable('rack');
+      const rules = this.matchGame === '9ball' ? new NineBallRules() : new EightBallRules();
+      this.resetTable('rack', rules);
       this.ui.showMatchHud();
       // Lag for the break like the pros, unless you'd rather always go first.
       this.matchManager.start(difficulty,
-        document.getElementById('lagChk').checked); // sets state via setTurn
+        document.getElementById('lagChk').checked, rules); // sets state via setTurn
       trackAction('match');
     }
 
@@ -758,6 +822,8 @@ class GameState{
       this.game.clearTable();
       this.practiceMode = 'sandbox';
       this.ballsOnTable = [];
+      this.rules = null;
+      this.refreshStrip();
       this.recaptureLesson();
       this.aimAssist.clear();
       if (this.placeMode) this.refreshCatalog();
@@ -831,6 +897,41 @@ class GameState{
         const ball = this.game.balls.find(b => b.id === +btn.dataset.id);
         btn.classList.toggle('active', !!ball && ball.onTable);
       }
+    }
+
+    /** Keep the 9-ball box matching the table. In a match the manager owns
+        it (it knows whose turn it is); in practice it is the rack alone. */
+    refreshStrip(){
+      if (this.matchManager.active && this.matchManager.rules){
+        this.matchManager.updateHud();
+        return;
+      }
+      this.renderNineHud(null);
+    }
+
+    /** Draw the 9-ball box for the table as it stands. `players` is null in
+        practice (no name tabs) or { active, status, lag } in a match; during
+        the lag nothing is racked, so the rack row stays down. Any table that
+        isn't 9-ball hides the box. */
+    renderNineHud(players){
+      if (!this.rules || this.rules.id !== '9ball'){
+        this.strip.hide();
+        return;
+      }
+      const table = tableView(this.game.balls);
+      this.strip.setPlayers(players);
+      this.strip.showBalls(!(players && players.lag));
+      this.strip.render(table, this.rules.lowest(table));
+      this.strip.show();
+    }
+
+    /** Put a potted ball back on the foot spot (9-ball's respot of the 9
+        after a foul) and count it as on the table again. */
+    respot(id){
+      this.game.spotBall(id);
+      if (!this.ballsOnTable.includes(id)) this.ballsOnTable.push(id);
+      this.refreshStrip();
+      if (this.placeMode) this.refreshCatalog();
     }
 
     /** Add the tapped ball to the table (at a free spot) or take it back off. */
@@ -909,6 +1010,8 @@ class GameState{
         if (!this.ballsOnTable.includes(b.id)) this.ballsOnTable.push(b.id);
       }
       this.practiceMode = 'sandbox';
+      this.rules = null;
+      this.refreshStrip();
       this.spinControl.setSpin(0, 0);
       this.aimAssist.clear();
       this.recaptureLesson();       // checkpoint the fresh layout
@@ -970,6 +1073,7 @@ class GameState{
       this.coach = null;
       // Undo a mid-shot "cleared" banner if the rewound shot had emptied a rack.
       if (this.state === 'cleared'){ this.state = 'playing'; this.ui.hideMessage(); }
+      this.refreshStrip();
     }
 
     /** After a lesson shot settles, keep the table (a ball dropped) or rewind
@@ -982,9 +1086,13 @@ class GameState{
       if (!settled) return;
 
       this.lessonPending = false;
-      const success = this.lessonPotted > 0 && !this.lessonScratch;
+      // 9-ball: the order is part of the lesson — the lowest ball at the
+      // strike had to be the first thing the cue ball touched.
+      const wrongBall = this.lessonLowest !== null &&
+                        this.game.cueball.firstContactId !== this.lessonLowest;
+      const success = this.lessonPotted > 0 && !this.lessonScratch && !wrongBall;
       if (success){
-        if (this.ballsOnTable.length === 0){
+        if (this.ballsOnTable.length === 0 || this.state === 'cleared'){
           this.lessonSnapshot = null;
           this.lessonActive = false;
           this.ui.log('Lesson complete — all balls potted!');
@@ -993,9 +1101,11 @@ class GameState{
           this.ui.log('Potted — keep going.');
         }
       } else {
+        const why = this.lessonScratch ? 'Scratch — back to the start.'
+                  : wrongBall ? `Wrong ball first — the ${this.lessonLowest} was on. Table rewound.`
+                  : 'Missed — table rewound, try again.';
         this.restoreState(this.lessonSnapshot);
-        this.ui.log(this.lessonScratch ? 'Scratch — back to the start.'
-                                       : 'Missed — table rewound, try again.');
+        this.ui.log(why);
       }
     }
 
@@ -1011,6 +1121,8 @@ class GameState{
       this.hideAdvice();
       this.aimAssist.clear();
       this.coach = null;
+      this.rules = null;
+      this.strip.hide();
       this.state = 'notstarted';
       this.ui.hideAllHud();
       this.ui.show('mainMenu');
@@ -1268,7 +1380,7 @@ class GameState{
 
       const legal = this.matchManager.active
         ? this.matchManager.targetsFor('player')
-        : this.game.balls;
+        : this.practiceTargets();
 
       let best = null, bestDot = -Infinity;
       for (const ball of legal){
@@ -1300,14 +1412,37 @@ class GameState{
                 opponents: mm.targetsFor('ai'),
                 tableOpen: mm.isBreak,
                 matchPlay: true,
+                nextFor: ball => mm.nextFor('player', ball),
+                rules: mm.rules,
             };
         }
         return {
-            targets: this.game.balls.filter(b => b.id !== 0 && !b.fallen && b.onTable),
+            targets: this.practiceTargets(),
             opponents: [],
             tableOpen: false,
             matchPlay: false,
+            nextFor: ball => this.practiceNextFor(ball),
+            rules: this.rules,
         };
+    }
+
+    /** The balls free practice counts as targets: everything on the bed in
+        the sandbox or an 8-ball run-out, only the lowest in 9-ball — so the
+        A key, ghost ball, parallel aim and coach all point at the ball the
+        game says is next. */
+    practiceTargets(){
+      const balls = this.game.balls.filter(b => b.id !== 0 && b.onTable && !b.fallen);
+      if (!this.rules) return balls;
+      const ids = this.rules.practiceTargets(tableView(this.game.balls));
+      return balls.filter(b => ids.includes(b.id));
+    }
+
+    /** What is on after `ball` drops — where the coach plays position to. */
+    practiceNextFor(ball){
+      const balls = this.game.balls.filter(b => b.id !== 0 && b.onTable && !b.fallen && b !== ball);
+      if (!this.rules) return balls;
+      const ids = this.rules.practiceNextTargets(tableView(this.game.balls), ball.id);
+      return balls.filter(b => ids.includes(b.id));
     }
 
     toggleAdvice(){
@@ -1388,7 +1523,9 @@ class GameState{
         this.aimAssist.clear();
     }
 
-    /** Find the best pot for the ball being aimed at and snap the aim onto it. */
+    /** Find the best pot for the ball being aimed at and snap the aim onto
+        it. In 9-ball the search goes further: it also picks the tip position
+        and pace for the leave on the next ball, and moves the spin dot. */
     recommendShot(){
       if (!this.canShoot) return;
 
@@ -1401,9 +1538,43 @@ class GameState{
         return;
       }
 
+      const rules = this.matchManager.active ? this.matchManager.rules : this.rules;
+      if (rules && rules.id === '9ball'){
+        this.startPositionAssist(shot);
+        return;
+      }
+
       this.aimAlong(Math.atan2(-shot.aimDir.x, -shot.aimDir.z));
 
       this.ui.log(`${shot.label} — cut ${shot.cutDeg}°, power ~${Math.round(shot.power * 100)}%`);
+    }
+
+    /** 9-ball: run the shadow-simulation search for `shot` over the next
+        frames. A repeat press while it works is ignored. */
+    startPositionAssist(shot){
+      if (this.positionSearch && !this.positionSearch.done) return;
+      const ctx = this.adviceContext();
+      this.positionSearch = new PositionSearch(this.game, shot, ctx.nextFor(shot.ball), ctx.rules);
+      this.ui.log(`Working out the position on the ${shot.ball.id}…`);
+    }
+
+    /** The search has finished: aim, dot, one line. Without a potting
+        candidate fall back to the plain recommendation, centre ball. */
+    finishPositionAssist(){
+      const s = this.positionSearch;
+      this.positionSearch = null;
+      const best = s.best;
+      if (!best){
+        const shot = s.shot;
+        this.aimAlong(Math.atan2(-shot.aimDir.x, -shot.aimDir.z));
+        this.spinControl.setSpin(0, 0);
+        this.ui.log(`${shot.label} — cut ${shot.cutDeg}°, power ~${Math.round(shot.power * 100)}%, centre ball (no position found)`);
+        return;
+      }
+      this.aimAlong(Math.atan2(-best.aimDir.x, -best.aimDir.z));
+      this.spinControl.setSpin(best.x, best.y);
+      this.ui.log(`${best.label} — cut ${best.cutDeg}°, power ~${Math.round(best.power * 100)}%, ` +
+                  this.advisor.tipLabel(best.x, best.y));
     }
 
     releaseShot(){
@@ -1450,6 +1621,8 @@ class GameState{
         this.lessonPotted = 0;
         this.lessonScratch = false;
         this.lessonSettle = 0.35; // let the cue ball actually get moving first
+        this.lessonLowest = this.rules && this.rules.id === '9ball'
+          ? this.rules.lowest(tableView(this.game.balls)) : null;
       }
       // Watch this shot and coach a near-miss when the table settles.
       this.coach = { firstBall: null, minDist: Infinity };
@@ -1572,11 +1745,27 @@ class GameState{
       }
 
       if (this.placeMode) this.refreshCatalog();
+      this.refreshStrip();
 
       // Sandbox practice has no "clear the table" goal — you set up whatever
-      // shots you like — so only the classic rack shows the cleared banner.
+      // shots you like — so only a rack shows the cleared banner.
       if (this.practiceMode !== 'rack'){
         this.ui.log(`${id} ball pocketed`);
+        return;
+      }
+
+      // 9-ball: the rack is over when the 9 drops, whatever else is still up.
+      // Order isn't enforced here (lesson mode does that), so an early 9
+      // simply ends the rack.
+      if (this.rules && this.rules.id === '9ball'){
+        if (id === 9){
+          this.state = 'cleared';
+          this.ui.showMessage('Rack finished!', '9 ball potted',
+                              ['playAgainBtn', 'msgMenuBtn']);
+        } else {
+          const next = this.rules.lowest(tableView(this.game.balls));
+          this.ui.log(`${id} ball pocketed — the ${next} is next`);
+        }
         return;
       }
 
@@ -1590,6 +1779,13 @@ class GameState{
     }
 
     update(dt){
+      // The 9-ball A key: one shadow run per frame, then the answer. A shot
+      // played in the meantime makes the search moot, so it is dropped.
+      if (this.positionSearch){
+        if (!this.canShoot) this.positionSearch = null;
+        else if (!this.positionSearch.done) this.positionSearch.step();
+        else this.finishPositionAssist();
+      }
       // Arm (or stand down) the extra break power before anything reads the
       // bar — the charge meter, the cue stick's drag range and the readout all
       // take their scale from it.

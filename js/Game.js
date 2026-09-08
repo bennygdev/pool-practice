@@ -11,6 +11,7 @@ import { Table } from './Table.js';
 import { GameState } from './GameState.js';
 import { SoundManager } from './SoundManager.js';
 import { WALL_X, WALL_Z } from './AimAssist.js';
+import { EightBallRules } from './Rules.js';
 
 class Game {
     constructor() {
@@ -211,82 +212,46 @@ class Game {
         }
     }
 
-    /** The 15 rack positions, in the slot order the WPA rules are written in:
-        the back row of five first (its two ends are the "lower corners"),
-        then four, three (slot 10 is its middle — the 8 ball's seat), two, and
-        the apex last. The apex sits on the foot spot, mirroring the cue
-        ball's head spot, and the rows run back toward the foot cushion.
-
-        Neighbours are a tenth of a millimetre apart — 1/570th of a ball, i.e.
-        frozen. The 4 mm gaps a loose rack left swallowed the break instead of
-        passing it along the row.
-
-        Not literally zero, and that is deliberate: with the balls exactly
-        tangent the solver sees every contact in the same step and resolves the
-        rack as one rigid lump, which spreads the balls just as wide but pots
-        almost nothing (measured over the same 16 racks at a 150% break: 0.06
-        balls potted per break at 0 mm vs 0.50 at 0.1 mm). A hair of clearance
-        makes the blow cascade ball to ball, which is what a real break does. */
-    rackSpots() {
-        const S = 2 * Ball.RADIUS + 0.0001;   // centre-to-centre of touching balls
-        const ROW = S * Math.sqrt(3) / 2;     // row-to-row offset of a tight triangle
-        const apexX = Table.LENGTH / 4;       // the foot spot
-
-        const spots = [];
-        for (let row = 4; row >= 0; row--) {
-            const n = row + 1;
-            for (let i = 0; i < n; i++) {
-                spots.push({ x: apexX + row * ROW, z: (i - (n - 1) / 2) * S });
-            }
-        }
-        return spots;
-    }
-
-    /** A legal WPA 8-ball rack order for those slots. Three balls are placed
-        by rule — the 8 in the middle of the third row, a solid and a stripe in
-        the two lower corners — and the other twelve are genuinely random, as
-        the rules require ("placed at random"). Pros do not rack the same
-        pyramid twice; only the constraints repeat. */
-    rackOrder() {
-        const shuffle = a => {
-            for (let i = a.length - 1; i > 0; i--) {
-                const j = (Math.random() * (i + 1)) | 0;
-                [a[i], a[j]] = [a[j], a[i]];
-            }
-            return a;
-        };
-
-        const solids = shuffle([1, 2, 3, 4, 5, 6, 7]);
-        const stripes = shuffle([9, 10, 11, 12, 13, 14, 15]);
-
-        const slots = new Array(15);
-        slots[10] = 8;                          // middle of the third row
-        const solidLeft = Math.random() < 0.5;  // which corner each group takes
-        slots[0] = solidLeft ? solids.pop() : stripes.pop();
-        slots[4] = solidLeft ? stripes.pop() : solids.pop();
-
-        const rest = shuffle([...solids, ...stripes]);
-        for (let i = 0; i < 15; i++) if (slots[i] === undefined) slots[i] = rest.pop();
-        return slots;
-    }
-
-    /** Rack a fresh pyramid: new random (legal) order every time, cue ball
-        back on the head spot. The racked positions become each ball's reset
-        position, so anything that rewinds the table returns to this rack. */
-    rack() {
-        const spots = this.rackSpots();
-        const ids = this.rackOrder();
-
-        for (let i = 0; i < 15; i++) {
-            const ball = this.balls.find(b => b.id === ids[i]);
-            ball.startPosition.set(spots[i].x, Ball.RADIUS, spots[i].z);
+    /** Rack from a rules layout (see Rules.js — the spacing, the WPA 8-ball
+        order and the 9-ball diamond all live there): `layout.ids[i]` goes on
+        `layout.spots[i]`. Object balls the layout doesn't mention come off the
+        table (9-ball leaves the 10-15 in the box). The racked positions become
+        each ball's reset position, so anything that rewinds the table returns
+        to this rack. Cue ball back on the head spot. */
+    rack(layout) {
+        const placed = new Set(layout.ids);
+        layout.ids.forEach((id, i) => {
+            const ball = this.balls.find(b => b.id === id);
+            ball.startPosition.set(layout.spots[i].x, Ball.RADIUS, layout.spots[i].z);
             ball.reset();
+        });
+        for (const ball of this.balls) {
+            if (ball.id > 0 && !placed.has(ball.id)) ball.removeFromTable();
         }
         this.cueball.reset();
         if (this.lagBall) this.lagBall.removeFromTable();
 
         //if camera is looking away from the table, reset the camera
         if (this.camera.position.x > 0) this.camera.position.set(-3, 1.5, 0);
+    }
+
+    /** Put a ball back on the foot spot — 9-ball's respot after a foul. If
+        the spot is taken the ball goes on the long string as close to it as
+        it fits, toward the foot rail first (WPA 1.5), then toward the head. */
+    spotBall(id) {
+        const ball = this.balls.find(b => b.id === id);
+        const R = Ball.RADIUS;
+        const footX = Table.LENGTH / 4;
+        const clear = x => this.balls.every(b => b === ball || !b.onTable ||
+            Math.hypot(b.mesh.position.x - x, b.mesh.position.z) >= 2 * R + 0.002);
+        let x = footX;
+        while (!clear(x) && x + R / 2 <= WALL_X) x += R / 2;
+        if (!clear(x)) {
+            x = footX;
+            while (!clear(x) && x - R / 2 >= -WALL_X) x -= R / 2;
+        }
+        ball.placeAt(x, 0);
+        return { x, z: 0 };
     }
 
     /** The current aim direction as a yaw angle. Normally the orbit camera IS
@@ -306,8 +271,17 @@ class Game {
         drives both which voice plays and how loud. The other body's material
         name tells cushions and the bed apart from ball-on-ball. */
     onBallCollide(ball, e) {
-        const speed = Math.abs(e.contact.getImpactVelocityAlongNormal());
         const other = e.body;
+        // A shadow simulation (ShadowSim) is running: no sound, no referee —
+        // just note the cushion contacts it needs for the rail rule.
+        if (this.simEvents) {
+            if (other.rail) {
+                this.simEvents.push({ event: 'rail', id: ball.id,
+                                      after: this.cueball.firstContactId !== null });
+            }
+            return;
+        }
+        const speed = Math.abs(e.contact.getImpactVelocityAlongNormal());
         const name = other.material && other.material.name;
 
         // Which cushion was struck matters to the lag referee (foot cushion
@@ -496,7 +470,7 @@ class Game {
         this.lagBall = new Ball(this, 0, 0, -1);
         this.lagBall.removeFromTable();
 
-        this.rack();
+        this.rack(new EightBallRules().layout(Ball.RADIUS, Table.LENGTH / 4));
     }
 
     /** Empty the table — every ball off the bed (ball-setup / empty practice). */
@@ -529,6 +503,7 @@ class Game {
     }
 
     updateUI(evt) {
+        if (this.simEvents) { this.simEvents.push(evt); return; } // shadow run: record, don't react
         switch (evt.event) {
             case 'balldrop':
                 this.gameState.coloredBallEnteredHole(evt.id);
