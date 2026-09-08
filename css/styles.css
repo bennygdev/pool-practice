@@ -766,44 +766,45 @@ body.match #trainerDot{
   color: #eaeaea;
 }
 
+/* The game log: anchored to the bottom-left and sized by its lines, so new
+   lines arrive at the bottom and older ones stack up above, fading. Three
+   lines normally; hover to read back further. Wide enough that a coach line
+   fits on one or two rows instead of spilling under the edge. */
 .gamelog {
-  padding: 0 10px;
+  padding: 4px 10px;
   margin: 0;
   margin-left: 10px;
   color: #dadada;
-  background-color: rgba(0, 0, 0, 0.25);
-  border-radius: 3px;
+  background-color: rgba(0, 0, 0, 0.35);
+  border-radius: 4px;
   border: 1px solid #000;
   display: block;
   position: absolute;
-  width: 300px;
-  height: 20px;
+  width: min(48vw, 600px);
+  box-sizing: border-box;
   bottom: 10px;
   left: 5px;
   text-align: left;
+  line-height: 1.35;
+  font-size: 13px;
   z-index: 2;
-}
-
-.gamelog:hover {
-  height: 130px;
 }
 
 .gamelog li {
   display: none;
-}
-
-.gamelog li:nth-last-child(-n+1) {
-  display: block;
-}
-
-.gamelog:hover li:nth-last-child(-n+6) {
-  display: block;
-}
-
-.gamelog li {
   margin: 0;
-  padding: 0;
-  margin-top: 0px;
+  padding: 1px 0;
+}
+
+.gamelog li:nth-last-child(-n+3) {
+  display: block;
+}
+.gamelog li:nth-last-child(3) { opacity: 0.5; }
+.gamelog li:nth-last-child(2) { opacity: 0.75; }
+
+.gamelog:hover li:nth-last-child(-n+12) {
+  display: block;
+  opacity: 1;
 }
 
 .timer {
@@ -1421,3 +1422,6 @@ body.match #coachPanel{
   .stripBall{ width: 28px; height: 28px; }
   .stripBall.potted::after{ font-size: 14px; }
 }
+
+/* Stop preset armed: the tip drops to a dead stop's draw at the strike. */
+#spinPresets button.active { background-color: #b8860b; }

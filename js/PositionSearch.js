@@ -7,7 +7,8 @@ const FULL = {
     tips: [-0.7, -0.35, 0, 0.35, 0.7],
     powerMults: [1, 1.4, 1.9],
     sideSeeds: 3,           // the best centre-ball candidates that also get side tried
-    maxSims: 30,            // hard ceiling on shadow runs per search
+    finalists: 4,           // the best of everything, re-run softer and harder
+    maxSims: 34,            // hard ceiling on shadow runs per search
 };
 // Pro's set: a third of the runs for most of the answer. Pro thinks in
 // front of you, and a six-second pause before every shot reads as a stall.
@@ -15,10 +16,17 @@ const QUICK = {
     tips: [-0.7, 0, 0.7],
     powerMults: [1, 1.5],
     sideSeeds: 2,
-    maxSims: 16,
+    finalists: 2,
+    maxSims: 18,
 };
 const SIDES = [-0.6, 0.6];
 const POCKET_ZONE = 0.16;   // a rest this close to a pocket is a scratch waiting to happen
+// Nobody lands the pace exactly — a tenth either way is a fair stroke — and
+// a leave that only works at the exact number is no leave at all. Finalists
+// are re-run this much softer and harder, and a miss, scratch or snooker on
+// either side counts as this.
+const PACE_ERR = 0.1;
+const MISS_SCORE = -0.3;
 
 /**
  * The position search: given a pot (an AimAssist shot) and the balls the
@@ -27,15 +35,17 @@ const POCKET_ZONE = 0.16;   // a rest this close to a pocket is a scratch waitin
  * through the shadow simulation rather than guessing with a model.
  *
  * Candidates are tried centre-ball first (tip heights × paces), then the
- * best few of those with side english either way. A candidate whose object
- * ball misses gets one correction: the simulated departure is compared with
- * the pot line and the aim rotated by the difference, scaled down by the
- * cue-to-object distance (the object ball swings d/2R times as far as the
- * cue line does). The throw that needed correcting depends on pace and side
- * rather than tip height, so a correction that potted is reused for every
- * later candidate at the same pace and side — which is what keeps the run
- * count close to the candidate count. One simulation per step() so the game
- * keeps rendering.
+ * best few of those with side english either way, and finally the best few
+ * of everything are re-run a tenth softer and harder, because the answer
+ * has to survive the pace the player will actually hit. A candidate whose
+ * object ball misses gets one correction: the simulated departure is
+ * compared with the pot line and the aim rotated by the difference, scaled
+ * down by the cue-to-object distance (the object ball swings d/2R times as
+ * far as the cue line does). The throw that needed correcting depends on
+ * pace and side rather than tip height, so a correction that potted is
+ * reused for every later candidate at the same pace and side — which is
+ * what keeps the run count close to the candidate count. One simulation per
+ * step() so the game keeps rendering.
  */
 class PositionSearch {
     constructor(game, shot, nextBalls, rules, profile = FULL){
@@ -80,8 +90,15 @@ class PositionSearch {
                 this.queueSides();
                 if (this.queue.length) return true;
             }
+            if (this.phase === 'side' && this.simulated < max){
+                this.phase = 'robust';
+                this.queueRobust();
+                if (this.queue.length) return true;
+            }
             return this.finish();
         }
+
+        if (c.robust) return this.stepRobust(c);
 
         // Start from the aim that already potted at this pace and side.
         const key = `${c.power}|${c.x}`;
@@ -183,13 +200,63 @@ class PositionSearch {
         }
     }
 
+    /** The finalists: the best few results so far, each re-run a tenth
+        softer and a tenth harder at the same aim and tip. */
+    queueRobust(){
+        const finalists = [...this.results].sort((a, b) => b.score - a.score)
+            .slice(0, this.profile.finalists);
+        for (const f of finalists){
+            f.soft = null; f.hard = null;
+            this.queue.push({ robust: true, of: f, side: 'soft', power: f.power * (1 - PACE_ERR) });
+            this.queue.push({ robust: true, of: f, side: 'hard', power: Math.min(1, f.power * (1 + PACE_ERR)) });
+        }
+    }
+
+    /** One off-pace run of a finalist: what it leaves when the player is a
+        tenth out. A miss, scratch or snooker scores MISS_SCORE. */
+    stepRobust(c){
+        const f = c.of;
+        const r = simulateShot(this.game, {
+            dir: f.aimDir, impulse: c.power * MAX_IMPULSE, spin: { x: f.x, y: f.y } },
+            this.profile.sim || {});
+        this.simulated++;
+        const potted = r.potted.includes(this.shot.ball.id) && !r.scratch;
+        let leave = MISS_SCORE;
+        if (potted){
+            const reply = this.next.length ? this.withTable(r, () => this.game.gameState.aimAssist.findBest(this.next)) : null;
+            leave = reply ? reply.score : (this.next.length ? MISS_SCORE : 0);
+        }
+        f[c.side] = leave;
+        return true;
+    }
+
+    /** Rank by what the answer is worth across the pace the player will
+        actually hit: half the on-pace leave, a quarter each for a tenth soft
+        and a tenth hard. */
+    robustScore(c){
+        return 0.5 * c.score + 0.25 * c.soft + 0.25 * c.hard;
+    }
+
+    /** The answer comes from the finalists — the only candidates whose
+        off-pace behaviour is known. An unchecked runner-up is not a safer
+        bet than a checked finalist that turned out fragile; it is merely an
+        unknown one. Only with no finalist at all does the nominal best do. */
     finish(){
         this.done = true;
-        let top = null;
-        for (const c of this.results) if (!top || c.score > top.score) top = c;
+        const checked = this.results.filter(c => typeof c.soft === 'number' && typeof c.hard === 'number');
+        let top = null, topScore = -Infinity;
+        if (checked.length){
+            for (const c of checked){
+                const s = this.robustScore(c);
+                if (s > topScore){ topScore = s; top = c; }
+            }
+        } else {
+            for (const c of this.results) if (!top || c.score > top.score) top = c;
+        }
         this.best = top ? {
             x: top.x, y: top.y, power: top.power, aimDir: top.aimDir, rest: top.rest,
             next: top.reply, cutDeg: this.shot.cutDeg, label: this.shot.label, shot: this.shot,
+            soft: top.soft, hard: top.hard,
         } : null;
         return false;
     }

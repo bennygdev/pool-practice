@@ -21,12 +21,29 @@ class SpinControl {
         this.cy = this.size / 2;
         this.r = this.size / 2 - 9;
 
+        // The Stop preset asks for a dead stop, not merely centre ball: over
+        // the approach the cloth turns a sliding cue ball into a rolling one,
+        // so a stop at any distance needs a little draw — how much depends on
+        // the pace, which is only known at the strike. GameState works it out
+        // then (applyStunDraw) while this flag is up. Placing the mark by hand
+        // or picking another preset drops it.
+        this.stun = false;
+
         this.bindPointer();
         document.getElementById('spinFollow').onclick = () => this.setSpin(0, 0.8);
-        document.getElementById('spinStop').onclick = () => this.setSpin(0, 0);
+        document.getElementById('spinStop').onclick = () => this.setStop();
         document.getElementById('spinDraw').onclick = () => this.setSpin(0, -0.8);
 
         this.draw();
+    }
+
+    setStop() {
+        this.spin.x = 0;
+        this.spin.y = 0;
+        this.stun = true;
+        this.applyYMin();
+        this.draw();
+        if (this.onChange) this.onChange(0, 0);
     }
 
     bindPointer() {
@@ -41,6 +58,7 @@ class SpinControl {
             let ny = (y - this.cy) / this.r;
             const m = Math.hypot(nx, ny);
             if (m > 1) { nx /= m; ny /= m; } // clamp inside the ball
+            this.stun = false;
             this.spin.x = nx;
             this.spin.y = -ny; // screen-up is positive (follow)
             this.applyYMin();
@@ -54,6 +72,7 @@ class SpinControl {
     }
 
     setSpin(x, y) {
+        this.stun = false;
         this.spin.x = x;
         this.spin.y = y;
         this.applyYMin();
@@ -130,6 +149,17 @@ class SpinControl {
         ctx.lineWidth = 1.5;
         ctx.strokeStyle = '#fff';
         ctx.stroke();
+
+        // Stop preset armed: a gold ring says the tip will drop to wherever a
+        // dead stop needs at the pace struck.
+        if (this.stun) {
+            ctx.beginPath();
+            ctx.arc(dx, dy, 12, 0, Math.PI * 2);
+            ctx.lineWidth = 2;
+            ctx.strokeStyle = '#ffd54a';
+            ctx.stroke();
+        }
+        document.getElementById('spinStop').classList.toggle('active', this.stun);
     }
 }
 

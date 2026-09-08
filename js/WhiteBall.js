@@ -289,6 +289,27 @@ class WhiteBall extends Ball{
         line.material.dashSize = 0.05 / line.scale.z;
     }
 
+    /** The first ball a full-width cue ball would meet travelling along
+        (dx, dz) from where it sits, and how far its centre travels to get
+        there — the ghost-ball distance. Null with nothing in the way. */
+    sweepFirst(dx, dz){
+        const origin = this.mesh.position;
+        const D = Ball.RADIUS * 2;
+        let bestT = Infinity, hitBall = null;
+        for (const ball of this.game.balls){
+            if (ball === this || ball.fallen) continue;
+            const wx = ball.mesh.position.x - origin.x;
+            const wz = ball.mesh.position.z - origin.z;
+            const proj = wx * dx + wz * dz;
+            if (proj <= 0) continue;
+            const perpSq = wx * wx + wz * wz - proj * proj;
+            if (perpSq >= D * D) continue;
+            const t = proj - Math.sqrt(D * D - perpSq);
+            if (t < bestT){ bestT = t; hitBall = ball; }
+        }
+        return hitBall ? { ball: hitBall, t: bestT } : null;
+    }
+
     updateGuideLine() {
         // canShoot also covers the tail of a match shot: the cue ball can be
         // asleep while the referee waits for the rest of the table to settle,
@@ -318,23 +339,9 @@ class WhiteBall extends Ball{
         const dx = this.forward.x, dz = this.forward.z;
         const D = Ball.RADIUS * 2;
 
-        let bestT = Infinity;
-        let hitBall = null;
-
-        for (const ball of this.game.balls){
-            if (ball === this || ball.fallen) continue;
-            const wx = ball.mesh.position.x - origin.x;
-            const wz = ball.mesh.position.z - origin.z;
-            const proj = wx * dx + wz * dz;
-            if (proj <= 0) continue;
-            const perpSq = wx * wx + wz * wz - proj * proj;
-            if (perpSq >= D * D) continue;
-            const t = proj - Math.sqrt(D * D - perpSq);
-            if (t < bestT){
-                bestT = t;
-                hitBall = ball;
-            }
-        }
+        const hit = this.sweepFirst(dx, dz);
+        const bestT = hit ? hit.t : Infinity;
+        const hitBall = hit ? hit.ball : null;
 
         if (hitBall){
             this.guideLine.scale.z = bestT;

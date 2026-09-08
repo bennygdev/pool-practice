@@ -93,6 +93,24 @@ class StrengthBar{
 		barBase.appendChild(mark);
 		this.fullMark = mark;
 
+		// The pace the aim assist asked for. The whole leave rides on landing
+		// it, so it is marked on the bar rather than left to a number in the
+		// log. Set through `hint`; cleared by the shot.
+		const hint = document.createElement("div");
+		hint.style.position = 'absolute';
+		hint.style.top = '-5px';
+		hint.style.width = '3px';
+		hint.style.height = '25px';
+		hint.style.marginLeft = '-1.5px';
+		hint.style.background = '#ffd54a';
+		hint.style.borderRadius = '2px';
+		hint.style.boxShadow = '0 0 4px rgba(0,0,0,0.9)';
+		hint.style.display = 'none';
+		hint.style.pointerEvents = 'none';
+		barBase.appendChild(hint);
+		this.hintMark = hint;
+		this._hint = null;
+
 		// Timed break: the track becomes the scoring zones and the fill is
 		// replaced by a needle, because what you are judging is where the
 		// sweep is right now, not how much of the bar is coloured in.
@@ -236,7 +254,24 @@ class StrengthBar{
 		this._max = value;
 		this.fullMark.style.left = `${100 / value}%`;
 		this.fullMark.style.display = !this._zones && value > 1 ? 'block' : 'none';
+		this.paintHint();
 		this.strength = this._strength; // re-clamp and repaint
+	}
+
+	// The recommended pace as a fraction of a normal full shot, or null.
+	set hint(value){
+		this._hint = value;
+		this.paintHint();
+	}
+
+	get hint(){
+		return this._hint;
+	}
+
+	paintHint(){
+		const on = this._hint !== null && this._hint !== undefined && !this._zones;
+		this.hintMark.style.display = on ? 'block' : 'none';
+		if (on) this.hintMark.style.left = `${Math.min(100, 100 * this._hint / this._max)}%`;
 	}
 
 	// Hand the bar a zone table to turn it into the timed-break meter, or null
@@ -253,6 +288,7 @@ class StrengthBar{
 		this.strengthBar.style.display = on ? 'none' : 'block';
 		// The 100% tick means nothing once the zones are what you are reading.
 		this.fullMark.style.display = !on && this._max > 1 ? 'block' : 'none';
+		this.paintHint();
 
 		if (on){
 			for (const z of this._zones){

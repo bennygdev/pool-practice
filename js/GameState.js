@@ -13,6 +13,7 @@ import { trackAction } from './tracker.js';
 import { EightBallRules, NineBallRules, tableView } from './Rules.js';
 import { RackStrip } from './RackStrip.js';
 import { PositionSearch } from './PositionSearch.js';
+import { A, SETTLE, SLIP_DECEL, TIP_K } from './ShotAdvisor.js';
 import { Ball } from './Ball.js';
 import { Table } from './Table.js';
 import { Vector3, Raycaster, Vector2 } from '../../libs/three137/three.module.js';
@@ -747,6 +748,7 @@ class GameState{
         this.ballsOnTable = this.rules.ids.slice();
       }
       this.refreshStrip();
+      this.ui.strengthBar.hint = null;
       this.spinControl.setSpin(0, 0); // centre-ball each new rack
       this.aimAssist.clear();
       // Re-assert the aim lines from their checkboxes. A browser can restore the
@@ -1545,6 +1547,7 @@ class GameState{
       }
 
       this.aimAlong(Math.atan2(-shot.aimDir.x, -shot.aimDir.z));
+      this.ui.strengthBar.hint = shot.power;
 
       this.ui.log(`${shot.label} — cut ${shot.cutDeg}°, power ~${Math.round(shot.power * 100)}%`);
     }
@@ -1568,13 +1571,40 @@ class GameState{
         const shot = s.shot;
         this.aimAlong(Math.atan2(-shot.aimDir.x, -shot.aimDir.z));
         this.spinControl.setSpin(0, 0);
+        this.ui.strengthBar.hint = shot.power;
         this.ui.log(`${shot.label} — cut ${shot.cutDeg}°, power ~${Math.round(shot.power * 100)}%, centre ball (no position found)`);
         return;
       }
       this.aimAlong(Math.atan2(-best.aimDir.x, -best.aimDir.z));
       this.spinControl.setSpin(best.x, best.y);
+      this.ui.strengthBar.hint = best.power;
+      // The finalists were re-run a tenth soft and a tenth hard. When one of
+      // those misses or leaves nothing, the pace is the whole shot — say so.
+      const fragile = v => typeof v === 'number' && v <= -0.29;
+      const pace = fragile(best.soft) && fragile(best.hard) ? ' — pace-critical, hit the tick'
+                 : fragile(best.hard) ? ' — no harder than the tick'
+                 : fragile(best.soft) ? ' — no softer than the tick' : '';
       this.ui.log(`${best.label} — cut ${best.cutDeg}°, power ~${Math.round(best.power * 100)}%, ` +
-                  this.advisor.tipLabel(best.x, best.y));
+                  this.advisor.tipLabel(best.x, best.y) + pace);
+    }
+
+    /** The Stop preset means a dead stop, not merely centre ball. Over the
+        approach the cloth turns a sliding cue ball into a rolling one, so
+        arriving with no spin at all takes just enough draw to cancel that —
+        the same erosion the advisor's leave model uses, worked out here where
+        the pace is finally known. */
+    applyStunDraw(strength){
+      const cue = this.game.cueball;
+      const hit = cue.sweepFirst(cue.forward.x, cue.forward.z);
+      if (!hit) return;
+      const v0 = (strength / Ball.MASS) * SETTLE;
+      const vcSq = v0 * v0 - A * hit.t;
+      if (vcSq <= 0.04) return;
+      const vc = Math.sqrt(vcSq);
+      const erode = SLIP_DECEL * hit.t / Math.max(0.2, v0 * vc);
+      const y = Math.max(-1, -erode / TIP_K);
+      cue.setSpin(0, y);
+      this.ui.log(`Stop shot — ${this.advisor.spinLabel(y)} so the cue ball arrives dead at this pace`);
     }
 
     releaseShot(){
@@ -1610,6 +1640,8 @@ class GameState{
       // on the next position, which is the point of leaving them switched on.
       this.parallelAim.hide();
       this.breakPending = false; // the rack has been hit; back to normal power
+      this.ui.strengthBar.hint = null; // the assist's pace was for this shot
+      if (this.spinControl.stun) this.applyStunDraw(strength);
       this.game.strikeCueball(strength, elevation);
       // Practice: recentre the cue-ball spin for the next shot, the way the
       // match resets the pad at the start of every turn. (Spin was already
