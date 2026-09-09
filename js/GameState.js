@@ -1357,19 +1357,27 @@ class GameState{
         return;
       }
       const camera = this.game.camera;
-      // Pivot about the cue ball itself, not controls.target — the render loop
-      // only re-targets on the next frame, so pivoting about a stale target
-      // would leave the azimuth slightly off the angle just asked for.
+      const controls = this.game.controls;
+      // Pivot about the cue ball itself, and re-point the orbit target at it
+      // *now* rather than leaving that to the render loop's next frame. The aim
+      // that the cue stick and Game.aimAngle read is getAzimuthalAngle(), i.e.
+      // the camera measured against controls.target — so a stale target (the
+      // table centre left over from a fresh rack) reports an angle several
+      // degrees off the one just asked for until a frame catches up, and in any
+      // path where that catch-up frame is delayed or skipped it stays off.
+      // Setting the target here snaps the aim to `theta` immediately and every
+      // time — which is what the lag needs, opening dead straight.
       const pivot = this.game.cueball.onTable
-        ? this.game.cueball.mesh.position : this.game.controls.target;
+        ? this.game.cueball.mesh.position : controls.target.clone();
       const offset = camera.position.clone().sub(pivot);
       const radius = Math.hypot(offset.x, offset.z);
+      controls.target.copy(pivot);
       camera.position.set(
         pivot.x + Math.sin(theta) * radius,
         camera.position.y,
         pivot.z + Math.cos(theta) * radius
       );
-      this.game.controls.update();
+      controls.update();
     }
 
     /** Ball closest to the current aim direction (smallest angular offset).
