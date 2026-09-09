@@ -21,6 +21,10 @@ import { Vector3, Raycaster, Vector2 } from '../../libs/three137/three.module.js
 const Y_AXIS = new Vector3(0, 1, 0);
 const AIM_STEP = 0.004;       // radians per arrow-key press (~0.23 deg)
 const AIM_STEP_FINE = 0.0008; // with Shift held (~0.05 deg)
+// Tilting the view up/down is about vantage, not precision aim, so it steps
+// coarser than the sideways fine-aim above (a hold sweeps the range in seconds).
+const PITCH_STEP = 0.02;      // radians per up/down press (~1.1 deg)
+const PITCH_STEP_FINE = 0.006;// with Shift held (~0.34 deg)
 
 class GameState{
     constructor(game)
@@ -196,8 +200,10 @@ class GameState{
       document.getElementById('lineBtn').onclick = this.toggleAimLine.bind(this);
       document.getElementById('recommendBtn').onclick = this.recommendShot.bind(this);
       document.getElementById('cancelBtn').onclick = this.cancelCharge.bind(this);
-      this.bindHoldRepeat('aimLeftBtn', 1);
-      this.bindHoldRepeat('aimRightBtn', -1);
+      this.bindHoldRepeat('aimLeftBtn', () => this.adjustAim(1, false));
+      this.bindHoldRepeat('aimRightBtn', () => this.adjustAim(-1, false));
+      this.bindHoldRepeat('pitchUpBtn', () => this.adjustPitch(1, false));
+      this.bindHoldRepeat('pitchDownBtn', () => this.adjustPitch(-1, false));
 
       // On-screen fly pad (mainly for touch devices without a keyboard).
       this.bindMoveButton('fcForward', 'f');
@@ -375,14 +381,16 @@ class GameState{
       this.ui.log('Ball in hand — drag the cue ball where you want it, then exit to confirm');
     }
 
-    /** Tap-and-hold an aim button to nudge the aim, mirroring arrow-key repeat. */
-    bindHoldRepeat(btnId, direction){
+    /** Tap-and-hold a nudge button to repeat `action`, mirroring arrow-key
+        auto-repeat (used by the fine-aim and camera-tilt buttons). */
+    bindHoldRepeat(btnId, action){
       const btn = document.getElementById(btnId);
+      if (!btn) return;
       let interval = null;
       const start = evt => {
         evt.preventDefault();
-        this.adjustAim(direction, false);
-        interval = setInterval(() => this.adjustAim(direction, false), 60);
+        action();
+        interval = setInterval(action, 60);
       };
       const stop = () => {
         clearInterval(interval);
@@ -1172,6 +1180,14 @@ class GameState{
           evt.preventDefault();
           this.adjustAim(-1, evt.shiftKey);
           break;
+        case 'ArrowUp':
+          evt.preventDefault();
+          this.adjustPitch(1, evt.shiftKey);
+          break;
+        case 'ArrowDown':
+          evt.preventDefault();
+          this.adjustPitch(-1, evt.shiftKey);
+          break;
         case 'KeyT':
           this.toggleAimLine();
           break;
@@ -1345,6 +1361,39 @@ class GameState{
       offset.applyAxisAngle(Y_AXIS, step);
       camera.position.copy(target).add(offset);
       this.game.controls.update();
+    }
+
+    /** Tilt the orbit camera up or down about the cue ball — the vertical
+        partner to adjustAim. It changes the elevation you view the shot from
+        (the polar angle) while leaving the aim direction (azimuth) untouched,
+        so the shot line holds steady as you raise or lower your eye. */
+    adjustPitch(direction, fine){
+      if (!this.canShoot) return;
+      // Manual cue / free cam fly the camera by hand — there's no orbit to tilt.
+      if (this.freeCam.enabled) return;
+      const step = (fine ? PITCH_STEP_FINE : PITCH_STEP) * direction;
+      const controls = this.game.controls;
+      const camera = this.game.camera;
+      const target = controls.target;
+      const offset = camera.position.clone().sub(target);
+      const radius = offset.length();
+      if (radius < 1e-6) return;
+      // Preserve azimuth from the current offset (recomputing it after the tilt
+      // would be undefined at the pole); only the polar angle moves. Up (+1)
+      // raises the vantage toward top-down, down (-1) flattens it toward eye
+      // level, both clamped to the orbit's own polar limits (never below the
+      // cloth). Small floor keeps the reconstructed azimuth well-defined.
+      const theta = Math.atan2(offset.x, offset.z);
+      const phi = Math.acos(Math.max(-1, Math.min(1, offset.y / radius)));
+      const minP = Math.max(controls.minPolarAngle, 0.02);
+      const newPhi = Math.max(minP, Math.min(controls.maxPolarAngle, phi - step));
+      const sinP = Math.sin(newPhi);
+      camera.position.set(
+        target.x + radius * sinP * Math.sin(theta),
+        target.y + radius * Math.cos(newPhi),
+        target.z + radius * sinP * Math.cos(theta)
+      );
+      controls.update();
     }
 
     /** Swing the aim onto an absolute table-plane yaw, the same angle
