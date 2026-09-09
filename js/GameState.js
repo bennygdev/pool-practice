@@ -1794,27 +1794,24 @@ class GameState{
         return;
       }
 
-      // 9-ball: the rack is over when the 9 drops, whatever else is still up.
-      // Order isn't enforced here (lesson mode does that), so an early 9
-      // simply ends the rack.
-      if (this.rules && this.rules.id === '9ball'){
-        if (id === 9){
-          this.state = 'cleared';
-          this.ui.showMessage('Rack finished!', '9 ball potted',
-                              ['playAgainBtn', 'msgMenuBtn']);
-        } else {
-          const next = this.rules.lowest(tableView(this.game.balls));
-          this.ui.log(`${id} ball pocketed — the ${next} is next`);
-        }
-        return;
-      }
-
-      this.ui.log(`${id} ball pocketed — ${this.ballsOnTable.length} to go`);
-
+      // Free practice is about clearing the whole table, whatever the game: the
+      // rack HUD at the top is only a guide, not a win condition. So — unlike a
+      // match — potting the 8, or an out-of-order 9, doesn't finish the run;
+      // only sinking the last ball does. (Order, for 9-ball, is a lesson-mode
+      // thing; here every ball on the table is a shot to make.)
       if (this.ballsOnTable.length === 0) {
         this.state = 'cleared';
         this.ui.showMessage('Table cleared!', 'Nice shooting!',
                             ['playAgainBtn', 'msgMenuBtn']);
+        return;
+      }
+
+      // 9-ball still calls out which ball is "next" as part of that guide.
+      if (this.rules && this.rules.id === '9ball'){
+        const next = this.rules.lowest(tableView(this.game.balls));
+        this.ui.log(`${id} ball pocketed — the ${next} is next`);
+      } else {
+        this.ui.log(`${id} ball pocketed — ${this.ballsOnTable.length} to go`);
       }
     }
 
