@@ -21,7 +21,7 @@ class GameUI{
 
   showPracticeHud(){
     this.show('gamelog');
-    this.show('help');
+    this.show('helpBtn');
     this.show('exitBtn');
     this.show('modeBtn');
     this.show('freecamBtn');
@@ -45,7 +45,7 @@ class GameUI{
 
   showMatchHud(){
     this.show('gamelog');
-    this.show('help');
+    this.show('helpBtn');
     this.show('exitBtn');
     this.show('cueBtn');
     this.show('ghostBtn');
@@ -93,7 +93,7 @@ class GameUI{
 
   /** Hide every in-game HUD element — used when returning to the main menu. */
   hideAllHud(){
-    ['gamelog', 'help', 'exitBtn', 'playBtn', 'play9Btn', 'clearBtn', 'modeBtn', 'freecamBtn',
+    ['gamelog', 'helpBtn', 'helpModal', 'exitBtn', 'playBtn', 'play9Btn', 'clearBtn', 'modeBtn', 'freecamBtn',
      'placeBallBtn',
      'cueBtn', 'ghostBtn', 'parallelBtn', 'catalogBtn', 'templatesBtn', 'lessonBtn',
      'timedBtn',

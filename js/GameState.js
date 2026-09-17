@@ -187,11 +187,16 @@ class GameState{
       document.getElementById('objLineChk').onchange = evt => this.setTargetLine(evt.target.checked);
       document.getElementById('manualAimChk').onchange = evt => this.setManualCue(evt.target.checked);
       document.getElementById('cuePanelToggle').onclick = this.toggleCuePanelDrawer.bind(this);
-      document.getElementById('helpToggle').onclick = this.toggleHelpDrawer.bind(this);
-      // Phones don't have room for the open panels — start them closed.
+      // "How to play" opens the manual as a modal; close via the ×, a tap on the
+      // dark backdrop, or Esc (handled in keydown).
+      document.getElementById('helpBtn').onclick = this.openHelp.bind(this);
+      document.getElementById('helpClose').onclick = this.closeHelp.bind(this);
+      document.getElementById('helpModal').addEventListener('click', evt => {
+        if (evt.target.id === 'helpModal') this.closeHelp();
+      });
+      // Phones don't have room for the open cue drawer — start it closed.
       if (window.matchMedia('(max-width: 600px)').matches){
         this.toggleCuePanelDrawer();
-        this.toggleHelpDrawer();
       }
       document.addEventListener( 'keydown', this.keydown.bind(this));
       document.addEventListener( 'keyup', this.keyup.bind(this));
@@ -685,12 +690,14 @@ class GameState{
       document.getElementById('cuePanelArrow').innerHTML = collapsed ? '&#9656;' : '&#9662;';
     }
 
-    /** Expand/collapse the controls list (header stays tappable). Handy on
-        phones where the full list would cover half the screen. */
-    toggleHelpDrawer(){
-      const help = document.getElementById('help');
-      const collapsed = help.classList.toggle('collapsed');
-      document.getElementById('helpArrow').innerHTML = collapsed ? '&#9656;' : '&#9662;';
+    /** Open the manual modal (translucent backdrop + scrollable card). */
+    openHelp(){
+      this.ui.show('helpModal');
+    }
+
+    /** Close the manual modal. */
+    closeHelp(){
+      this.ui.hide('helpModal');
     }
 
     setGuideLine(value){
@@ -860,7 +867,7 @@ class GameState{
       this.refreshCamButtons();
       this.buildCatalog();
       this.ui.show('ballCatalog');
-      this.ui.hide('help'); // the drawer owns the top-left corner while open
+      this.ui.hide('helpBtn'); // the drawer owns the top corner while open
       document.getElementById('catalogBtn').classList.add('active');
       this.ui.log('Ball setup — tap a ball to add it, drag any ball to place it, fly with the pad.');
     }
@@ -870,7 +877,7 @@ class GameState{
       this.placeMode = false;
       this.exitCam();
       this.ui.hide('ballCatalog');
-      this.ui.show('help');
+      this.ui.show('helpBtn');
       // Manual-cue mode keeps the free camera; hand it straight back.
       if (this.cueStick.manualActive) this.enterCam('manual');
       this.refreshCamButtons();
@@ -977,7 +984,7 @@ class GameState{
       this.buildTemplates();
       this.templatesOpen = true;
       this.ui.show('templatesMenu');
-      this.ui.hide('help');
+      this.ui.hide('helpBtn');
       document.getElementById('templatesBtn').classList.add('active');
     }
 
@@ -985,7 +992,7 @@ class GameState{
       if (!this.templatesOpen) return;
       this.templatesOpen = false;
       this.ui.hide('templatesMenu');
-      this.ui.show('help');
+      this.ui.show('helpBtn');
       document.getElementById('templatesBtn').classList.remove('active');
     }
 
@@ -1139,6 +1146,11 @@ class GameState{
     }
 
     keydown( evt ){
+      // Esc closes the manual modal first, whatever else is going on.
+      if (evt.code === 'Escape' && !document.getElementById('helpModal').classList.contains('hide')){
+        this.closeHelp();
+        return;
+      }
       if (evt.code === 'KeyF'){
         evt.preventDefault();
         this.toggleFreeCam();
@@ -1313,7 +1325,7 @@ class GameState{
     onClick( evt ){
       if (this.state !== 'playing' || this.freeCam.enabled) return;
       // Ignore clicks on UI elements
-      if (evt.target.closest('button') || evt.target.closest('#help') || evt.target.closest('.gamelog') || evt.target.closest('#spinControl')) return;
+      if (evt.target.closest('button') || evt.target.closest('#helpModal') || evt.target.closest('.gamelog') || evt.target.closest('#spinControl')) return;
 
       if (this.charging){
         this.releaseShot();

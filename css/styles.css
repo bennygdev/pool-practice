@@ -592,50 +592,111 @@ body.match #trainerDot{
   background-color: rgba(153, 0, 170, 0.85);
 }
 
-#help {
+/* Top-right "How to play" button — opens the manual in a modal so the long
+   controls list never covers the table. */
+#helpBtn {
   position: absolute;
   top: 10px;
   right: 10px;
-  width: auto;
-  max-width: 280px;
-  padding: 8px 12px;
-  background-color: rgba(0, 0, 0, 0.55);
-  color: #dadada;
-  font-size: 12px;
-  border-radius: 6px;
-  border: 1px solid #000;
-  z-index: 5;
-}
-
-/* Collapsible header — tap to hide/show the controls list. */
-#helpToggle {
+  z-index: 12;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  width: 100%;
-  margin: 0;
-  padding: 0;
-  background: none;
+  gap: 6px;
+  padding: 6px 12px;
   border: none;
+  border-radius: 8px;
+  background-color: rgba(0, 0, 0, 0.55);
   color: #fff;
-  font-size: 13px;
-  font-weight: 700;
-  text-align: left;
+  font-size: 14px;
   cursor: pointer;
 }
 
-#help ul {
-  margin: 4px 0 0;
-  padding-left: 16px;
+/* Border grows inward on hover without nudging the button. */
+#helpBtn:hover {
+  border: 3px solid #fff;
+  padding: 3px 9px;
 }
 
-#help.collapsed {
-  width: auto;
+#helpBtnIcon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background-color: #123ecd;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1;
 }
 
-#help.collapsed ul {
-  display: none;
+/* The manual modal: the iconic translucent dark backdrop with a scrollable
+   card, so the full controls list reads without spilling off-screen. */
+#helpModal {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  box-sizing: border-box;
+  background-color: rgba(0, 0, 0, 0.72);
+}
+
+#helpCard {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 560px;
+  max-height: 82vh;
+  box-sizing: border-box;
+  background-color: rgba(18, 18, 20, 0.96);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 12px;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.55);
+  color: #dadada;
+}
+
+#helpCardHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 18px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+#helpCardHeader h2 {
+  margin: 0;
+  font-size: 20px;
+  color: #fff;
+}
+
+#helpClose {
+  border: none;
+  background: none;
+  color: #cfcfcf;
+  font-size: 26px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0 4px;
+}
+
+#helpClose:hover {
+  color: #fff;
+}
+
+#helpCard ul {
+  margin: 0;
+  padding: 12px 18px 16px 34px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+#helpCard li {
+  margin-bottom: 8px;
 }
 
 #mobileControls {
@@ -668,13 +729,13 @@ body.match #trainerDot{
 }
 
 @media (max-width: 600px) {
-  #help {
+  #helpBtn {
     top: 45px;
-    left: auto;
-    right: 10px;
-    width: auto;
-    max-width: calc(100vw - 140px);
-    font-size: 11px;
+    font-size: 12px;
+  }
+
+  #helpCard {
+    max-height: 88vh;
   }
 
   #cuePanel {
@@ -1193,8 +1254,8 @@ body.match #trainerDot{
   font-size: 12px;
 }
 
-/* The dropdown owns the top-right corner during a match. */
-body.match #help{
+/* Clear the match HUD strip during a match. */
+body.match #helpBtn{
   top: 52px;
 }
 
@@ -1296,8 +1357,8 @@ body.match #coachPanel{
     max-height: 56vh;
   }
 
-  /* In a match the difficulty dropdown owns the top-right; drop help below it. */
-  body.match #help{ top: 92px; }
+  /* In a match the top strip is busy; drop the help button clear of it. */
+  body.match #helpBtn{ top: 92px; }
   body.match #coachPanel{ top: 120px; max-height: 48vh; }
 
   .menu button{ width: 200px; padding: 12px; font-size: 18px; }
