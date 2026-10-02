@@ -9,6 +9,11 @@ const FULL = {
     sideSeeds: 3,           // the best centre-ball candidates that also get side tried
     finalists: 4,           // the best of everything, re-run softer and harder
     maxSims: 34,            // hard ceiling on shadow runs per search
+    // The game's own step rate throughout, so the leave it promises is the
+    // leave the table gives (measured within a fraction of a mm, where the
+    // coarse roll-out missed by up to ~9 cm and, off a touchy cushion, once
+    // turned a next shot into none). Costs ~1.5–2.5 s a search, not ~1.3.
+    sim: { coarse: false },
 };
 // Pro's set: a third of the runs for most of the answer. Pro thinks in
 // front of you, and a six-second pause before every shot reads as a stall.
@@ -112,7 +117,7 @@ class PositionSearch {
             this.profile.sim || {});
         this.simulated++;
 
-        const potted = r.potted.includes(this.shot.ball.id);
+        const potted = this.pottedInPocket(r);
         if (!potted && !r.scratch && !c.corrected){
             const fix = this.correction(r);
             if (fix){
@@ -132,6 +137,21 @@ class PositionSearch {
             this.results.push({ ...c, ...scored, rest: r.cueRest });
         }
         return true;
+    }
+
+    /** The shot's ball went down, and in the pocket the shot is for — the one
+        the A key draws and names. A pot that sneaks into the neighbouring
+        pocket is luck, not the shot, and doesn't count. */
+    pottedInPocket(r){
+        if (!r.potted.includes(this.shot.ball.id)) return false;
+        const at = r.dropAt && r.dropAt.get(this.shot.ball.id);
+        if (!at) return true;
+        let nearest = null, best = Infinity;
+        for (const p of this.game.gameState.aimAssist.pockets){
+            const d = Math.hypot(p.x - at.x, p.z - at.z);
+            if (d < best){ best = d; nearest = p; }
+        }
+        return nearest === this.shot.pocket;
     }
 
     /** The aim that would have sent the object ball down the pot line, from
@@ -220,7 +240,7 @@ class PositionSearch {
             dir: f.aimDir, impulse: c.power * MAX_IMPULSE, spin: { x: f.x, y: f.y } },
             this.profile.sim || {});
         this.simulated++;
-        const potted = r.potted.includes(this.shot.ball.id) && !r.scratch;
+        const potted = this.pottedInPocket(r) && !r.scratch;
         let leave = MISS_SCORE;
         if (potted){
             const reply = this.next.length ? this.withTable(r, () => this.game.gameState.aimAssist.findBest(this.next)) : null;

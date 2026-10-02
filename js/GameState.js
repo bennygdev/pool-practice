@@ -13,7 +13,6 @@ import { trackAction } from './tracker.js';
 import { EightBallRules, NineBallRules, tableView } from './Rules.js';
 import { RackStrip } from './RackStrip.js';
 import { PositionSearch } from './PositionSearch.js';
-import { A, SETTLE, SLIP_DECEL, TIP_K } from './ShotAdvisor.js';
 import { Ball } from './Ball.js';
 import { Table } from './Table.js';
 import { Vector3, Raycaster, Vector2 } from '../../libs/three137/three.module.js';
@@ -1657,25 +1656,6 @@ class GameState{
                   this.advisor.tipLabel(best.x, best.y) + pace);
     }
 
-    /** The Stop preset means a dead stop, not merely centre ball. Over the
-        approach the cloth turns a sliding cue ball into a rolling one, so
-        arriving with no spin at all takes just enough draw to cancel that —
-        the same erosion the advisor's leave model uses, worked out here where
-        the pace is finally known. */
-    applyStunDraw(strength){
-      const cue = this.game.cueball;
-      const hit = cue.sweepFirst(cue.forward.x, cue.forward.z);
-      if (!hit) return;
-      const v0 = (strength / Ball.MASS) * SETTLE;
-      const vcSq = v0 * v0 - A * hit.t;
-      if (vcSq <= 0.04) return;
-      const vc = Math.sqrt(vcSq);
-      const erode = SLIP_DECEL * hit.t / Math.max(0.2, v0 * vc);
-      const y = Math.max(-1, -erode / TIP_K);
-      cue.setSpin(0, y);
-      this.ui.log(`Stop shot — ${this.advisor.spinLabel(y)} so the cue ball arrives dead at this pace`);
-    }
-
     releaseShot(){
       if (!this.charging) return;
       this.charging = false;
@@ -1710,7 +1690,6 @@ class GameState{
       this.parallelAim.hide();
       this.breakPending = false; // the rack has been hit; back to normal power
       this.ui.strengthBar.hint = null; // the assist's pace was for this shot
-      if (this.spinControl.stun) this.applyStunDraw(strength);
       this.game.strikeCueball(strength, elevation);
       // Practice: recentre the cue-ball spin for the next shot, the way the
       // match resets the pad at the start of every turn. (Spin was already

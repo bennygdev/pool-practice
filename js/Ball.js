@@ -13,6 +13,8 @@ class Ball{
     // slower but the cloth brakes gently, so they cover the same realistic
     // distance with a long, lazy roll-out instead of raw speed.
     static ROLL_DECEL = 0.10;
+    // The body's light exponential drag (linear and angular alike).
+    static DAMPING = 0.1;
     // Constant decay (rad/s²) of spin that isn't clean rolling — the cloth's
     // drilling friction. Kills leftover twirl so balls actually sleep, without
     // braking a rolling ball; big english still survives to the cushion.
@@ -47,7 +49,37 @@ class Ball{
         const cf = Math.min(1, (cutDeg - C[ci]) / (C[ci + 1] - C[ci]));
         return row(ci) + cf * (row(ci + 1) - row(ci));
     }
-    
+
+    // Ball-ball friction during the impact itself. With top or back spin the
+    // cue ball's surface slides up or down past the object ball's at ωR·cosθ,
+    // and the rub takes some of that spin out: a small leftover roll is gripped
+    // away almost half-way (why a firm centre ball from close in stops dead),
+    // big spin loses only a few percent. The engine's own ball-ball friction is
+    // kept low for aiming and can't carry the modelled spin anyway, so the
+    // cue's follow/draw model applies this by hand. μ falls off with sliding
+    // speed (Alciatore's measured ball-ball curve), so slow screw suffers most.
+    // k = ωR/v of the cue at contact; returns k after the impact.
+    static impactSpin(k, speed, cosT, e){
+        const slip = Math.abs(k) * speed * cosT; // m/s, vertical at the contact
+        if (slip < 1e-6) return k;
+        const mu = 9.951e-3 + 0.108 * Math.exp(-1.088 * slip);
+        // Friction impulse per unit mass: capped by μ·N, or by what stops the
+        // rub outright (the spin of both balls plus the cue's own lift).
+        const jt = Math.min(mu * 0.5 * (1 + e) * cosT * speed,
+                            slip / (5 * cosT * cosT + 1));
+        return k - Math.sign(k) * 2.5 * cosT * jt / speed;
+    }
+
+    /** How far a ball rolling at v runs on open cloth before it stops. Two
+        brakes act on it — the constant ROLL_DECEL a and the damping k (cannon
+        applies v *= (1 - d)^dt) — so dv/dt = -a - k·v, which integrates to
+        this. Far longer than a v²-per-metre rule at low speed: the slow end of
+        a roll is mostly the constant brake. */
+    static rollDistance(v){
+        const a = Ball.ROLL_DECEL, k = -Math.log(1 - Ball.DAMPING);
+        return v / k - (a / (k * k)) * Math.log(1 + k * v / a);
+    }
+
     constructor(game, x, z, id=0) {
         this.id = id;
     
@@ -141,7 +173,7 @@ class Ball{
       // Light exponential drag only — the cloth's real braking is the constant
       // ROLL_DECEL applied in update(). Together they keep a gentle
       // end-of-roll glide while letting fast shots carry properly.
-      body.linearDamping = body.angularDamping = 0.1;
+      body.linearDamping = body.angularDamping = Ball.DAMPING;
       body.allowSleep = true;
 
       // Sleep parameters

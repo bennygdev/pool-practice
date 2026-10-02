@@ -31,6 +31,7 @@ function snapshot(game){
             shotDir: cue.shotDir.clone(),
             spinArmed: cue.spinArmed, followDrawActive: cue.followDrawActive,
             spinRatio: cue.spinRatio, fdTangent: cue.fdTangent, fdSpin: cue.fdSpin,
+            fdPerp: cue.fdPerp, contactOut: cue.contactOut,
             followDrawDelay: cue.followDrawDelay, followDrawTimer: cue.followDrawTimer,
             firstContactId: cue.firstContactId,
         },
@@ -74,6 +75,8 @@ function restore(game, snap){
     cue.spinRatio = c.spinRatio;
     cue.fdTangent = c.fdTangent;
     cue.fdSpin = c.fdSpin;
+    cue.fdPerp = c.fdPerp;
+    cue.contactOut = c.contactOut;
     cue.followDrawDelay = c.followDrawDelay;
     cue.followDrawTimer = c.followDrawTimer;
     cue.firstContactId = c.firstContactId;
@@ -97,7 +100,11 @@ function rollOut(p, v, dir, k){
 // is most of a shot's simulated life on this cloth — costs a quarter as much.
 // Contacts are the exception: a cushion or ball met at the coarse step
 // rebounds measurably differently, so any moving ball within CONTACT_MARGIN
-// of a rail line or of another ball puts the run back on fine steps.
+// of a rail line or of another ball puts the run back on fine steps. So is
+// the cue's follow/draw grip after its first contact (WhiteBall
+// updateFollowDraw): it nudges the velocity every step while the cloth grips
+// back, and at the coarse step the two settle differently — leaves came out
+// up to ~0.45 m from where the table actually put the cue ball.
 const COARSE_BELOW = 1.0;     // m/s
 const COARSE_STEPS = 4;       // 480 Hz → 120 Hz
 const CONTACT_MARGIN = 0.03;  // m, beyond a ball's own radius
@@ -121,20 +128,26 @@ export function simulateShot(game, shot, opts = {}){
     game.simEvents = events;
 
     const result = { potted: [], scratch: false, firstContact: null, railAfter: false,
-                     cueRest: null, objRest: new Map(), objDeparture: new Map(), time: 0 };
+                     cueRest: null, objRest: new Map(), objDeparture: new Map(),
+                     dropAt: new Map(), time: 0 };
     try {
         cue.setSpin(shot.spin ? shot.spin.x : 0, shot.spin ? shot.spin.y : 0);
         cue.hitDir(shot.dir, shot.impulse, shot.elev || 0);
 
         let t = 0, slow = false, contactNear = false, nextTrace = 0;
         while (t < maxTime){
-            const dt = coarse && slow && !contactNear ? FIXED * COARSE_STEPS : FIXED;
+            const dt = coarse && slow && !contactNear && !cue.followDrawActive
+                ? FIXED * COARSE_STEPS : FIXED;
             game.world.step(dt);
             for (const b of game.balls) if (!b.fallen) b.stepPhysics(dt);
             t += dt;
-            // Drops, the same way Ball.update catches them.
+            // Drops, the same way Ball.update catches them. Where it went down
+            // says which pocket took it.
             for (const b of game.balls){
-                if (!b.fallen && b.rigidBody.position.y < -Ball.RADIUS) b.onEnterHole();
+                if (!b.fallen && b.rigidBody.position.y < -Ball.RADIUS){
+                    result.dropAt.set(b.id, { x: b.rigidBody.position.x, z: b.rigidBody.position.z });
+                    b.onEnterHole();
+                }
             }
             if (events.some(e => e.event === 'whitedrop')){ result.scratch = true; break; }
 

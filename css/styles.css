@@ -1483,6 +1483,3 @@ body.match #coachPanel{
   .stripBall{ width: 28px; height: 28px; }
   .stripBall.potted::after{ font-size: 14px; }
 }
-
-/* Stop preset armed: the tip drops to a dead stop's draw at the strike. */
-#spinPresets button.active { background-color: #b8860b; }

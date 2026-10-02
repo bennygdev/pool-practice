@@ -8,12 +8,13 @@ const D = Ball.RADIUS * 2;
 // Pace model shared with AimAssist / WhiteBall: A = v² eaten per metre of roll,
 // a full hit passes ~SLIDE_KEEP of the contact speed to the object ball, the
 // strike itself settles to ~SETTLE of launch speed, and once the cloth grips,
-// spin converts to cue speed at ROLL_GAIN. TIP_K is ωR/v per unit of tip offset
+// the cue's tangent-line velocity off a hit rolls on at SLIDE_GRIP and its spin
+// converts to cue speed at ROLL_GAIN. TIP_K is ωR/v per unit of tip offset
 // (2.5 × the 0.7 max offset), SLIP_DECEL erodes that toward natural roll over
 // the approach, SPIN_CAP bounds the converted speed, RAIL_KEEP is the fraction
 // of speed a ball keeps off a cushion.
 const A = 0.65, SLIDE_KEEP = 0.69, SETTLE = 0.6;
-const ROLL_GAIN = 2 / 7, TIP_K = 2.5 * 0.7, SLIP_DECEL = 5.0, SPIN_CAP = 1.2;
+const ROLL_GAIN = 2 / 7, SLIDE_GRIP = 5 / 7, TIP_K = 2.5 * 0.7, SLIP_DECEL = 5.0, SPIN_CAP = 1.2;
 const RAIL_KEEP = 0.65;
 
 // Where the coach draws the line between "shoot it" and "sit on your hands".
@@ -34,6 +35,39 @@ function reflect1D(p, lim){
     if (p > lim) p = 2 * lim - p;
     else if (p < -lim) p = -2 * lim - p;
     return Math.max(-lim, Math.min(lim, p));
+}
+
+/** The speed whose roll-out is `s` metres (inverts Ball.rollDistance). */
+function speedForRun(s){
+    if (s <= 0) return 0;
+    let lo = 0, hi = 20;
+    for (let i = 0; i < 40; i++){
+        const mid = (lo + hi) / 2;
+        if (Ball.rollDistance(mid) < s) lo = mid; else hi = mid;
+    }
+    return (lo + hi) / 2;
+}
+
+/** Where a ball rolling from p at (vx, vz) comes to rest on an otherwise
+    empty table: the cloth's own roll-out law, off up to four cushions that
+    each keep RAIL_KEEP of the speed the ball reaches them with. The other
+    balls are ignored. Against the real cue ball after a pot, this lands
+    about twice as close as a v²/A run with a lossless bounce. */
+function rollRest(p, vx, vz){
+    let x = p.x, z = p.z, v = Math.hypot(vx, vz);
+    if (v < 1e-6) return { x, z };
+    let dx = vx / v, dz = vz / v;
+    for (let leg = 0; leg < 5; leg++){
+        const run = Ball.rollDistance(v);
+        const tx = dx > 0 ? (RAIL_X - x) / dx : dx < 0 ? (-RAIL_X - x) / dx : Infinity;
+        const tz = dz > 0 ? (RAIL_Z - z) / dz : dz < 0 ? (-RAIL_Z - z) / dz : Infinity;
+        const t = Math.max(0, Math.min(tx, tz));
+        if (run <= t) return { x: x + dx * run, z: z + dz * run };
+        x += dx * t; z += dz * t;
+        v = speedForRun(run - t) * RAIL_KEEP;
+        if (tx < tz) dx = -dx; else dz = -dz;
+    }
+    return { x: Math.max(-RAIL_X, Math.min(RAIL_X, x)), z: Math.max(-RAIL_Z, Math.min(RAIL_Z, z)) };
 }
 
 /**
@@ -96,8 +130,16 @@ class ShotAdvisor {
         const dCue = Math.hypot(g.x - q.x, g.z - q.z);
         if (dCue < 1e-3) return none;
         const dir = { x: (g.x - q.x) / dCue, z: (g.z - q.z) / dCue };
-        const cos2 = shot.cut * shot.cut;
-        const sin2 = 1 - cos2;
+        // What the impact leaves the cue per unit of contact speed: the object
+        // ball takes (1+e)/2 of the closing speed along the line of centres,
+        // the rest carries on down the tangent line and grips at SLIDE_GRIP.
+        const bp = shot.ball.mesh.position;
+        const nLen = Math.hypot(bp.x - g.x, bp.z - g.z) || 1;
+        const nx = (bp.x - g.x) / nLen, nz = (bp.z - g.z) / nLen;
+        const cosT = Math.max(0, dir.x * nx + dir.z * nz);
+        const rest = this.game.world.defaultContactMaterial.restitution;
+        const j = 0.5 * (1 + rest) * cosT;
+        const stun = { x: SLIDE_GRIP * (dir.x - j * nx), z: SLIDE_GRIP * (dir.z - j * nz) };
 
         // What's left to shoot at after this ball drops — position play aims
         // at that. Callers that know the rules pass it in (9-ball: the next
@@ -132,16 +174,18 @@ class ShotAdvisor {
             const vc = Math.sqrt(vcSq);
             for (const y of tips){
                 // Tip offset sets ωR/v; the cloth erodes it toward natural roll
-                // over the approach, then the grab converts what survives.
+                // over the approach, the impact rubs a little off, then the
+                // grab converts what survives.
                 const k0 = TIP_K * y;
                 const erode = SLIP_DECEL * dCue / Math.max(0.2, v0 * vc);
                 const k = k0 < 1 ? Math.min(1, k0 + erode) : Math.max(1, k0 - erode);
                 const spinTerm = Math.max(-SPIN_CAP,
-                    Math.min(SPIN_CAP, ROLL_GAIN * k * vc * cos2));
-                const vAfter = vc * sin2 + spinTerm; // along the shot line after the grab
-                const run = Math.sign(vAfter) * vAfter * vAfter / A;
-                const rx = reflect1D(g.x + dir.x * run, RAIL_X);
-                const rz = reflect1D(g.z + dir.z * run, RAIL_Z);
+                    Math.min(SPIN_CAP, ROLL_GAIN * Ball.impactSpin(k, vc, cosT, rest) * vc));
+                // Cue velocity after the grab: the tangent line, bent forward
+                // (follow) or back (draw) along the shot line by the spin.
+                const ax = vc * stun.x + spinTerm * dir.x;
+                const az = vc * stun.z + spinTerm * dir.z;
+                const { x: rx, z: rz } = rollRest(g, ax, az);
 
                 // Prefer the natural stroke and the softer pace on ties.
                 let score = -0.05 * Math.abs(y) - 0.03 * pi;
