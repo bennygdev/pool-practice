@@ -1,9 +1,8 @@
-# Source JS/CSS are served under stable (non-hashed) filenames, so a long cache
-# means a deploy doesn't reach browsers until the old copy expires. no-cache
-# keeps them cached but forces a revalidation (cheap 304 via ETag) on every
-# load, so a new deploy takes effect immediately. Large binary assets (models,
-# textures, audio, HDRs) rarely change and can stay cached.
+# Source files keep stable names, so revalidate them on every load (a cheap
+# 304) and a deploy takes effect immediately. Binary assets stay cached.
 /js/*
+  Cache-Control: no-cache
+/css/*
   Cache-Control: no-cache
 /index.html
   Cache-Control: no-cache

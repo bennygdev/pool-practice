@@ -1,51 +1,41 @@
 <!DOCTYPE html>
 <html lang="en">
-	<head>
-		<meta charset="utf-8">
-        <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no">
-        <!--favicon -->
-        <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
-        <link rel="apple-touch-icon" sizes="180x180" href="../../css/favicon/apple-touch-icon.png">
-        <link rel="icon" type="image/png" sizes="32x32" href="../../css/favicon/favicon-32x32.png">
-        <link rel="icon" type="image/png" sizes="16x16" href="../../css/favicon/favicon-16x16.png">
-        <link rel="manifest" href="/css/favicon/site.webmanifest">
-        <link rel="mask-icon" href="/css/favicon/safari-pinned-tab.svg" color="#5bbad5">
-        <meta name="msapplication-TileColor" content="#da532c">
-        <meta name="theme-color" content="#ffffff">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>Pool Practice</title>
 
-        <title>Pool Practice</title>
+    <link rel="apple-touch-icon" sizes="180x180" href="assets/icons/apple-touch-icon.png">
+    <link rel="icon" type="image/png" sizes="32x32" href="assets/icons/favicon-32x32.png">
+    <link rel="icon" type="image/png" sizes="16x16" href="assets/icons/favicon-16x16.png">
+    <link rel="manifest" href="assets/icons/site.webmanifest">
+    <link rel="mask-icon" href="assets/icons/safari-pinned-tab.svg" color="#5bbad5">
+    <meta name="msapplication-TileColor" content="#da532c">
+    <meta name="msapplication-config" content="assets/icons/browserconfig.xml">
+    <meta name="theme-color" content="#ffffff">
 
-        <link rel="stylesheet" href="/css/styles.css">
-        <link rel="preconnect" href="https://fonts.gstatic.com">
-<link href="https://fonts.googleapis.com/css2?family=Rubik&display=swap" rel="stylesheet">
-	</head>
+    <link rel="stylesheet" href="css/styles.css">
+    <link rel="preconnect" href="https://fonts.gstatic.com">
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rubik&display=swap">
+    <script type="module" src="js/main.js"></script>
+  </head>
 	<body>
     <button type="button" id="exitBtn" class="hide">Exit</button>
 
-    <!-- Left control column. Exit stays on its own in the top-left corner; the
-         cue-settings drawer sits at the top of the column and the mode buttons
-         stack beneath it. Hidden buttons simply collapse out of the flow. -->
+    <!-- Left control column -->
     <div id="sidebar">
       <div id="cuePanel" class="hide">
         <button type="button" id="cuePanelToggle">Cue settings <span id="cuePanelArrow">&#9662;</span></button>
         <div id="cuePanelBody">
           <label><input type="checkbox" id="cueLineChk" checked> Cue-ball line</label>
           <label><input type="checkbox" id="objLineChk" checked> Object-ball line</label>
-          <!-- Retired to make room for the parallel-aim section below. The
-               bridge hand is simply always drawn now, and the cue distance is
-               always the slider's.
-          <label><input type="checkbox" id="bridgeChk" checked> Bridge hand</label>
-          -->
           <label><input type="checkbox" id="manualAimChk"> Manual cue + free camera</label>
           <div id="gapLabel">Cue distance: 1.2 cm</div>
           <input type="range" id="gapSlider" min="1" max="30" step="0.1" value="1.2" aria-label="Cue tip distance from ball">
-          <!-- <label><input type="checkbox" id="gapRandChk"> Random distance each shot</label> -->
           <div id="elevLabel">Elevation: 0&deg;</div>
           <input type="range" id="elevSlider" min="0" max="60" step="1" value="0" aria-label="Cue elevation">
 
-          <!-- Only up while Parallel Aim and the cue stick are both on: these
-               are the "show me why" controls for the two dots, and they live
-               with the other advanced cue settings. -->
+          <!-- Parallel aim options (shown with the cue stick on) -->
           <div id="parallelSettings" class="hide">
             <div class="settingHead">Parallel aim</div>
             <label><input type="checkbox" id="paTraceChk"> Show how the dots are found</label>
@@ -67,17 +57,7 @@
       <button type="button" id="placeBallBtn" class="hide">Place Ball</button>
       <button type="button" id="ghostBtn" class="hide">Ghost Ball</button>
       <button type="button" id="parallelBtn" class="hide">Parallel Aim</button>
-      <!-- Retired sight view: eye-level camera behind the cue, scroll for stance.
-           Replaced by Parallel Aim, which took over its button slot and the V key.
-      <button type="button" id="sightBtn" class="hide">Sight View</button>
-      -->
     </div>
-
-    <!-- Retired aim trainer: sight the shot yourself, the dot confirms the line
-         — green pulse on the pot line, amber when close, red when off.
-    <button type="button" id="trainerBtn" class="hide">Trainer</button>
-    <div id="trainerDot" class="hide"></div>
-    -->
 
     <div id="mainMenu" class="menu hide">
       <h1>Pool Practice</h1>
@@ -125,10 +105,7 @@
       </div>
     </div>
 
-    <!-- 9-ball HUD: one box. In a match the two name tabs sit above the
-         rack, the shooter's lit; in practice only the rack shows. The rack
-         is the nine balls in order, potted ones greyed out, the lowest still
-         up ringed as the ball to hit next. GameState.renderNineHud drives it. -->
+    <!-- 9-ball strip -->
     <div id="nineHud" class="hide">
       <div id="nineNames" class="hide">
         <div class="nineTab" id="nineYou"><span class="nineName">You</span><span class="nineStatus"></span></div>
@@ -172,9 +149,6 @@
         <li>K or the Coach button — what a pro would do from here: pot, position, or play safe. Advice only, it never moves your aim</li>
         <li>G or the Ghost Ball button — flashes a wireframe cue ball where the cue ball has to be at contact, with a dot on the object ball marking the exact spot they touch. It reads your current aim to work out which pocket you're going for, so it marks the pot you're attempting, not the easiest one on the table. Sight onto it, then let it fade. Nothing appears if that ball can't be potted from where you are</li>
         <li>V or the Parallel Aim button — parallel aiming, as two dots: one on the object ball on its far side from the pocket, one on the cue ball. Bring the two dots together and the ball drops. Like the ghost ball it reads your aim to work out which pocket you mean, but it does not fade — it stays up until you switch it off, and the dots only move when you change ball or pocket. A plain on/off toggle: with no pot in front of you the dots just wait, and turn up the moment you line one up. With Cue Stick on too, the drawer gains boxes for showing how the dots are found and the line between them</li>
-        <!-- Retired sight view:
-        <li>V — sight view: eye-level camera behind the cue like a real stance; scroll to get down on / up off the shot, drag sideways to step around it</li>
-        -->
         <li>M — mute / unmute sound</li>
         <li>Spin — click the cue ball (bottom-right) or pick Follow / Stop / Draw</li>
         <li>Match fouls (scratch, wrong ball first, hitting nothing) — opponent gets ball in hand: press Place Ball (P) and drag the cue ball</li>
@@ -200,8 +174,7 @@
       </div>
     </div>
 
-    <!-- Ball setup drawer: summon the cue ball or any numbered ball onto the
-         table, then drag it into place. Practice only. -->
+    <!-- Ball setup drawer -->
     <div id="ballCatalog" class="hide">
       <div id="catalogHeader">
         <span>Add balls</span>
@@ -211,8 +184,7 @@
       <div id="catalogHint">Tap to add / remove &middot; drag any ball to move it</div>
     </div>
 
-    <!-- Coach: what a pro would do from here — pot, position, or play safe.
-         Advice only; it never moves your aim for you. -->
+    <!-- Coach panel -->
     <div id="coachPanel" class="hide">
       <div id="coachHeader">
         <span>Coach</span>
@@ -223,7 +195,7 @@
       <div id="coachMeta"></div>
     </div>
 
-    <!-- Practice templates: preset ball layouts to drill specific shots. -->
+    <!-- Practice templates -->
     <div id="templatesMenu" class="hide">
       <div id="templatesHeader">
         <span>Practice templates</span>
@@ -251,9 +223,7 @@
       <button type="button" id="cancelBtn" class="hide" aria-label="Cancel shot">&#10005;</button>
     </div>
 
-    <ul id="gamelog" class="gamelog list-unstyled hide">
-
-    </ul>
+    <ul id="gamelog" class="gamelog hide"></ul>
 
     <div id="message" class="hide">
       <h1></h1>
@@ -264,16 +234,5 @@
         <button type="button" id="msgMenuBtn" class="hide">Exit to menu</button>
       </div>
     </div>
-
-    <script type="module">
-        import { Game } from '/js/Game.js';
-        import { trackVisit } from '/js/tracker.js';
-
-        document.addEventListener("DOMContentLoaded", function(){
-            const game = new Game();
-            window.game = game;
-            trackVisit();
-        });
-    </script>
-	</body>
+  </body>
 </html>

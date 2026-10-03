@@ -5,25 +5,12 @@ body{
   overflow: hidden;
 }
 
-.center {
-  margin: 0 auto;
-  width: 80%;
-}
-
 .hide {
   display: none !important;
 }
 
-#gameHud {
-  z-index: 2;
-  position: absolute;
-  width: 100%;
-  height: 100%;
-}
-
 /* ---------- Left control column ---------- */
 
-/* Exit sits alone in the top-left corner, above the column. */
 #exitBtn{
   position: absolute;
   color: white;
@@ -41,8 +28,6 @@ body{
   border: 3px solid #fff;
 }
 
-/* The mode/action buttons stack vertically down the left edge, under the
-   cue-settings drawer. Hidden buttons collapse out of the flow. */
 #sidebar{
   position: absolute;
   top: 48px;
@@ -69,13 +54,11 @@ body{
   cursor: pointer;
 }
 
-/* Border grows inward on hover without nudging siblings. */
 #sidebar button:hover{
   border: 3px solid #fff;
   padding: 5px 7px;
 }
 
-/* Per-button colours (layout is shared above). */
 #coachBtn{ background-color: #1c7a52; }
 #coachBtn.active{ background-color: #2ba871; }
 #playBtn{ background-color: #123ecd; }
@@ -97,8 +80,6 @@ body{
 #placeBallBtn{ background-color: #2f5fb5; }
 #placeBallBtn.active{ background-color: #3f8ae0; }
 #ghostBtn{ background-color: #20707d; }
-/* No pot on the ball you're facing: the ghost mark itself stays silent, so the
-   button is what answers a dead press. */
 #ghostBtn.deny{ animation: ghostDeny 0.45s ease-out; }
 @keyframes ghostDeny{
   0%   { background-color: #b52222; }
@@ -106,19 +87,6 @@ body{
 }
 #parallelBtn{ background-color: #46551c; }
 #parallelBtn.active{ background-color: #7d982f; }
-/* Parallel Aim is a plain toggle now — it never refuses, so there is no dead
-   press left to flash for.
-#parallelBtn.deny{ animation: parallelDeny 0.45s ease-out; }
-@keyframes parallelDeny{
-  0%   { background-color: #b52222; }
-  100% { background-color: #46551c; }
-}
-*/
-/* Retired sight view:
-#sightBtn{ background-color: #46551c; }
-#sightBtn.active{ background-color: #7d982f; }
-*/
-
 /* ---------- Ball-setup catalogue drawer ---------- */
 
 #ballCatalog{
@@ -225,8 +193,6 @@ body{
 
 /* ---------- Coach panel ---------- */
 
-/* Sits beside the control column like the other drawers, but taller-text and
-   narrower, since it's prose rather than a grid of controls. */
 #coachPanel{
   position: absolute;
   top: 48px;
@@ -281,7 +247,6 @@ body{
   color: #cfcfcf;
 }
 
-/* Confidence / power / spin chips along the bottom. */
 #coachMeta{
   display: flex;
   flex-wrap: wrap;
@@ -396,44 +361,7 @@ body{
   line-height: 1.3;
 }
 
-/* Retired aim-trainer dot, top centre: red = off the line, amber = close,
-   pulsing green = on the pot line for the ball you're facing, grey = no pot.
-   Replaced by the ghost cue-ball mark on the cloth.
-#trainerDot{
-  position: absolute;
-  top: 14px;
-  left: 50%;
-  transform: translateX(-50%);
-  width: 18px;
-  height: 18px;
-  border-radius: 50%;
-  border: 2px solid rgba(255, 255, 255, 0.7);
-  background-color: #555;
-  z-index: 12;
-  pointer-events: none;
-}
-
-#trainerDot.trainer-none{ background-color: #555; }
-#trainerDot.trainer-off{ background-color: #b52222; }
-#trainerDot.trainer-near{ background-color: #d99a1b; }
-#trainerDot.trainer-on{
-  background-color: #19c94f;
-  animation: trainerPulse 0.7s ease-in-out infinite;
-}
-
-@keyframes trainerPulse{
-  0%, 100% { box-shadow: 0 0 4px 1px rgba(25, 201, 79, 0.7); }
-  50%      { box-shadow: 0 0 14px 6px rgba(25, 201, 79, 0.9); }
-}
-
-body.match #trainerDot{
-  top: 84px;
-}
-*/
-
-/* Cue-stick mode settings: the two aim-line toggles and cue elevation. Sits at
-   the top of the left control column (the buttons stack beneath it), but wider
-   than the buttons so the labels and slider have room. */
+/* ---------- Cue settings drawer ---------- */
 #cuePanel{
   display: flex;
   flex-direction: column;
@@ -448,7 +376,6 @@ body.match #trainerDot{
   font-size: 12px;
 }
 
-/* Drawer header: always visible, tap to expand/collapse the settings. */
 #cuePanelToggle{
   display: flex;
   justify-content: space-between;
@@ -494,8 +421,6 @@ body.match #trainerDot{
   margin: 0;
 }
 
-/* Parallel-aim sub-section of the cue drawer: ruled off, because these
-   controls are about the dots on the balls, not about the stick. */
 #parallelSettings{
   display: flex;
   flex-direction: column;
@@ -506,11 +431,11 @@ body.match #trainerDot{
 }
 
 .settingHead{
-  color: #ff86c4;   /* the dots' own magenta, so the tie-in is obvious */
+  color: #ff86c4;
   font-weight: 600;
 }
 
-/* Cue-ball spin selector, bottom-right during normal play. */
+/* ---------- Spin pad ---------- */
 #spinControl {
   position: absolute;
   right: 14px;
@@ -556,7 +481,7 @@ body.match #trainerDot{
   #spinCanvas { width: 76px; height: 76px; }
 }
 
-/* On-screen fly pad, shown only in free-cam mode. */
+/* ---------- Free-cam fly pad ---------- */
 #freecamControls {
   position: absolute;
   bottom: 24px;
@@ -569,7 +494,6 @@ body.match #trainerDot{
   touch-action: none;
 }
 
-/* ▲ back ▼ ◀ ▶  laid out as a d-pad, with +/- for altitude */
 #fcForward { grid-column: 2; grid-row: 1; }
 #fcLeft    { grid-column: 1; grid-row: 2; }
 #fcBack    { grid-column: 2; grid-row: 2; }
@@ -592,8 +516,7 @@ body.match #trainerDot{
   background-color: rgba(153, 0, 170, 0.85);
 }
 
-/* Top-right "How to play" button — opens the manual in a modal so the long
-   controls list never covers the table. */
+/* ---------- How to play ---------- */
 #helpBtn {
   position: absolute;
   top: 10px;
@@ -611,7 +534,6 @@ body.match #trainerDot{
   cursor: pointer;
 }
 
-/* Border grows inward on hover without nudging the button. */
 #helpBtn:hover {
   border: 3px solid #fff;
   padding: 3px 9px;
@@ -630,8 +552,6 @@ body.match #trainerDot{
   line-height: 1;
 }
 
-/* The manual modal: the iconic translucent dark backdrop with a scrollable
-   card, so the full controls list reads without spilling off-screen. */
 #helpModal {
   position: absolute;
   inset: 0;
@@ -699,6 +619,7 @@ body.match #trainerDot{
   margin-bottom: 8px;
 }
 
+/* ---------- Touch controls ---------- */
 #mobileControls {
   position: absolute;
   bottom: 70px;
@@ -744,7 +665,6 @@ body.match #trainerDot{
   }
 }
 
-/* Touch button bar is only useful without a keyboard — hide past tablet width. */
 @media (min-width: 1025px) {
   #mobileControls {
     display: none !important;
@@ -762,75 +682,45 @@ body.match #trainerDot{
   color: #eaeaea;
 }
 
-/* breaks accessibility but these look ugly */
 * {
   outline: none !important;
 }
 
-.player {
-  padding-top: 1rem;
-  border-radius: 5px;
-  border: 1px solid #000;
-  display: block;
-  position: absolute;
-  width: 200px;
-  top: 5px;
-  text-align: center;
-  background-color: rgba(128, 128, 128, 0.75);
-  border-color: rgb(128, 128, 128);
+/* ---------- Power bar (StrengthBar) ---------- */
+.power {
+  position: fixed; bottom: 40px; left: 50%; transform: translateX(-50%);
+  width: 50%; height: 15px; display: none;
+  align-items: center; justify-content: center; z-index: 1111;
+}
+.power-track { position: relative; width: 100%; min-width: 100px; height: 15px; border-radius: 10px; background: #aaa; }
+.power-fill { width: 0; height: 100%; border-radius: 10px; background: #22a; }
+.power-full-mark { position: absolute; top: -3px; width: 2px; height: 21px; background: #fff; opacity: 0.75; display: none; pointer-events: none; }
+.power-hint {
+  position: absolute; top: -5px; width: 3px; height: 25px; margin-left: -1.5px;
+  background: #ffd54a; border-radius: 2px; box-shadow: 0 0 4px rgba(0,0,0,0.9);
+  display: none; pointer-events: none;
+}
+.power-zones {
+  position: absolute; left: 0; top: 0; width: 100%; height: 100%;
+  border-radius: 10px; overflow: hidden; display: none; pointer-events: none;
+}
+.power-band { position: absolute; top: 0; height: 100%; }
+.power-needle {
+  position: absolute; top: -4px; width: 3px; height: 23px; margin-left: -1.5px;
+  background: #fff; border-radius: 2px; box-shadow: 0 0 5px rgba(0,0,0,0.9);
+  display: none; pointer-events: none;
+}
+.power-readout {
+  position: absolute; left: 50%; bottom: 20px; transform: translateX(-50%);
+  font: 12px system-ui, sans-serif; color: #fff; text-shadow: 0 1px 2px #000; white-space: nowrap;
+}
+.power-caption {
+  position: absolute; left: 50%; bottom: 38px; transform: translateX(-50%);
+  font: bold 11px system-ui, sans-serif; letter-spacing: 1.5px; color: #ffc9d2;
+  text-shadow: 0 1px 2px #000; white-space: nowrap; display: none;
 }
 
-.player ul {
-  display: inline-block;
-  list-style-type: none;
-  margin: 0;
-  padding: 0;
-  overflow: hidden;
-}
-
-.player ul li {
-  float: left;
-  padding: 0;
-  margin: 0 3px;
-  width: 20px;
-  height: 22px;
-  text-align: center;
-  display: block;
-  border-radius: 20px;
-}
-
-.player ul li.pocketed {
-  background-color: #3d3d3d;
-}
-
-.player1 {
-  left: 5px;
-  background-color: #0055cc;
-}
-
-.player.active {
-  background-color: rgba(152, 251, 152, 0.75);
-  border-color: rgb(152, 251, 152);
-}
-
-.player2 {
-  right: 5px;
-  background-color: #ffa500;
-}
-
-.player h5 {
-  margin: 0;
-  padding: 0;
-  margin-top: 2px;
-  margin-left: 3px;
-  margin-bottom: 3px;
-  color: #eaeaea;
-}
-
-/* The game log: anchored to the bottom-left and sized by its lines, so new
-   lines arrive at the bottom and older ones stack up above, fading. Three
-   lines normally; hover to read back further. Wide enough that a coach line
-   fits on one or two rows instead of spilling under the edge. */
+/* ---------- Game log ---------- */
 .gamelog {
   padding: 4px 10px;
   margin: 0;
@@ -866,105 +756,6 @@ body.match #trainerDot{
 .gamelog:hover li:nth-last-child(-n+12) {
   display: block;
   opacity: 1;
-}
-
-.timer {
-  background-color: rgba(255, 255, 255, 0.75);
-  border-radius: 3px;
-  border: 1px solid #000;
-  display: block;
-  position: absolute;
-  width: 50px;
-  height: 50px;
-  bottom: 10px;
-  right: 10px;
-  text-align: center;
-  font-size: 36px;
-  z-index: 1;
-}
-
-.player.solid span:before {
-  content: 'Solid';
-}
-
-.player.striped span:before {
-  content: 'Striped';
-}
-.player.unknown span:before {
-  content: '?';
-}
-
-.player ul li {
-  font-size: 10px;
-  line-height: 19px;
-  text-align: center;
-}
-
-.player ul li::after {
-  display: block;
-  background-color: white;
-  width: 12px;
-  height: 12px;
-  border-radius: 12px;
-  margin-top: -15px;
-  content: '';
-  margin-left: 4px;
-  z-index: 10;
-}
-
-.player.striped ul li::before {
-  background-image: linear-gradient(#fff 13%, transparent 13%, transparent 87%, #fff 13%);
-}
-
-.player.solid ul li::before {
-  background-image: none;
-}
-
-.player ul li::before {
-  display: block;
-  border: 1px solid #000;
-  width: 20px;
-  height: 20px;
-  border-radius: 20px;
-  margin-top: 0;
-  content: '';
-  margin-bottom: -20px;
-}
-
-.player ul li:nth-child(1) {
-  background-color: #f5c61f;
-}
-
-.player ul li:nth-child(2) {
-  background-color: #123ecd;
-}
-
-.player ul li:nth-child(3) {
-  background-color: #cd1b12;
-}
-
-.player ul li:nth-child(4) {
-  background-color: #8412cd;
-}
-
-.player ul li:nth-child(5) {
-  background-color: #ff7f00;
-}
-
-.player ul li:nth-child(6) {
-  background-color: #269c0f;
-}
-
-.player ul li:nth-child(7) {
-  background-color: #a20000;
-}
-
-.player ul li.pocketed {
-  opacity: 0.5;
-}
-
-.player.unknown ul li {
-  background-color: #3d3d3d;
 }
 
 /* ---------- Menus (main menu + AI difficulty picker) ---------- */
@@ -1023,8 +814,6 @@ body.match #trainerDot{
   padding: 5px 15px;
 }
 
-/* Game (8-ball vs 9-ball) and table-type (snooker vs billiards) pickers on
-   the main menu. */
 #tableChoice, #gameChoice{
   display: flex;
   align-items: center;
@@ -1033,8 +822,6 @@ body.match #trainerDot{
   font-size: 14px;
   color: #ccc;
 }
-/* The game picker lives on the difficulty menu, between its heading and the
-   difficulty buttons. */
 #gameChoice{ margin: 0 0 16px; }
 
 #tableChoice button, #gameChoice button{
@@ -1053,11 +840,8 @@ body.match #trainerDot{
   background-color: #0a7d4f;
 }
 
-/* Lag toggle under the difficulty buttons. The rules explanation lives in a
-   hover/focus tooltip on the "?" so the menu stays a menu. */
 #lagOption{
-  /* The tooltip is positioned against this row, not against the "?" itself —
-     centred on a 18px span it runs off the side of a phone screen. */
+  /* Positioned against the row, not the "?", so it fits on a phone. */
   position: relative;
   display: flex;
   align-items: center;
@@ -1113,8 +897,6 @@ body.match #trainerDot{
   pointer-events: none;
   z-index: 5;
 }
-/* Hover or keyboard focus on desktop; `open` is the tap toggle, since a phone
-   has no hover at all and this tooltip is where the lag rules now live. */
 #lagHelp:hover .tip,
 #lagHelp:focus .tip,
 #lagHelp.open .tip{
@@ -1149,7 +931,6 @@ body.match #trainerDot{
   background-color: rgba(40, 40, 40, 0.45);
   color: #eaeaea;
   text-align: center;
-  /* Not your turn: the whole side goes translucent. */
   opacity: 0.45;
   transition: opacity 0.3s, background-color 0.3s;
 }
@@ -1177,8 +958,6 @@ body.match #trainerDot{
   min-height: 22px;
 }
 
-/* Ball icons: solid = full colour, stripe = colour band on white, with the
-   white number roundel; potted balls grey out and get crossed. */
 .ballIcon{
   position: relative;
   width: 20px;
@@ -1254,13 +1033,10 @@ body.match #trainerDot{
   font-size: 12px;
 }
 
-/* Clear the match HUD strip during a match. */
 body.match #helpBtn{
   top: 52px;
 }
 
-/* The match HUD owns the top-centre strip, and the coach panel is wide enough
-   to reach it — drop the panel clear of the player cards. */
 body.match #coachPanel{
   top: 86px;
   max-height: 62vh;
@@ -1321,13 +1097,12 @@ body.match #coachPanel{
   }
 }
 
-/* Phones: narrow the control column and sit the ball catalogue beside it. */
+/* ---------- Phones ---------- */
 @media (max-width: 600px) {
   #sidebar{ width: 108px; }
   #sidebar button{ font-size: 12px; padding: 7px 6px; }
   #sidebar button:hover{ padding: 4px 3px; }
 
-  /* Catalogue fills the width to the right of the column. */
   #ballCatalog{
     top: 48px;
     left: 118px;
@@ -1357,7 +1132,6 @@ body.match #coachPanel{
     max-height: 56vh;
   }
 
-  /* In a match the top strip is busy; drop the help button clear of it. */
   body.match #helpBtn{ top: 92px; }
   body.match #coachPanel{ top: 120px; max-height: 48vh; }
 
@@ -1380,7 +1154,7 @@ body.match #coachPanel{
   }
 }
 
-/* ---- 9-ball HUD: one box, the two names above the nine balls ---- */
+/* ---------- 9-ball strip ---------- */
 #nineHud{
   position: absolute;
   top: 8px;
@@ -1408,7 +1182,6 @@ body.match #coachPanel{
   background-color: rgba(40, 40, 40, 0.45);
   color: #eaeaea;
   text-align: center;
-  /* Not your turn: the tab goes translucent, like the 8-ball panels. */
   opacity: 0.45;
   transition: opacity 0.3s, background-color 0.3s;
 }

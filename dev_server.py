@@ -1,6 +1,5 @@
-"""Local dev server: SimpleHTTPRequestHandler plus no-cache headers, so the
-browser always revalidates JS modules after an edit (plain `python -m
-http.server` sends no cache headers and stale modules linger)."""
+"""Local dev server: static files with no-cache headers, so edited JS modules
+always reload."""
 import http.server
 import sys
 

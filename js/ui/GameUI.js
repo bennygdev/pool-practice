@@ -1,0 +1,74 @@
+import { StrengthBar } from './StrengthBar.js';
+
+// Log lines kept; older ones are dropped.
+const LOG_KEEP = 40;
+
+const PRACTICE_ONLY = ['modeBtn', 'placeBallBtn', 'catalogBtn', 'templatesBtn', 'lessonBtn', 'clearBtn',
+                       'playBtn', 'play9Btn'];
+const SHARED_HUD = ['gamelog', 'helpBtn', 'exitBtn', 'cueBtn', 'ghostBtn', 'parallelBtn', 'coachBtn',
+                    'freecamBtn', 'timedBtn', 'mobileControls', 'spinControl'];
+const ALL_HUD = [...SHARED_HUD, ...PRACTICE_ONLY, 'helpModal', 'coachPanel', 'ballCatalog', 'templatesMenu',
+                 'cuePanel', 'freecamControls', 'cancelBtn', 'matchHud', 'nineHud', 'aiDiffWrap'];
+
+/** The DOM side of the game: showing and hiding panels, the log, the
+    end-of-game banner, and the power bar. */
+class GameUI {
+    constructor(){
+        this.strengthBar = new StrengthBar();
+        this.logList = document.getElementById('gamelog');
+    }
+
+    show(id){ document.getElementById(id).classList.remove('hide'); }
+
+    hide(id){ document.getElementById(id).classList.add('hide'); }
+
+    log(text){
+        const item = document.createElement('li');
+        item.textContent = text;
+        this.logList.appendChild(item);
+        while (this.logList.childElementCount > LOG_KEEP) this.logList.firstElementChild.remove();
+    }
+
+    showPracticeHud(){
+        SHARED_HUD.forEach(id => this.show(id));
+        PRACTICE_ONLY.forEach(id => this.show(id));
+        document.getElementById('playBtn').textContent = 'Play 8-ball';
+    }
+
+    showMatchHud(){
+        // MatchManager shows Place Ball and the 9-ball strip when they apply.
+        SHARED_HUD.forEach(id => this.show(id));
+        this.show('matchHud');
+        this.show('aiDiffWrap');
+        PRACTICE_ONLY.forEach(id => this.hide(id));
+        ['nineHud', 'ballCatalog', 'templatesMenu'].forEach(id => this.hide(id));
+    }
+
+    /** Full-screen end-of-game banner. `buttons` picks what it offers:
+        re-rack for practice, rematch / exit to menu for a match. */
+    showMessage(title, body, buttons){
+        const message = document.getElementById('message');
+        message.children[0].textContent = title;
+        message.children[1].textContent = body;
+        this.show('message');
+        buttons.forEach(id => this.show(id));
+    }
+
+    hideMessage(){
+        this.hide('message');
+        ['playAgainBtn', 'rematchBtn', 'msgMenuBtn'].forEach(id => this.hide(id));
+    }
+
+    /** Hide every in-game element. */
+
+    hideAllHud(){
+        ALL_HUD.forEach(id => this.hide(id));
+        this.hideMessage();
+    }
+
+    update(dt){
+        if (this.strengthBar.visible) this.strengthBar.update(dt);
+    }
+}
+
+export { GameUI };

@@ -1,42 +1,52 @@
-## Billiards 8-Ball 
-8 Ball game made with THREE.js with cannon-es physics engine. 
+# Pool Practice
 
-## Play Now
-- https://billiards.vercel.app/
+A 3D pool table built with three.js and cannon-es. Practise on your own with
+aiming aids and a coach, or play 8-ball or 9-ball against an AI.
 
-## How to play
-- The game is played with mouse and keyboard.
-- Use mouse to aim and hold down the spacebar to charge the power of the shot and release to shoot.
-- Rules of the game are the same as 8-ball pool.
-- The game is played in 3D, so you can move around the table and look at the balls from different angles.
-- You can also zoom in and out with the mouse wheel.
-- Each player has 30 seconds to make a shot, if the time runs out the player loses their turn.
+Play it at https://pool.outerpixel.com
 
-- On Mobile, you can click the cueball to start charging the shot and click the cueball again to shoot.
-- 9-ball: pick it on the AI difficulty screen for a match, or press "Play 9-ball" in free practice. Lowest ball first, any ball potted after a legal hit counts, the 9 wins. The strip at the top shows which ball is next. In 9-ball the A key also sets the spin-pad dot for position on the next ball.
+## Features
+- **Free practice**: rack 8-ball or 9-ball, or set up any position from the
+  ball drawer or the practice templates. Lesson mode rewinds the table after
+  a miss.
+- **Match vs AI**: 8-ball or 9-ball at four difficulty levels, with an
+  optional lag for the break and ball in hand after fouls.
+- **Aiming aids**: shot recommendation, ghost ball, parallel aim, target
+  lines and a coach that suggests a pot, position or safety.
+- **Cue control**: spin pad, draggable cue stick with elevation, and a timed
+  break.
+- **Two tables**: Heyball (tight pockets) and Billiards (wide pockets).
+
+Controls are listed in the game under **How to play**.
+
+## Running locally
+No build step. Serve the project root:
+
+```
+python dev_server.py
+```
+
+Then open http://localhost:8138. Any static server works, but
+`dev_server.py` sends no-cache headers so edited modules always reload.
 
 ## Tests
-`node --test test/rules.test.mjs` — the pure rules of both games.
+```
+node --test test/rules.test.mjs
+```
 
+## Layout
+| Folder | Contents |
+| --- | --- |
+| `js/game` | game loop, state, input, cameras, aiming, ball setup, lesson mode |
+| `js/physics` | balls, cue-ball spin, table, shadow simulation, tuning constants |
+| `js/assist` | aim assist, shot advisor, position search, ghost ball, parallel aim |
+| `js/match` | match flow, rules, AI player |
+| `js/ui` | HUD, power bar, spin pad, cue stick, free camera, templates |
+| `js/audio` | sound |
+| `libs` | three.js r137, cannon-es |
+| `assets` | table model, ball textures, environment map, sounds, icons |
 
-## Todo
-- [ ] Add Soundfx
-- [ ] Handle ball out of bounds
-- [ ] 3d Environment
-- [ ] Cue Stick animation to hit the ball
-
-
-## Stretch Goals
-- [ ] Add online multiplayer
-- [x] Add AI
-- [x] Add 9-ball pool
-- [ ] VR support
-
-
-## HOW TO RUN
-`npx serve .`
-
-
-Contains Code and resources dirived from the following projects:
-- https://github.com/NikLever/threejs-games-course 
+## Credits
+Contains code and resources derived from:
+- https://github.com/NikLever/threejs-games-course
 - https://github.com/jaks6/WebGL-Billiards

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { NineBallRules, EightBallRules, lowestOnTable, tableView, rackSpacing } from '../js/Rules.js';
+import { NineBallRules, EightBallRules, lowestOnTable, tableView, rackSpacing } from '../js/match/Rules.js';
 
 const R = 0.05715 / 2;
 const FOOT = 2.7432 / 4;
