@@ -32,13 +32,25 @@ const SCAN_MAX = 0.9;       // how far behind the ball obstructions matter
 const CLEAR = 0.008;        // clearance margin over an obstructing ball
 // Lift applied automatically per obstruction type. Needing more blocks the
 // low contact points instead, until the player raises the elevation slider.
+// With the rail close behind, the bridge hand sits on it and the cue lies
+// almost flat (hitting high), so the rail lift ramps from RAIL_BRIDGE_CAP up
+// to RAIL_ELEV_CAP between RAIL_NEAR and RAIL_FAR behind the ball.
+const RAIL_BRIDGE_CAP = 5 * DEG;
 const RAIL_ELEV_CAP = 15 * DEG;
+const RAIL_NEAR = 0.10;
+const RAIL_FAR = 0.30;
 const BALL_ELEV_CAP = 30 * DEG;
 const MAX_ELEV = 72 * DEG;
 
 /** Stick radius at distance s behind the tip (it tapers tip → butt). */
 function stickRadiusAt(s) {
     return TIP_R + (BUTT_R - TIP_R) * Math.min(1, s / STICK_LEN);
+}
+
+/** Automatic lift allowed over a rail first crossed s behind the ball. */
+function railCap(s) {
+    const t = Math.min(1, Math.max(0, (s - RAIL_NEAR) / (RAIL_FAR - RAIL_NEAR)));
+    return RAIL_BRIDGE_CAP + (RAIL_ELEV_CAP - RAIL_BRIDGE_CAP) * t;
 }
 
 /** Build the cue's tapered segments into `stick`, tip face at local z = 0,
@@ -73,7 +85,7 @@ function gatherStickConstraints(game, bx, bz, ball) {
         if (Math.abs(px) > CUSHION_X || Math.abs(pz) > CUSHION_Z) {
             constraints.push({
                 s, H: RAIL_TOP + stickRadiusAt(s),
-                cap: RAIL_ELEV_CAP, type: 'over the rail'
+                cap: railCap(s), type: 'over the rail'
             });
             break;
         }
