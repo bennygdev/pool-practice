@@ -1,6 +1,6 @@
 const LAG_ADVICE = [
     'Lag: this one is all pace.',
-    'Straight up the table, off the far cushion and back. Around 30% power is the ' +
+    'Straight up the table, off the far cushion and back. Around 37% power is the ' +
     'length of the table and back — too soft and you die short, too hard and you ' +
     'come off the near rail and lose ground. Keep it your side of the middle and ' +
     'off the side cushions.',

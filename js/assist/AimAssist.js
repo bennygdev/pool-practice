@@ -1,7 +1,8 @@
 import * as THREE from '../../libs/three137/three.module.js';
 import { Ball } from '../physics/Ball.js';
 import { Table } from '../physics/Table.js';
-import { MAX_IMPULSE, SETTLE, ROLL_LOSS, SLIDE_KEEP, RAIL_KEEP, RAIL_X, RAIL_Z } from '../physics/tuning.js';
+import { railRebound } from '../physics/Cushion.js';
+import { MAX_IMPULSE, SETTLE, ROLL_LOSS, SLIDE_KEEP, RAIL_X, RAIL_Z } from '../physics/tuning.js';
 
 const D = Ball.RADIUS * 2; // ball diameter
 const POT_MARGIN = 0.4;    // metres of roll to spare past the pocket
@@ -46,12 +47,13 @@ class AimAssist {
 
         this.setMode(game.mode || 'snooker');
 
-        // Lines (in ball-center coordinates) where a ball reflects off a cushion
+        // Ball-centre lines where a ball meets each cushion, with the normal
+        // pointing back into the table.
         this.cushions = [
-            { axis: 'z', v:   Table.WIDTH / 2  - 0.05 - Ball.RADIUS },
-            { axis: 'z', v: -(Table.WIDTH / 2  - 0.05 - Ball.RADIUS) },
-            { axis: 'x', v:   Table.LENGTH / 2 - 0.08 - Ball.RADIUS },
-            { axis: 'x', v: -(Table.LENGTH / 2 - 0.08 - Ball.RADIUS) },
+            { axis: 'z', v:  RAIL_Z, n: { x: 0, z: -1 } },
+            { axis: 'z', v: -RAIL_Z, n: { x: 0, z:  1 } },
+            { axis: 'x', v:  RAIL_X, n: { x: -1, z: 0 } },
+            { axis: 'x', v: -RAIL_X, n: { x:  1, z: 0 } },
         ];
     }
 
@@ -242,54 +244,82 @@ class AimAssist {
         return best;
     }
 
+    /** Where a ball rolling from A must meet `cushion` for the cushion
+        model's rebound to run through T, arriving at `speed`. A rolling ball
+        comes off wider than it went in, so this is not the mirror point.
+        Returns the hit point H, the in and out directions, both legs and the
+        share of speed the rubber keeps, or null. */
+    solveBank(A, T, cushion, speed){
+        const n = cushion.n;
+        const at = s => cushion.axis === 'z' ? { x: s, z: cushion.v } : { x: cushion.v, z: s };
+        const inside = p => cushion.axis === 'z' ? (p.z - cushion.v) * n.z : (p.x - cushion.v) * n.x;
+        if (inside(A) <= 0 || inside(T) <= 0) return null;
+
+        const along = cushion.axis === 'z' ? 'x' : 'z';
+        const trial = s => {
+            const H = at(s);
+            let ux = H.x - A.x, uz = H.z - A.z;
+            const tC = Math.hypot(ux, uz);
+            ux /= tC; uz /= tC;
+            const reb = railRebound({ x: ux, z: uz }, speed, n);
+            if (!reb) return null;
+            const dx = T.x - H.x, dz = T.z - H.z;
+            return { H, u: { x: ux, z: uz }, out: reb.dir, keep: reb.speed / speed, tC,
+                     leg: Math.hypot(dx, dz), miss: reb.dir.x * dz - reb.dir.z * dx };
+        };
+
+        // Straight in comes straight back; a glancing hit runs on past T. The
+        // answer lies between, so bisect on which side of T the rebound passes.
+        let lo = A[along], hi = T[along];
+        let fLo = trial(lo);
+        const fHi = trial(hi);
+        if (!fLo || !fHi || Math.sign(fLo.miss) === Math.sign(fHi.miss)) return null;
+        let best = fLo;
+        for (let i = 0; i < 40; i++){
+            const mid = (lo + hi) / 2;
+            const f = trial(mid);
+            if (!f) return null;
+            best = f;
+            if (Math.sign(f.miss) === Math.sign(fLo.miss)){ lo = mid; fLo = f; } else hi = mid;
+        }
+        return best;
+    }
+
     evaluateBank(ball, pocket, cushion, cue){
         const C = { x: ball.mesh.position.x, z: ball.mesh.position.z };
-        const P = { x: pocket.x, z: pocket.z };
 
-        // Mirror the pocket across the cushion line and aim at the reflection
-        const M = { x: P.x, z: P.z };
-        if (cushion.axis === 'z') M.z = 2 * cushion.v - P.z;
-        else M.x = 2 * cushion.v - P.x;
-
-        let ux = M.x - C.x, uz = M.z - C.z;
-        const distCM = Math.hypot(ux, uz);
-        if (distCM < 1e-6) return null;
-        ux /= distCM; uz /= distCM;
-
-        // Where does the object ball meet the cushion?
-        let tC;
-        if (cushion.axis === 'z'){
-            if (Math.abs(uz) < 1e-6) return null;
-            tC = (cushion.v - C.z) / uz;
-        } else {
-            if (Math.abs(ux) < 1e-6) return null;
-            tC = (cushion.v - C.x) / ux;
+        // The arrival pace nudges the rebound (a slow ball dies more on the
+        // rubber), and the hit point moves the pocket's aim point, so solve,
+        // re-pace and solve again.
+        let P = { x: pocket.x, z: pocket.z }, vRail = 1, bank = null, v0 = 0;
+        for (let pass = 0; pass < 3; pass++){
+            bank = this.solveBank(C, P, cushion, vRail);
+            if (!bank) return null;
+            P = this.pocketTarget(pocket, bank.H);
+            // Pace backwards: roll to spare past the pocket, the rubber's
+            // share, then the first leg.
+            const vOut = Math.sqrt(ROLL_LOSS * (bank.leg + POT_MARGIN));
+            vRail = vOut / bank.keep;
+            v0 = Math.sqrt(vRail * vRail + ROLL_LOSS * bank.tC);
         }
-        if (tC <= 0.02 || tC >= distCM) return null;
+        const { H, u, out, tC, leg } = bank;
+        if (tC <= 0.02) return null;
 
-        const H = { x: C.x + ux * tC, z: C.z + uz * tC };
-        // Cushion contact must be on the table, not inside a pocket mouth
-        if (cushion.axis === 'z' && Math.abs(H.x) > Table.LENGTH / 2 - 0.1) return null;
+        // Cushion contact must be on the rail, not in a pocket mouth
+        if (cushion.axis === 'z' && (Math.abs(H.x) > Table.LENGTH / 2 - 0.1 || Math.abs(H.x) < 0.12)) return null;
         if (cushion.axis === 'x' && Math.abs(H.z) > Table.WIDTH / 2 - 0.1) return null;
 
-        let vx = P.x - H.x, vz = P.z - H.z;
-        const distHP = Math.hypot(vx, vz);
-
-        // Pace budget: the cushion keeps only RAIL_KEEP of the speed, so the
-        // post-rail leg (and the arrival margin, spent there too) cost
-        // 1/RAIL_KEEP² of their distance in pre-rail terms.
-        const paceRun = tC + (distHP + POT_MARGIN) / (RAIL_KEEP * RAIL_KEEP) - POT_MARGIN;
-
-        const result = this.evaluateDirectLike(ball, { x: ux, z: uz }, cue, paceRun);
+        // As a straight run, the pace this bank needs from the object ball.
+        const paceRun = v0 * v0 / ROLL_LOSS - POT_MARGIN;
+        const result = this.evaluateDirectLike(ball, u, cue, paceRun);
         if (!result) return null;
 
         // Both legs of the object ball's journey must be clear
-        if (this.sweepBlocked(C, { x: ux, z: uz }, tC, [cue, ball])) return null;
-        vx /= distHP; vz /= distHP;
-        if (this.sweepBlocked(H, { x: vx, z: vz }, distHP - 0.02, [cue, ball])) return null;
+        if (this.sweepBlocked(C, u, tC, [cue, ball])) return null;
+        if (this.sweepBlocked(H, out, leg - 0.02, [cue, ball])) return null;
 
         // Final leg must still enter the pocket mouth cleanly
-        const approach = vx * pocket.dir.x + vz * pocket.dir.z;
+        const approach = out.x * pocket.dir.x + out.z * pocket.dir.z;
         if (approach < pocket.minApproach) return null;
 
         return {
@@ -297,9 +327,9 @@ class AimAssist {
             bank: true,
             aimDir: result.aimDir,
             cut: result.cut,
-            travel: result.distQG + tC + distHP,
+            travel: result.distQG + tC + leg,
             paceRun,
-            score: 0.2 * approach * result.cut * result.cut / (1 + result.distQG + tC + distHP),
+            score: 0.2 * approach * result.cut * result.cut / (1 + result.distQG + tC + leg),
             cuePath: [result.Q, result.G],
             objectPath: [C, H, P],
         };

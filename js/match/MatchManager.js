@@ -1,7 +1,7 @@
 import { AIPlayer } from './AIPlayer.js';
 import { Ball } from '../physics/Ball.js';
 import { Table } from '../physics/Table.js';
-import { WALL_X } from '../physics/tuning.js';
+import { RAIL_X } from '../physics/tuning.js';
 import { tableView } from './Rules.js';
 import { gauss } from './gauss.js';
 
@@ -11,16 +11,17 @@ import { gauss } from './gauss.js';
 const LAG_Z = 0.15;           // each ball's distance from the long string
 const LAG_AIM = -Math.PI / 2; // straight up the table (+x) as a yaw angle
 
-// How each level lags: target impulse, its spread, and aim error. Cushion
-// rebounds keep 59-88% of the speed depending on how the contact lands, so a
-// tighter stroke stops separating the levels; pace judgement does. aimDeg is
-// sized against LAG_Z (~1.9° of error crosses the long string), so scale it
-// with LAG_Z.
+// How each level lags: target impulse, its spread, and aim error. The lag is
+// all pace: the ideal is ~0.558 N·s (37%), each 1% short costs ~15 cm and
+// each 1% long only ~5 cm (the head rail takes the excess), so the better
+// levels lean long. Medians ~4 / 11 / 23 / 50 cm for pro / hard / medium /
+// easy. aimDeg is sized against LAG_Z (~1.9° of error crosses the long
+// string), so scale it with LAG_Z.
 const LAG_SKILL = {
-    easy:   { impulse: 0.375, powerErr: 0.24,  aimDeg: 1.10 },
-    medium: { impulse: 0.425, powerErr: 0.12,  aimDeg: 0.55 },
-    hard:   { impulse: 0.440, powerErr: 0.06,  aimDeg: 0.25 },
-    pro:    { impulse: 0.445, powerErr: 0.025, aimDeg: 0.10 },
+    easy:   { impulse: 0.520, powerErr: 0.18,  aimDeg: 1.10 },
+    medium: { impulse: 0.550, powerErr: 0.11,  aimDeg: 0.55 },
+    hard:   { impulse: 0.562, powerErr: 0.06,  aimDeg: 0.25 },
+    pro:    { impulse: 0.565, powerErr: 0.025, aimDeg: 0.10 },
 };
 
 // Ball colours, shared by a solid and the stripe eight above it.
@@ -143,7 +144,7 @@ class MatchManager {
         this.gameState.aim.along(LAG_AIM);
         this.ui.log('Lag for the break — roll off the far cushion and stop as close ' +
                     'to the near rail as you can, without crossing the middle');
-        this.ui.log('Around 30% power is the length of the table and back (K for the coach)');
+        this.ui.log('Around 37% power is the length of the table and back (K for the coach)');
 
         // Both strokes come through together when the player plays theirs.
         const skill = LAG_SKILL[this.difficulty] || LAG_SKILL.medium;
@@ -211,7 +212,7 @@ class MatchManager {
         if (st.side) return { foul: 'the ball hit a side cushion' };
         if (!st.foot) return { foul: "the ball never reached the far cushion" };
         if (st.foot > 1) return { foul: 'the ball came back off the far cushion twice' };
-        return { dist: Math.max(0, ball.mesh.position.x + WALL_X - Ball.RADIUS) };
+        return { dist: Math.max(0, ball.mesh.position.x + RAIL_X) };
     }
 
     resolveLag(){

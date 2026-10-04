@@ -1,6 +1,7 @@
 import { Ball } from '../physics/Ball.js';
 import { Table } from '../physics/Table.js';
-import { MAX_IMPULSE, BREAK_SCALE, SETTLE, ROLL_LOSS, SLIDE_KEEP, RAIL_KEEP, ROLL_GAIN, SLIDE_GRIP,
+import { railRebound } from '../physics/Cushion.js';
+import { MAX_IMPULSE, BREAK_SCALE, SETTLE, ROLL_LOSS, SLIDE_KEEP, ROLL_GAIN, SLIDE_GRIP,
          TIP_K, SLIP_DECEL, SPIN_CAP, RAIL_X, RAIL_Z } from '../physics/tuning.js';
 
 const D = Ball.RADIUS * 2;
@@ -35,10 +36,8 @@ function speedForRun(s){
 }
 
 /** Where a ball rolling from p at (vx, vz) comes to rest on an otherwise
-    empty table: the cloth's own roll-out law, off up to four cushions that
-    each keep RAIL_KEEP of the speed the ball reaches them with. The other
-    balls are ignored. Against the real cue ball after a pot, the median
-    error is ~25 cm. */
+    empty table: the cloth's own roll-out law, off up to four cushions
+    bounced by the same model as the table. The other balls are ignored. */
 function rollRest(p, vx, vz){
     let x = p.x, z = p.z, v = Math.hypot(vx, vz);
     if (v < 1e-6) return { x, z };
@@ -50,8 +49,10 @@ function rollRest(p, vx, vz){
         const t = Math.max(0, Math.min(tx, tz));
         if (run <= t) return { x: x + dx * run, z: z + dz * run };
         x += dx * t; z += dz * t;
-        v = speedForRun(run - t) * RAIL_KEEP;
-        if (tx < tz) dx = -dx; else dz = -dz;
+        const n = tx < tz ? { x: -Math.sign(dx), z: 0 } : { x: 0, z: -Math.sign(dz) };
+        const out = railRebound({ x: dx, z: dz }, speedForRun(run - t), n);
+        if (!out) return { x, z };
+        v = out.speed; dx = out.dir.x; dz = out.dir.z;
     }
     return { x: Math.max(-RAIL_X, Math.min(RAIL_X, x)), z: Math.max(-RAIL_Z, Math.min(RAIL_Z, z)) };
 }
@@ -259,9 +260,10 @@ class ShotAdvisor {
         };
     }
 
-    /** One-cushion kick: aim the cue at each legal ball's mirror image across
-        each cushion. Both legs must be clear; the shortest route wins. Paced
-        to arrive softly; the larger errMult is the kick's own difficulty. */
+    /** One-cushion kick: off each cushion, the hit point whose rebound (by
+        the cushion model) runs the rolling cue ball through a legal ball's
+        centre. Both legs must be clear; the shortest route wins. Paced to
+        arrive softly; the larger errMult is the kick's own difficulty. */
     planKick(targets){
         const assist = this.assist;
         const cue = this.game.cueball;
@@ -272,51 +274,35 @@ class ShotAdvisor {
             if (ball.fallen) continue;
             const C = { x: ball.mesh.position.x, z: ball.mesh.position.z };
             for (const cushion of assist.cushions){
-                const M = { x: C.x, z: C.z };
-                if (cushion.axis === 'z') M.z = 2 * cushion.v - C.z;
-                else M.x = 2 * cushion.v - C.x;
-
-                let ux = M.x - Q.x, uz = M.z - Q.z;
-                const distQM = Math.hypot(ux, uz);
-                if (distQM < 1e-6) continue;
-                ux /= distQM; uz /= distQM;
-
-                // Where the cue ball meets the cushion: between the cue and the
-                // image, and on the rail rather than in a pocket mouth.
-                let tC;
-                if (cushion.axis === 'z'){
-                    if (Math.abs(uz) < 1e-6) continue;
-                    tC = (cushion.v - Q.z) / uz;
-                } else {
-                    if (Math.abs(ux) < 1e-6) continue;
-                    tC = (cushion.v - Q.x) / ux;
+                // The arrival pace nudges the rebound, so solve and re-pace twice.
+                // Pace backwards: arrive at ~0.5 m/s, through the rubber's share
+                // and the cloth's ROLL_LOSS·d over each leg.
+                let kick = null, vRail = 1, impulse = 0;
+                for (let pass = 0; pass < 2; pass++){
+                    kick = assist.solveBank(Q, C, cushion, vRail);
+                    if (!kick) break;
+                    const vAfter = Math.sqrt(0.25 + ROLL_LOSS * Math.max(0, kick.leg - D));
+                    vRail = vAfter / kick.keep;
+                    const v0 = Math.sqrt(vRail * vRail + ROLL_LOSS * kick.tC);
+                    impulse = Math.min(MAX_IMPULSE, v0 * Ball.MASS / SETTLE);
                 }
-                if (tC <= 0.05 || tC >= distQM) continue;
-                const H = { x: Q.x + ux * tC, z: Q.z + uz * tC };
+                if (!kick) continue;
+                const { H, u, out, tC, leg } = kick;
+
+                // On the rail rather than in a pocket mouth.
+                if (tC <= 0.05 || leg < D) continue;
                 if (cushion.axis === 'z' &&
                     (Math.abs(H.x) > Table.LENGTH / 2 - 0.1 || Math.abs(H.x) < 0.12)) continue;
                 if (cushion.axis === 'x' && Math.abs(H.z) > Table.WIDTH / 2 - 0.1) continue;
 
-                let vx = C.x - H.x, vz = C.z - H.z;
-                const leg2 = Math.hypot(vx, vz);
-                if (leg2 < D) continue;
-                vx /= leg2; vz /= leg2;
+                if (assist.sweepBlocked(Q, u, tC, [cue, ball])) continue;
+                if (assist.sweepBlocked(H, out, leg - D, [cue, ball])) continue;
 
-                if (assist.sweepBlocked(Q, { x: ux, z: uz }, tC, [cue, ball])) continue;
-                if (assist.sweepBlocked(H, { x: vx, z: vz }, leg2 - D, [cue, ball])) continue;
-
-                // Work the pace backwards: arrive at ~0.5 m/s, the cushion
-                // keeps RAIL_KEEP of the speed, cloth eats ROLL_LOSS·d over each leg.
-                const vAfter = Math.sqrt(0.25 + ROLL_LOSS * (leg2 - D));
-                const vAtRail = vAfter / RAIL_KEEP;
-                const v0 = Math.sqrt(vAtRail * vAtRail + ROLL_LOSS * tC);
-                const impulse = Math.min(MAX_IMPULSE, v0 * Ball.MASS / SETTLE);
-
-                const score = 1 / (1 + tC + leg2);
+                const score = 1 / (1 + tC + leg);
                 if (!best || score > best.score){
                     best = {
                         kind: 'kick', ball, cushion: H,
-                        dir: { x: ux, z: uz }, impulse, errMult: 1.6, score,
+                        dir: u, impulse, errMult: 1.6, score,
                         cuePath: [Q, H, C],
                     };
                 }

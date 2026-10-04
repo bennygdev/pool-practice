@@ -54,6 +54,7 @@ function restore(game, snap){
             body.wakeUp();
             body.sleepState = s.sleep;
         }
+        b.cushionHits.length = 0;
         b.fallen = s.fallen;
         b.onTable = s.onTable;
         b.mesh.visible = s.visible;

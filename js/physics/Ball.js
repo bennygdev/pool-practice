@@ -1,5 +1,6 @@
 import * as THREE from '../../libs/three137/three.module.js';
 import * as CANNON from '../../libs/cannon-es.js';
+import { cushionBounce } from './Cushion.js';
 
 class Ball{
     static RADIUS = 0.05715 / 2;
@@ -81,7 +82,34 @@ class Ball{
         this.world.addBody(this.rigidBody);
         this.reset();
 
-        this.rigidBody.addEventListener('collide', (e) => this.game.onBallCollide(this, e));
+        // New cushion contacts this substep, settled in stepPhysics.
+        this.cushionHits = [];
+
+        this.rigidBody.addEventListener('collide', (e) => {
+            if (e.body.rail) this.recordCushionHit(e);
+            this.game.onBallCollide(this, e);
+        });
+    }
+
+    /** A new cushion contact, seen before the solve: keep the incoming state
+        and the overlap so stepPhysics can replace the engine's bounce. */
+    recordCushionHit(e){
+        const c = e.contact, body = this.rigidBody;
+        // ni runs from bi to bj; n points from the cushion back to the table.
+        const s = c.bi === body ? -1 : 1;
+        let nx = c.ni.x * s, nz = c.ni.z * s;
+        const len = Math.hypot(nx, nz);
+        if (len < 0.5) return; // a top or bottom contact, not the cushion face
+        nx /= len; nz /= len;
+        const onCushion = c.bi === body ? c.bj.position.vadd(c.rj) : c.bi.position.vadd(c.ri);
+        const p = body.position;
+        const depth = Ball.RADIUS - ((p.x - onCushion.x) * nx + (p.z - onCushion.z) * nz);
+        this.cushionHits.push({
+            n: { x: nx, z: nz }, depth,
+            p: { x: p.x, y: p.y, z: p.z },
+            v: { x: body.velocity.x, y: body.velocity.y, z: body.velocity.z },
+            w: { x: body.angularVelocity.x, y: body.angularVelocity.y, z: body.angularVelocity.z },
+        });
     }
 
     get isSleeping(){
@@ -211,8 +239,59 @@ class Ball{
     /** Cloth braking, once per fixed physics substep (never per rendered
         frame, so roll distance doesn't depend on the frame rate). */
     stepPhysics(dt){
+        if (this.cushionHits.length) this.resolveCushion(dt);
         if (this.fallen) return;
         this.applyRollingResistance(dt);
+    }
+
+    /** Replace the engine's cushion bounce with Cushion.js's. cannon's
+        rebound depends on how far the ball sank in before the contact was
+        seen, i.e. on where in a substep it arrived, which flipped retention
+        between ~50% and ~90% for near-identical shots. The engine's answer is
+        kept when another ball shares the contact (a ball frozen to the rail
+        being struck) or the ball is off the bed. */
+    resolveCushion(dt){
+        const hits = this.cushionHits;
+        this.cushionHits = [];
+        if (this.fallen) return;
+        const first = hits[0];
+        if (Math.abs(first.p.y - Ball.RADIUS) > 0.002 || this.touchingBall()) return;
+
+        // Deepest first; in a jaw the ball can meet two cushions at once.
+        hits.sort((a, b) => b.depth - a.depth);
+        let v = first.v, w = first.w, lead = null;
+        for (const hit of hits){
+            const out = cushionBounce(v, w, hit.n);
+            if (!out) continue;
+            const closing = -(v.x * hit.n.x + v.z * hit.n.z);
+            if (closing < 0.02) continue; // resting or grazing: the engine's
+            if (!lead) lead = { hit, closing, v };
+            v = out.v;
+            w = out.w;
+        }
+        if (!lead) return;
+
+        // Continuous in time: back up to where the ball first touched, then
+        // run the rest of this substep at the new velocity. A shot that
+        // arrives a fraction of a step later finishes a fraction further on.
+        const tau = Math.min(dt, Math.max(0, lead.hit.depth) / lead.closing);
+        const body = this.rigidBody;
+        body.position.set(
+            first.p.x - lead.v.x * tau + v.x * (tau + dt),
+            first.p.y,
+            first.p.z - lead.v.z * tau + v.z * (tau + dt));
+        body.velocity.set(v.x, 0, v.z);
+        body.angularVelocity.set(w.x, w.y, w.z);
+    }
+
+    /** Whether the engine has this ball in contact with another ball. */
+    touchingBall(){
+        const body = this.rigidBody;
+        for (const c of this.world.contacts){
+            const other = c.bi === body ? c.bj : c.bj === body ? c.bi : null;
+            if (other && other.material === Ball.MATERIAL) return true;
+        }
+        return false;
     }
 
     /** Per-frame visual sync and pot detection. No physics here. */

@@ -313,7 +313,9 @@ class Game {
             { friction: 0.7, restitution: 0.1 }
         );
 
-        // Cushions: ~65% of the speed kept straight in, like a real rail.
+        // Cushions: impacts are rebounded by Cushion.js (Ball.resolveCushion);
+        // this only covers resting contact and a ball sharing the contact
+        // with another ball.
         const ball_wall = new CANNON.ContactMaterial(
             Ball.MATERIAL,
             Table.WALL_MATERIAL,

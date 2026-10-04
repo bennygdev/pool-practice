@@ -16,7 +16,6 @@ export const BREAK_SCALE = 1.5;
 export const SETTLE = 0.6;
 export const ROLL_LOSS = 0.65;   // v² lost per metre of roll at pot pace
 export const SLIDE_KEEP = 0.69;  // share of the contact speed the object ball keeps through its slide
-export const RAIL_KEEP = 0.65;   // share of the speed kept off a cushion, straight in
 
 /* ---------- Cue-ball spin model (WhiteBall) ---------- */
 
@@ -28,11 +27,21 @@ export const SLIDE_GRIP = 5 / 7; // a spinless sliding ball rolls on at this sha
 export const SPIN_CAP = 1.2;     // m/s cap on the spin's contribution
 export const SLIP_DECEL = 5.0;   // m/s² at which the cloth erodes spin toward natural roll
 
+/* ---------- Cushions (Cushion.js) ---------- */
+
+// Restitution rises from E0 for a ball creeping in toward E1 at pace
+// (scale E_SPEED m/s of normal approach).
+export const CUSHION_E0 = 0.73;
+export const CUSHION_E1 = 0.90;
+export const CUSHION_E_SPEED = 0.9;
+export const CUSHION_MU = 0.2;     // ball-cushion sliding friction
+export const CUSHION_NOSE = 1.27;  // nose height over R (WPA: 63.5% of the ball)
+
 /* ---------- Table lines (ball centres) ---------- */
 
 // Centre of a ball resting against a cushion: long rails at z = ±RAIL_Z,
 // short rails at x = ±RAIL_X.
-export const RAIL_X = 1.2889;
+export const RAIL_X = 1.3430;
 export const RAIL_Z = 0.6572;
 // Placement bounds: a ball pressed flat against the walls.
 export const WALL_X = 1.3405;
