@@ -35,10 +35,29 @@ function speedForRun(s){
     return (lo + hi) / 2;
 }
 
+/** Whether a ball centre arriving at (x, z) on a rail line is in a pocket
+    mouth rather than against a cushion (`short`: the short rail line). */
+function inMouth(x, z, short, mouths){
+    if (short) return Math.abs(z) > mouths.short;
+    const ax = Math.abs(x);
+    return ax < mouths.side || ax > mouths.corner;
+}
+
+/** Whether a ball running straight from p along unit `dir` for `run` metres
+    reaches a rail line in a pocket mouth. */
+function runsIntoPocket(p, dir, run, mouths){
+    const tx = dir.x > 0 ? (RAIL_X - p.x) / dir.x : dir.x < 0 ? (-RAIL_X - p.x) / dir.x : Infinity;
+    const tz = dir.z > 0 ? (RAIL_Z - p.z) / dir.z : dir.z < 0 ? (-RAIL_Z - p.z) / dir.z : Infinity;
+    const t = Math.max(0, Math.min(tx, tz));
+    return run > t && inMouth(p.x + dir.x * t, p.z + dir.z * t, tx < tz, mouths);
+}
+
 /** Where a ball rolling from p at (vx, vz) comes to rest on an otherwise
     empty table: the cloth's own roll-out law, off up to four cushions
-    bounced by the same model as the table. The other balls are ignored. */
-function rollRest(p, vx, vz){
+    bounced by the same model as the table. The other balls are ignored.
+    With `mouths`, a path that reaches a rail line in a pocket mouth stops
+    there with `pocketed` set. */
+function rollRest(p, vx, vz, mouths = null){
     let x = p.x, z = p.z, v = Math.hypot(vx, vz);
     if (v < 1e-6) return { x, z };
     let dx = vx / v, dz = vz / v;
@@ -49,6 +68,7 @@ function rollRest(p, vx, vz){
         const t = Math.max(0, Math.min(tx, tz));
         if (run <= t) return { x: x + dx * run, z: z + dz * run };
         x += dx * t; z += dz * t;
+        if (mouths && inMouth(x, z, tx < tz, mouths)) return { x, z, pocketed: true };
         const n = tx < tz ? { x: -Math.sign(dx), z: 0 } : { x: 0, z: -Math.sign(dz) };
         const out = railRebound({ x: dx, z: dz }, speedForRun(run - t), n);
         if (!out) return { x, z };
@@ -141,6 +161,7 @@ class ShotAdvisor {
         }
 
         const cue = this.game.cueball;
+        const mouths = Table.mouths(this.game.mode);
         let best = { ...none, score: -Infinity };
         powers.forEach((power, pi) => {
             const v0 = (power * MAX_IMPULSE / Ball.MASS) * SETTLE;
@@ -160,11 +181,13 @@ class ShotAdvisor {
                 // (follow) or back (draw) along the shot line by the spin.
                 const ax = vc * stun.x + spinTerm * dir.x;
                 const az = vc * stun.z + spinTerm * dir.z;
-                const { x: rx, z: rz } = rollRest(g, ax, az);
+                const { x: rx, z: rz, pocketed } = rollRest(g, ax, az, mouths);
 
                 // Prefer the natural stroke and the softer pace on ties.
                 let score = -0.05 * Math.abs(y) - 0.03 * pi;
-                // Never follow (or screw) the cue toward a pocket mouth.
+                // Never send the cue into a pocket on the way, or let it
+                // finish by a pocket mouth.
+                if (pocketed) score -= 5;
                 for (const p of assist.pockets){
                     if (Math.hypot(rx - p.x, rz - p.z) < 0.16) score -= 5;
                 }
@@ -320,6 +343,7 @@ class ShotAdvisor {
         const cue = this.game.cueball;
         const Q = { x: cue.mesh.position.x, z: cue.mesh.position.z };
 
+        const mouths = Table.mouths(this.game.mode);
         const candidates = [];
         for (const ball of targets){
             if (ball.fallen) continue;
@@ -346,6 +370,8 @@ class ShotAdvisor {
                 const ex = reflect1D(C.x + ux * dOb, RAIL_X);
                 const ez = reflect1D(C.z + uz * dOb, RAIL_Z);
                 const dCue = (ROLL_GAIN * vc) * (ROLL_GAIN * vc) / ROLL_LOSS;
+                // A follow-through into a pocket is a scratch, not a safety.
+                if (runsIntoPocket({ x: C.x - ux * D, z: C.z - uz * D }, { x: ux, z: uz }, dCue, mouths)) continue;
                 const rx = reflect1D(C.x - ux * D + ux * dCue, RAIL_X);
                 const rz = reflect1D(C.z - uz * D + uz * dCue, RAIL_Z);
                 // Does either ball reach a cushion? 9-ball's rail rule makes a

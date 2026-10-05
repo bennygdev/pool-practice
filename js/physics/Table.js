@@ -87,6 +87,18 @@ class Table {
         billiards: { pocketRadius: Ball.RADIUS + 0.035, longWallHalf: 0.595, shortWallHalf: 0.59 },
     };
 
+    // Centre of each long cushion along x.
+    static LONG_CUSHION_X = Table.LENGTH / 4 - 0.008;
+
+    /** Where the cushions stop, for planning: a ball centre reaching a long
+        rail line at |x| under `side` or over `corner`, or a short rail line
+        at |z| over `short`, is in a pocket mouth. */
+    static mouths(mode){
+        const m = Table.MODES[mode] || Table.MODES.snooker;
+        const x = Table.LONG_CUSHION_X;
+        return { side: x - m.longWallHalf, corner: x + m.longWallHalf, short: m.shortWallHalf };
+    }
+
     constructor(game){
         this.world = game.world;
         this.createBodies(Table.MODES.snooker);
@@ -151,7 +163,7 @@ class Table {
     }
 
     createWalls(longHalf, shortHalf){
-        const x = Table.LENGTH / 4 - 0.008, y = 0.02, z = Table.WIDTH / 2;
+        const x = Table.LONG_CUSHION_X, y = 0.02, z = Table.WIDTH / 2;
         const walls = [
             cushionBody( x, y, -z, longHalf, LONG_CUSHION),
             cushionBody(-x, y, -z, longHalf, LONG_CUSHION),

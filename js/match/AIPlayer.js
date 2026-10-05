@@ -32,21 +32,24 @@ const PACE_ERR_GAIN = 0.9;
 //   tipErr        σ of where the tip lands, in spin-pad units.
 //   breakTiming   σ of where it stops the timed-break needle (the red window
 //                 is ±0.023 wide: easy finds it 6% of the time, pro ~94%).
-// Pot rates are measured on the billiards table over random positions.
+// Each level is pitched at a player: easy a beginner, medium four months to a
+// year in, hard two years or more, pro the aim assist itself. Pot rates are
+// random positions on the billiards table; "beats" is 8-ball on that table.
 const PROFILES = {
-    // 20% overall: 41% near, 6% long.
-    easy:   { aimErrDeg: 0.40, powerErr: 0.18, think: 1.5, pickRandom: true,
+    // 21% overall: 38% mid-range, 9% long. Medium beats it 4 games in 5.
+    easy:   { aimErrDeg: 0.70, powerErr: 0.18, think: 1.5, pickRandom: true,
               minPotScore: 0, sprayChance: 1.0, safetyPool: 3, safetyErrMult: 1,
               bihSamples: 6, position: 'none', tipErr: 0.15, breakTiming: 0.30 },
-    // 46% overall: reliable up close, weak past a metre.
-    medium: { aimErrDeg: 0.20, powerErr: 0.08, think: 1.1, pickRandom: false,
+    // 43% overall: reliable up close, weak past a metre. Hard beats it 7 in 10.
+    medium: { aimErrDeg: 0.35, powerErr: 0.08, think: 1.1, pickRandom: false,
               minPotScore: 0, sprayChance: 0.5, safetyPool: 3, safetyErrMult: 2,
               bihSamples: 50, position: 'safe', tipErr: 0.10, breakTiming: 0.10 },
-    // 70% overall: 93% near, 50% long.
-    hard:   { aimErrDeg: 0.10, powerErr: 0.05, think: 1.0, pickRandom: false,
+    // 59% overall: 87% mid-range, 41% long. Pro beats it 3 in 4.
+    hard:   { aimErrDeg: 0.18, powerErr: 0.05, think: 1.0, pickRandom: false,
               minPotScore: 0.02, sprayChance: 0.25, safetyPool: 2, safetyErrMult: 1.4,
               bihSamples: 100, position: 'analytic', tipErr: 0.05, breakTiming: 0.045 },
-    // 87% overall: 100% near, 69% long (a perfect aim pots 88%).
+    // 89% overall: 95% mid-range, 84% long (its shadow search beats a perfect
+    // aim's 85%).
     pro:    { aimErrDeg: 0.03, powerErr: 0.03, think: 0.8, pickRandom: false,
               minPotScore: 0, sprayChance: 0, safetyPool: 1, safetyErrMult: 1,
               bihSamples: 160, position: 'sim', tipErr: 0.02, breakTiming: 0.012 },
