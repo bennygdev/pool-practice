@@ -5,6 +5,10 @@
 class SpinControl {
     constructor(onChange) {
         this.onChange = onChange;
+        // The tip the player picked, and the mark actually struck: the chosen
+        // tip pushed up out of the blocked zone. Keeping both lets the mark
+        // fall back to the choice (or a post-shot reset) once the zone lifts.
+        this.chosen = { x: 0, y: 0 };
         this.spin = { x: 0, y: 0 };
         // Lowest reachable contact height, -1..1, raised by the cue stick when
         // something behind the ball blocks low contact.
@@ -38,8 +42,8 @@ class SpinControl {
             let ny = (y - this.cy) / this.r;
             const m = Math.hypot(nx, ny);
             if (m > 1) { nx /= m; ny /= m; } // clamp inside the ball
-            this.spin.x = nx;
-            this.spin.y = -ny; // screen-up is positive (follow)
+            this.chosen.x = nx;
+            this.chosen.y = -ny; // screen-up is positive (follow)
             this.applyYMin();
             this.draw();
             if (this.onChange) this.onChange(this.spin.x, this.spin.y);
@@ -51,28 +55,29 @@ class SpinControl {
     }
 
     setSpin(x, y) {
-        this.spin.x = x;
-        this.spin.y = y;
+        this.chosen.x = x;
+        this.chosen.y = y;
         this.applyYMin();
         this.draw();
         if (this.onChange) this.onChange(this.spin.x, this.spin.y);
     }
 
-    /** Keep the mark inside the reachable (unblocked) part of the ball. */
+    /** Place the mark at the chosen tip, kept inside the reachable
+        (unblocked) part of the ball. */
     applyYMin() {
-        if (this.spin.y < this.yMin) this.spin.y = this.yMin;
+        this.spin.y = Math.max(this.yMin, this.chosen.y);
         const maxX = Math.sqrt(Math.max(0, 1 - this.spin.y * this.spin.y));
-        this.spin.x = Math.max(-maxX, Math.min(maxX, this.spin.x));
+        this.spin.x = Math.max(-maxX, Math.min(maxX, this.chosen.x));
     }
 
     /** Called by the cue stick as its elevation restriction changes. */
     setYMin(y) {
         if (Math.abs(y - this.yMin) < 0.01) return;
         this.yMin = y;
-        const before = this.spin.y;
+        const { x, y: before } = this.spin;
         this.applyYMin();
         this.draw();
-        if (this.spin.y !== before && this.onChange) this.onChange(this.spin.x, this.spin.y);
+        if ((this.spin.x !== x || this.spin.y !== before) && this.onChange) this.onChange(this.spin.x, this.spin.y);
     }
 
     draw() {
