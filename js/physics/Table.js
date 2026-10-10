@@ -1,5 +1,5 @@
 import * as CANNON from '../../libs/cannon-es.js';
-import { tableLayout, holeOutline, jawArc, add, sub, dot, cross } from './Pockets.js';
+import { tableLayout, holeOutline, jawArc, noseContact, add, sub, dot, cross } from './Pockets.js';
 
 const Y_AXIS = new CANNON.Vec3(0, 1, 0);
 
@@ -231,6 +231,8 @@ class Table {
             }
             // Cushion identity for the lag rules (foot = +x, where the rack sits).
             body.rail = cushion.rail;
+            // The true outline a ball bounces off (Ball.recordCushionHit).
+            body.nose = p => noseContact(cushion, p);
             this.world.addBody(body);
             return body;
         });

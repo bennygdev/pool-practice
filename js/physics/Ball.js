@@ -92,20 +92,18 @@ class Ball{
     }
 
     /** A new cushion contact, seen before the solve: keep the incoming state
-        and the overlap so stepPhysics can replace the engine's bounce. */
+        and the overlap so stepPhysics can replace the engine's bounce. The
+        normal comes from the cushion's true outline: the engine's jaws are
+        polygons, and it reports the first corner it finds inside the ball,
+        so round jaws bounced like facets and mirrored jaws differently. */
     recordCushionHit(e){
         const c = e.contact, body = this.rigidBody;
-        // ni runs from bi to bj; n points from the cushion back to the table.
-        const s = c.bi === body ? -1 : 1;
-        let nx = c.ni.x * s, nz = c.ni.z * s;
-        const len = Math.hypot(nx, nz);
-        if (len < 0.5) return; // a top or bottom contact, not the cushion face
-        nx /= len; nz /= len;
-        const onCushion = c.bi === body ? c.bj.position.vadd(c.rj) : c.bi.position.vadd(c.ri);
+        // ni runs from bi to bj; a top or bottom contact isn't the cushion face.
+        if (Math.hypot(c.ni.x, c.ni.z) < 0.5) return;
         const p = body.position;
-        const depth = Ball.RADIUS - ((p.x - onCushion.x) * nx + (p.z - onCushion.z) * nz);
+        const nose = e.body.nose(p);
         this.cushionHits.push({
-            n: { x: nx, z: nz }, depth,
+            n: nose.n, depth: Ball.RADIUS - nose.dist,
             p: { x: p.x, y: p.y, z: p.z },
             v: { x: body.velocity.x, y: body.velocity.y, z: body.velocity.z },
             w: { x: body.angularVelocity.x, y: body.angularVelocity.y, z: body.angularVelocity.z },

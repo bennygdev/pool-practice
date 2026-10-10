@@ -170,6 +170,36 @@ export function holeOutline(pocket, n = 10){
     };
 }
 
+/** Where a point (a ball's centre) is closest to a cushion's nose outline:
+    the straight nose between its two jaws, each jaw's fillet and its facing
+    up to the hole. Returns the distance and the unit normal from the
+    outline toward the point. */
+export function noseContact(cushion, p){
+    let best = Infinity, q = null;
+    const segment = (a, b) => {
+        const d = sub(b, a), len2 = dot(d, d);
+        const t = len2 > 0 ? Math.max(0, Math.min(1, dot(sub(p, a), d) / len2)) : 0;
+        const c = add(a, d, t), dist = Math.hypot(p.x - c.x, p.z - c.z);
+        if (dist < best){ best = dist; q = c; }
+    };
+    const [ja, jb] = cushion.ends;
+    segment(ja.T, jb.T);
+    for (const jw of cushion.ends){
+        segment(jw.E, jw.fallEnd);
+        if (jw.radius < 1e-6) continue;
+        // On the fillet if p lies within its sweep, seen from its centre.
+        const from = sub(jw.T, jw.centre), d = sub(p, jw.centre), r = Math.hypot(d.x, d.z);
+        const sign = Math.sign(cross(from, sub(jw.E, jw.centre))) || 1;
+        const ang = sign * Math.atan2(cross(from, d), dot(from, d));
+        if (ang >= 0 && ang <= jw.turn && Math.abs(r - jw.radius) < best){
+            best = Math.abs(r - jw.radius);
+            q = add(jw.centre, d, jw.radius / r);
+        }
+    }
+    const n = best > 1e-9 ? { x: (p.x - q.x) / best, z: (p.z - q.z) / best } : { x: 0, z: 0 };
+    return { dist: best, n };
+}
+
 /** The whole layout for a table mode: pockets, and each cushion as a rail
     tag plus the two jaws that end it. Cushion order matches Table's bodies:
     the four long cushions (+x -z, -x -z, +x +z, -x +z), then foot (+x) and
