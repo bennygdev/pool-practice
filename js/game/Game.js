@@ -7,6 +7,7 @@ import { LoadingBar } from '../../libs/LoadingBar.js';
 import { Ball } from '../physics/Ball.js';
 import { WhiteBall } from '../physics/WhiteBall.js';
 import { Table } from '../physics/Table.js';
+import { buildPlayfield } from './TableModel.js';
 import { GameState } from './GameState.js';
 import { SoundManager } from '../audio/SoundManager.js';
 import { WALL_X, WALL_Z } from '../physics/tuning.js';
@@ -29,109 +30,36 @@ class Game {
     /** Switch table layout: snooker (Heyball, tight pockets) or billiards
         (wide pockets, blue cloth). */
     setMode(mode) {
-        if (this.mode === mode || !Table.MODES[mode]) return;
+        if (this.mode === mode || !Table.MODES.includes(mode)) return;
         this.mode = mode;
 
         this.table.setMode(mode);
         this.gameState.aimAssist.setMode(mode);
-        if (this.billiardsModel) this.swapTableModel(mode);
+        if (this.playfields) this.showPlayfield(mode);
     }
 
-    /** Clone the table model for billiards: blue cloth and widened pockets.
-        Hidden until selected. */
-    buildBilliardsModel() {
-        const clone = this.tableModel.clone(true);
-        const deformNames = ['Felt', 'Pockets', 'Edges', 'Bottoms'];
-
-        clone.traverse(child => {
-            if (!child.isMesh) return;
-            // Own geometry for the reshaped meshes, own materials so the
-            // recolour doesn't touch the original model.
-            if (deformNames.includes(child.name)) child.geometry = child.geometry.clone();
-            child.material = child.material.clone();
-            if (child.name === 'Felt') {
-                child.material.vertexColors = false;
-                child.material.color.setHex(0x2166cc);
-            }
-            child.material.needsUpdate = true;
-        });
-
-        clone.visible = false;
-        this.scene.add(clone);
-        this.deformPockets(clone);
-
-        this.snookerModel = this.tableModel;
-        this.billiardsModel = clone;
-    }
-
-    /** Widen the pocket mouths by pushing nearby vertices outward from each
-        pocket centre, tapering to zero at R_INF. */
-    deformPockets(root) {
-        const R_INF = 0.11;      // influence radius around each pocket
-        const MAX_PUSH = 0.028;  // how far the rim is pushed outward (metres)
-        const names = ['Felt', 'Pockets', 'Edges', 'Bottoms'];
-        // Approximate pocket centres in world space.
-        const approx = [
-            [1.3866, 0.7008], [-1.3866, 0.7008], [1.3866, -0.7008],
-            [-1.3866, -0.7008], [0, 0.7338], [0, -0.7338]
-        ];
-
-        const meshes = [];
-        root.traverse(c => { if (c.isMesh && names.includes(c.name)) meshes.push(c); });
-        root.updateWorldMatrix(true, true);
-
-        const v = new THREE.Vector3();
-        const felt = meshes.find(m => m.name === 'Felt');
-        const fp = felt.geometry.getAttribute('position');
-        const fm = felt.matrixWorld;
-
-        // Refine each centre to the centroid of the felt's hole rim.
-        const centers = approx.map(([cx, cz]) => {
-            let sx = 0, sz = 0, n = 0;
-            for (let i = 0; i < fp.count; i++) {
-                v.set(fp.getX(i), fp.getY(i), fp.getZ(i)).applyMatrix4(fm);
-                if (v.y > 0.02) continue;
-                if (Math.hypot(v.x - cx, v.z - cz) < 0.06) { sx += v.x; sz += v.z; n++; }
-            }
-            return n ? { x: sx / n, z: sz / n } : { x: cx, z: cz };
-        });
-
-        for (const m of meshes) {
-            const p = m.geometry.getAttribute('position');
-            const mw = m.matrixWorld;
-            const inv = mw.clone().invert();
-            for (let i = 0; i < p.count; i++) {
-                v.set(p.getX(i), p.getY(i), p.getZ(i)).applyMatrix4(mw);
-                let best = null, bestR = Infinity;
-                for (const c of centers) {
-                    const r = Math.hypot(v.x - c.x, v.z - c.z);
-                    if (r < bestR) { bestR = r; best = c; }
-                }
-                if (bestR < R_INF && bestR > 1e-5) {
-                    const f = 1 - bestR / R_INF;
-                    const push = MAX_PUSH * f * f;
-                    v.x += (v.x - best.x) / bestR * push;
-                    v.z += (v.z - best.z) / bestR * push;
-                }
-                v.applyMatrix4(inv);
-                p.setXYZ(i, v.x, v.y, v.z);
-            }
-            p.needsUpdate = true;
-            m.geometry.computeVertexNormals();
+    /** Build both playing surfaces (bed, cushions, rails, pockets) from the
+        physics pocket layouts. The GLB keeps only the table body. */
+    buildPlayfields() {
+        for (const name of ['Felt', 'Edges', 'Pockets', 'Bottoms']) {
+            const mesh = this.tableModel.getObjectByName(name);
+            if (mesh) mesh.visible = false;
         }
+        this.playfields = {};
+        for (const mode of Table.MODES) {
+            const field = buildPlayfield(Table.layout(mode), mode, Table.LENGTH / 2, Table.WIDTH / 2);
+            field.visible = false;
+            this.scene.add(field);
+            this.playfields[mode] = field;
+        }
+        this.showPlayfield(this.mode);
     }
 
-    /** Show the table model for `mode`. A hard cut: blending two overlapping
-        tables z-fights. */
-    swapTableModel(mode) {
-        const incoming = mode === 'billiards' ? this.billiardsModel : this.snookerModel;
-        const outgoing = mode === 'billiards' ? this.snookerModel : this.billiardsModel;
-
-        // The aim/target lines raycast against the active model's felt.
-        this.edges = incoming.getObjectByName('Felt');
-
-        incoming.visible = true;
-        outgoing.visible = false;
+    /** Show the playing surface for `mode`; the aim and target lines
+        raycast against its cushions. */
+    showPlayfield(mode) {
+        for (const [name, field] of Object.entries(this.playfields)) field.visible = name === mode;
+        this.edges = this.playfields[mode].userData.edges;
     }
 
     initThree() {
@@ -341,10 +269,9 @@ class Game {
     /** Pocket capture on every physics substep (see Ball.pocketCapture). */
     initPocketCapture(){
         this.world.addEventListener('postStep', () => {
-            const centers = this.table.pocketCenters;
-            const radius = this.table.pocketRadius;
-            for (const ball of this.balls) ball.pocketCapture(centers, radius);
-            if (this.lagBall.onTable) this.lagBall.pocketCapture(centers, radius);
+            const pockets = this.table.pocketCenters;
+            for (const ball of this.balls) ball.pocketCapture(pockets);
+            if (this.lagBall.onTable) this.lagBall.pocketCapture(pockets);
         });
     }
 
@@ -376,18 +303,13 @@ class Game {
                         this.cue = child;
                         child.visible = false;
                     }
-                    if (child.name === 'Felt') {
-                        this.edges = child;
-                        child.receiveShadow = true;
-                        child.castShadow = true;
-                    }
                     if (child.isMesh) {
                         child.material.envMap = this.scene.environment;
                     }
                 });
                 this.scene.add(gltf.scene);
 
-                this.buildBilliardsModel();
+                this.buildPlayfields();
 
                 this.loadingBar.visible = false;
                 this.gameState.showMainMenu();

@@ -15,7 +15,9 @@ Play it at https://pool.outerpixel.com
   lines and a coach that suggests a pot, position or safety.
 - **Cue control**: spin pad, draggable cue stick with elevation, and a timed
   break.
-- **Two tables**: Heyball (tight pockets) and Billiards (wide pockets).
+- **Two tables**: Heyball (rounded snooker-style jaws, 86 mm at the fall)
+  and Billiards (straight-cut WPA pockets). The physics and the drawn
+  table share one pocket spec, so the ball meets the jaws you see.
 
 Controls are listed in the game under **How to play**.
 

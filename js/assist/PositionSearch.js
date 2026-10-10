@@ -156,7 +156,8 @@ class PositionSearch {
         if (Math.abs(err) > 0.35) return null; // not a near miss
         const q = this.shot.cuePath[0], gpt = this.shot.cuePath[1];
         const dCue = Math.max(0.05, Math.hypot(gpt.x - q.x, gpt.z - q.z));
-        const delta = -err * (2 * Ball.RADIUS) / dCue;
+        // An aim turned one way sends the object ball the other way.
+        const delta = err * (2 * Ball.RADIUS) / dCue;
         const a = this.shot.aimDir;
         const cp = Math.cos(delta), sp = Math.sin(delta);
         return { x: a.x * cp - a.z * sp, z: a.x * sp + a.z * cp };

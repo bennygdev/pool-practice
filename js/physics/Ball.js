@@ -311,7 +311,7 @@ class Ball{
         bounce back out, so once a moving ball's centre is over a pocket
         throat, cap its speed (keeping its heading) and push it down.
         update() then pots it. */
-    pocketCapture(centers, radius){
+    pocketCapture(pockets){
         if (this.fallen) return;
         const body = this.rigidBody;
         const p = body.position;
@@ -321,11 +321,11 @@ class Ball{
         const horiz = Math.hypot(v.x, v.z);
         if (horiz < 0.15) return; // slow balls are left to the ordinary physics
 
+        // Over a hole's circle (Table.pocketCenters): the bed ends at it.
         let over = false;
-        const rSq = radius * radius;
-        for (const c of centers){
-            const dx = p.x - c.x, dz = p.z - c.z;
-            if (dx * dx + dz * dz < rSq){ over = true; break; }
+        for (const c of pockets){
+            const dx = p.x - c.cx, dz = p.z - c.cz;
+            if (dx * dx + dz * dz < c.r * c.r){ over = true; break; }
         }
         if (!over) return;
 

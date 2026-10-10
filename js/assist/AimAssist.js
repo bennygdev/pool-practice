@@ -2,6 +2,7 @@ import * as THREE from '../../libs/three137/three.module.js';
 import { Ball } from '../physics/Ball.js';
 import { Table } from '../physics/Table.js';
 import { railRebound } from '../physics/Cushion.js';
+import { simulateShot } from '../physics/ShadowSim.js';
 import { MAX_IMPULSE, SETTLE, ROLL_LOSS, SLIDE_KEEP, RAIL_X, RAIL_Z } from '../physics/tuning.js';
 
 const D = Ball.RADIUS * 2; // ball diameter
@@ -28,21 +29,17 @@ class AimAssist {
         this.group.visible = false;
         game.scene.add(this.group);
 
-        const cx = Table.LENGTH / 2 + 0.015;
-        const cz = Table.WIDTH / 2 + 0.015;
-        const mz = Table.WIDTH / 2 + 0.048;
-        const diag = Math.SQRT1_2;
-
         // dir = unit vector pointing from the table into the pocket mouth.
         // A shot is only makeable if the object ball approaches roughly
-        // along dir; how roughly depends on the mode's pocket size.
+        // along dir; how roughly depends on the mode's pocket size. Positions
+        // come from the table layout in setMode.
         this.pockets = [
-            { name: 'corner pocket', x: -cx, z: -cz, corner: true, dir: { x: -diag, z: -diag } },
-            { name: 'corner pocket', x:  cx, z: -cz, corner: true, dir: { x:  diag, z: -diag } },
-            { name: 'corner pocket', x: -cx, z:  cz, corner: true, dir: { x: -diag, z:  diag } },
-            { name: 'corner pocket', x:  cx, z:  cz, corner: true, dir: { x:  diag, z:  diag } },
-            { name: 'side pocket',   x: 0,   z: -mz, corner: false, dir: { x: 0, z: -1 } },
-            { name: 'side pocket',   x: 0,   z:  mz, corner: false, dir: { x: 0, z:  1 } },
+            { name: 'corner pocket', sx: -1, sz: -1, corner: true },
+            { name: 'corner pocket', sx:  1, sz: -1, corner: true },
+            { name: 'corner pocket', sx: -1, sz:  1, corner: true },
+            { name: 'corner pocket', sx:  1, sz:  1, corner: true },
+            { name: 'side pocket',   sx:  0, sz: -1, corner: false },
+            { name: 'side pocket',   sx:  0, sz:  1, corner: false },
         ];
 
         this.setMode(game.mode || 'snooker');
@@ -57,9 +54,18 @@ class AimAssist {
         ];
     }
 
-    /** Set the acceptable approach-angle window for each pocket type.
-        Snooker jaws are tight; billiards pockets take much wider approaches. */
+    /** Place the pockets for the mode's layout and set the acceptable
+        approach-angle window for each pocket type. Snooker jaws are tight;
+        billiards pockets take much wider approaches. */
     setMode(mode){
+        const layout = Table.layout(mode);
+        for (const pocket of this.pockets){
+            const p = layout.pockets.find(q => q.sx === pocket.sx && q.sz === pocket.sz);
+            pocket.x = p.hole.x;
+            pocket.z = p.hole.z;
+            pocket.dir = { x: p.axis.x, z: p.axis.z };
+        }
+
         const deg = a => Math.cos(a * Math.PI / 180);
         // Measured in-engine: past these approach angles the pocket rattles.
         const limits = mode === 'billiards'
@@ -172,18 +178,21 @@ class AimAssist {
     }
 
     /** Pot for a ball on or near a cushion, rolled along the rail into the
-        adjacent corner. These drop when aimed near-parallel to the rail at the
-        jaw; aiming at the hole centre kicks them off the cushion. The rail
-        forgives thin contact, so the cut limit is relaxed. */
+        adjacent corner. These drop when they hug the rail into the jaw: the
+        jaws lead a ball rubbing the cushion into the hole, while one that
+        drifts off it meets the far jaw (on Heyball's tight pockets, from
+        about half a degree). The rail forgives thin contact, so the cut limit
+        is relaxed. */
     evaluateRailShot(ball, pocket, cue){
         if (!pocket.corner) return null;
         const C = { x: ball.mesh.position.x, z: ball.mesh.position.z };
         const sx = Math.sign(pocket.x), sz = Math.sign(pocket.z);
+        const mouths = Table.mouths(this.game.mode);
 
-        // The two rails meeting at this corner. The target sits at the jaw on
-        // the hug line, pulled ~12 mm off the cushion: an error away from the
-        // rail still finds the jaw, but any push INTO the cushion kicks out.
-        const OFF = 0.012;
+        // The two rails meeting at this corner. The target is where the jaw
+        // leaves the rail, a few mm into the cushion, so the ball rubs along
+        // the cushion into the pocket rather than drifting off it.
+        const INTO = 0.005;
         const candidates = [];
         // long rail (z = ±RAIL_Z), running along x
         const longStand = Math.abs(C.z - sz * RAIL_Z);
@@ -191,15 +200,14 @@ class AimAssist {
             // A hug-line run must not cross the middle pocket mouth
             const nearX = Math.min(Math.abs(C.x), Math.abs(pocket.x));
             if (!(C.x * pocket.x < 0 || nearX < 0.12)){
-                candidates.push({ x: pocket.x - sx * 0.05, z: sz * (RAIL_Z - OFF),
+                candidates.push({ x: sx * mouths.corner, z: sz * (RAIL_Z + INTO),
                                   into: { x: 0, z: sz }, stand: longStand });
             }
         }
         // short rail (x = ±RAIL_X), running along z
         const shortStand = Math.abs(C.x - sx * RAIL_X);
         if (shortStand < RAIL_STANDOFF && (pocket.z - C.z) * sz > 0.12){
-            // The short-wall jaw wedge is bigger, so it tolerates less error
-            candidates.push({ x: sx * (RAIL_X - OFF), z: pocket.z - sz * 0.05,
+            candidates.push({ x: sx * (RAIL_X + INTO), z: sz * mouths.short,
                               into: { x: sx, z: 0 }, stand: shortStand, tol: 0.03 });
         }
 
@@ -230,7 +238,7 @@ class AimAssist {
 
             const shot = {
                 ball, pocket,
-                bank: false, rail: true,
+                bank: false, rail: true, target: { x: T.x, z: T.z },
                 aimDir: res.aimDir,
                 cut: res.cut,
                 travel: res.distQG + dOb,
@@ -433,33 +441,45 @@ class AimAssist {
 
     /** Best shot among `balls`, fully worked out (aim, cut, power) but not drawn. */
     findBest(balls){
-        const cue = this.game.cueball;
+        return this.candidates(balls)[0] || null;
+    }
 
-        let best = null;
-        for (const ball of balls){
-            if (ball === cue || ball.fallen) continue;
+    /** Every pot on `balls`, best first: direct and along-the-rail pots,
+        then one-cushion banks (always with `banks`, otherwise only when
+        there is no direct pot). Each comes with its power and label. */
+    candidates(balls, banks = false){
+        const cue = this.game.cueball;
+        const live = balls.filter(ball => ball !== cue && !ball.fallen);
+        const byScore = (a, b) => b.score - a.score;
+
+        const direct = [];
+        for (const ball of live){
             for (const pocket of this.pockets){
                 const c = this.evaluateDirect(ball, pocket, cue);
-                if (c && (!best || c.score > best.score)) best = c;
+                if (c) direct.push(c);
                 const r = this.evaluateRailShot(ball, pocket, cue);
-                if (r && (!best || r.score > best.score)) best = r;
+                if (r) direct.push(r);
             }
         }
+        direct.sort(byScore);
 
-        if (!best){
-            for (const ball of balls){
-                if (ball === cue || ball.fallen) continue;
+        const banked = [];
+        if (banks || !direct.length){
+            for (const ball of live){
                 for (const pocket of this.pockets){
                     for (const cushion of this.cushions){
                         const c = this.evaluateBank(ball, pocket, cushion, cue);
-                        if (c && (!best || c.score > best.score)) best = c;
+                        if (c) banked.push(c);
                     }
                 }
             }
+            banked.sort(byScore);
         }
+        return [...direct, ...banked].map(shot => this.finish(shot));
+    }
 
-        if (!best) return null;
-
+    /** Cut angle, suggested power and label for a candidate. */
+    finish(best){
         best.cutDeg = Math.round(Math.acos(Math.min(1, best.cut)) * 180 / Math.PI);
         // Power worked backwards through the measured losses: the object ball
         // arrives with ~0.4 m of roll to spare, keeps ~5/7 through its slide,
@@ -476,7 +496,6 @@ class AimAssist {
         // Banks are allowed more; the cushion bleeds the excess.
         best.power = Math.min(best.bank ? 1.0 : 0.85, vLaunch * Ball.MASS / MAX_IMPULSE);
         best.label = `${best.ball.id} ball → ${best.pocket.name}${best.bank ? ' (bank)' : ''}${best.rail ? ' (along the rail)' : ''}`;
-
         return best;
     }
 
@@ -486,12 +505,88 @@ class AimAssist {
         this.clear();
 
         const balls = targetBall ? [targetBall] : this.game.balls;
-        const best = this.findBest(balls);
-        if (!best) return null;
+        const list = this.candidates(balls, true);
+        if (!list.length) return null;
 
+        // The best pot the table's own physics confirms: the top candidate
+        // gets the most tries, the next few a quick check each. If none
+        // drops, the top one as estimated.
+        const best = list.slice(0, 4).find((shot, i) => this.verify(shot, i ? 3 : 6)) || list[0];
         this.drawShot(best);
 
         return best;
+    }
+
+    /** Play `shot` through the table's own physics (as it stands, with the
+        cue ball's current spin) and walk its aim onto a line that drops: the
+        throw model behind the ghost-ball aim is good to a degree or two,
+        which tight pockets don't forgive. An aim turned one way sends the
+        object ball the other way, about d/2R times as far, so each miss
+        turns the aim by the departure error over that lever, refined by
+        secant once two tries are in. A try whose departure is already on
+        the line but still misses (a jaw) shifts the line a little either
+        side. Keeps the aim (and ghost) of the first try that drops in the
+        shot's pocket; returns whether one did. */
+    verify(shot, tries = 6){
+        const ball = shot.ball, cue = this.game.cueball;
+        const C = shot.objectPath[0], W = shot.target || shot.objectPath[1];
+        const Q = shot.cuePath[0], G = shot.cuePath[1];
+        const lever = Math.hypot(G.x - Q.x, G.z - Q.z) / D;
+        const base = Math.atan2(shot.aimDir.z, shot.aimDir.x);
+        const spin = { x: cue.spin.x, y: cue.spin.y };
+        const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
+        const line = Math.atan2(W.z - C.z, W.x - C.x);
+        let want = line, delta = 0, prev = null, nudges = 0;
+        for (let i = 0; i < tries; i++){
+            const dir = { x: Math.cos(base + delta), z: Math.sin(base + delta) };
+            const r = simulateShot(this.game, { dir, impulse: shot.power * MAX_IMPULSE, spin });
+            if (this.droppedIn(r, ball.id, shot.pocket)){
+                shot.aimDir = dir;
+                shot.cuePath = [Q, this.ghostOn(Q, dir, C) || G];
+                return true;
+            }
+            const dep = r.objDeparture.get(ball.id);
+            if (!dep) return false;
+            let err = wrap(Math.atan2(dep.z, dep.x) - want);
+            if (Math.abs(err) > 0.35) return false;
+            if (Math.abs(err) < 0.0005){
+                nudges++;
+                want = line + 0.005 * Math.ceil(nudges / 2) * (nudges % 2 ? 1 : -1);
+                err = wrap(Math.atan2(dep.z, dep.x) - want);
+                prev = null;
+            }
+            let slope = -lever;
+            if (prev && Math.abs(delta - prev.delta) > 1e-7){
+                const s = (err - prev.err) / (delta - prev.delta);
+                if (s < -0.2 * lever && s > -5 * lever) slope = s;
+            }
+            prev = { delta, err };
+            delta -= err / slope;
+        }
+        return false;
+    }
+
+    /** Whether ball `id` dropped in `pocket` in a simulateShot result. */
+    droppedIn(r, id, pocket){
+        const at = r.dropAt.get(id);
+        if (!at) return false;
+        let nearest = null, best = Infinity;
+        for (const p of this.pockets){
+            const d = Math.hypot(p.x - at.x, p.z - at.z);
+            if (d < best){ best = d; nearest = p; }
+        }
+        return nearest === pocket;
+    }
+
+    /** Where a cue ball sent from Q along `dir` meets the ball at C, or null
+        if it passes. */
+    ghostOn(Q, dir, C){
+        const wx = C.x - Q.x, wz = C.z - Q.z;
+        const along = wx * dir.x + wz * dir.z;
+        const perpSq = wx * wx + wz * wz - along * along;
+        if (along <= 0 || perpSq >= D * D) return null;
+        const t = along - Math.sqrt(D * D - perpSq);
+        return { x: Q.x + dir.x * t, z: Q.z + dir.z * t };
     }
 
     drawShot(shot){
