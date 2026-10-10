@@ -52,7 +52,6 @@ const FALL_ROUND = 0.006;   // the cloth rolls over the slate at the fall
 function fallRound(i, n){
     return FALL_ROUND * Math.min(1, 4 * Math.min(i, n - 1 - i) / (n - 1));
 }
-const CUP_DEPTH = 0.12;
 
 // Heyball: cream leather, cloth down the hole's wall, a net below.
 // Billiards: black leather and drop pocket.
@@ -60,6 +59,23 @@ const COLORS = {
     snooker:   { cloth: [0.008, 0.0908, 0.0133], leather: [0.62, 0.55, 0.42], clothLiner: true, net: true },
     billiards: { cloth: 0x2166cc, leather: [0.014, 0.014, 0.015], clothLiner: false, net: false },
 };
+
+// The bag under each hole as (radius as a share of the hole's, height),
+// from the rim down: a drop cup on billiards, a net on Heyball. Shallow
+// enough that a lone potted ball shows through the hole, bulging out under
+// the cloth so five to seven fit (PottedBalls piles them in it); the side
+// pockets' bulge is as wide as the rail allows. Both hang inside the table
+// body.
+const BAGS = {
+    cup: [[1, 0], [1.05, -0.035], [1.22, -0.07], [1.3, -0.1], [1.25, -0.12], [1.15, -0.132], [0, -0.135]],
+    net: [[1, 0], [1.08, -0.03], [1.3, -0.06], [1.42, -0.09], [1.42, -0.115], [1.25, -0.135],
+          [0.85, -0.147], [0, -0.15]],
+};
+
+/** The bag profile for a table mode (see BAGS). */
+export function pocketBag(mode){
+    return (COLORS[mode] || COLORS.snooker).net ? BAGS.net : BAGS.cup;
+}
 const WOOD = [0.0513, 0.01445, 0.0044];
 const DEG = Math.PI / 180;
 
@@ -491,9 +507,7 @@ function buildCup(pocket, builder, net){
     const rim = [...o.back, ...o.front.slice(1)];
     const drop = new Map(o.front.map((q, i) => [q, fallRound(i, o.front.length)]));
     const centre = pocket.holeCentre;
-    const shape = net
-        ? [[1, 0], [0.97, -0.03], [0.88, -0.07], [0.72, -0.11], [0.48, -0.145], [0.2, -0.165], [0, -0.17]]
-        : [[1, 0], [0.97, -CUP_DEPTH * 0.6], [0.9, -CUP_DEPTH], [0.85, -CUP_DEPTH], [0, -CUP_DEPTH]];
+    const shape = net ? BAGS.net : BAGS.cup;
     // Perimeter for net texture coordinates (2 cm cells).
     const along = [0];
     for (let i = 1; i < rim.length; i++) along.push(along[i - 1] + Math.hypot(rim[i].x - rim[i - 1].x, rim[i].z - rim[i - 1].z));

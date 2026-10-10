@@ -8,6 +8,7 @@ import { Ball } from '../physics/Ball.js';
 import { WhiteBall } from '../physics/WhiteBall.js';
 import { Table } from '../physics/Table.js';
 import { buildPlayfield } from './TableModel.js';
+import { PottedBalls } from './PottedBalls.js';
 import { GameState } from './GameState.js';
 import { SoundManager } from '../audio/SoundManager.js';
 import { WALL_X, WALL_Z } from '../physics/tuning.js';
@@ -35,6 +36,7 @@ class Game {
 
         this.table.setMode(mode);
         this.gameState.aimAssist.setMode(mode);
+        this.pottedBalls.relayout();
         if (this.playfields) this.showPlayfield(mode);
     }
 
@@ -262,6 +264,7 @@ class Game {
         this.loadGLTF();
 
         this.createBalls();
+        this.pottedBalls = new PottedBalls(this);
 
         this.initPocketCapture();
     }
@@ -406,6 +409,7 @@ class Game {
 
         this.balls.forEach(ball => ball.update(dt));
         if (this.lagBall.onTable) this.lagBall.update(dt);
+        this.pottedBalls.update(dt);
         this.renderer.render(this.scene, this.camera);
     }
 }

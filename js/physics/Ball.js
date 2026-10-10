@@ -115,6 +115,7 @@ class Ball{
     }
 
     reset(){
+        this.game.pottedBalls?.remove(this);
         this.rigidBody.velocity = new CANNON.Vec3(0);
         this.rigidBody.angularVelocity = new CANNON.Vec3(0);
         this.rigidBody.position.copy( this.startPosition );
@@ -130,6 +131,7 @@ class Ball{
     /** Take the ball out of play without potting it: body removed, mesh
         hidden, and treated as fallen by every aim and sweep. */
     removeFromTable(){
+        this.game.pottedBalls?.remove(this);
         this.rigidBody.velocity = new CANNON.Vec3(0);
         this.rigidBody.angularVelocity = new CANNON.Vec3(0);
         this.world.removeBody(this.rigidBody);
@@ -140,6 +142,7 @@ class Ball{
 
     /** Put the ball on the table at (x, z), at rest. */
     placeAt(x, z){
+        this.game.pottedBalls?.remove(this);
         this.rigidBody.velocity = new CANNON.Vec3(0);
         this.rigidBody.angularVelocity = new CANNON.Vec3(0);
         this.rigidBody.position.set(x, Ball.RADIUS, z);
@@ -156,15 +159,22 @@ class Ball{
 
     onEnterHole() {
         // Read the fall speed before zeroing it: a ball trickling in sounds softer.
-        const v = this.rigidBody.velocity;
+        const body = this.rigidBody, v = body.velocity, w = body.angularVelocity;
         if (this.game.sound && !this.game.simEvents) this.game.sound.pocket(Math.hypot(v.x, v.y, v.z));
+        const from = {
+            p: { x: body.position.x, y: body.position.y, z: body.position.z },
+            v: { x: v.x, y: v.y, z: v.z }, w: { x: w.x, y: w.y, z: w.z },
+        };
 
         this.rigidBody.velocity = new CANNON.Vec3(0);
         this.rigidBody.angularVelocity = new CANNON.Vec3(0);
         this.world.removeBody(this.rigidBody);
         this.fallen = true;
         this.onTable = false;
-        this.mesh.visible = false;
+        // A real pot drops into its pocket and stays in view there; in the
+        // shadow simulation the ball just goes (its snapshot restores it).
+        const shown = !this.game.simEvents && this.game.pottedBalls?.add(this, from);
+        if (!shown) this.mesh.visible = false;
         this.game.updateUI({event: 'balldrop', id: this.id } );
     }
 
