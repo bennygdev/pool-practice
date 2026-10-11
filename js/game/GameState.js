@@ -457,14 +457,16 @@ class GameState {
         const ball = this.aim.aimedBall();
         if (!ball) return;
 
-        const shot = this.aimAssist.recommend(ball);
+        // 9-ball's search picks its own pace for position from the base pace.
+        const rules = this.matchManager.active ? this.matchManager.rules : this.rules;
+        const nine = !!rules && rules.id === '9ball';
+        const shot = this.aimAssist.recommend(ball, !nine);
         if (!shot){
             this.ui.log(`No pot for the ${ball.id} ball, not even a bank — aim near another ball`);
             return;
         }
 
-        const rules = this.matchManager.active ? this.matchManager.rules : this.rules;
-        if (rules && rules.id === '9ball'){
+        if (nine){
             this.startPositionAssist(shot);
             return;
         }

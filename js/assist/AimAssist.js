@@ -12,13 +12,18 @@ const POT_MARGIN = 0.4;    // metres of roll to spare past the pocket
 // The new physics' rolling resistance carries a ball much further, so the
 // same arrival pace (~0.3 m/s) is half a metre of roll to spare.
 const POT_SPARE = 0.5;
+// The A key's pace (new physics): a natural stroke, with the object ball
+// rolling on well past the pocket, firmer on billiards' wide pockets. The AI,
+// coach and position search keep POT_SPARE as their base pace.
+const HINT_SPARE = { snooker: 2, billiards: 3 };
 const RAIL_PACE = 1.2;       // new physics: extra contact pace for along-the-rail pots
 const RAIL_STANDOFF = 0.055; // how far off the rail a ball still counts as a rail ball
 
 /** Cue speed at object-ball contact for a pot: enough that the object ball
-    reaches the pocket dOb away with margin, through a cut of cosine `cut`. */
-function contactSpeed(dOb, cut){
-    if (isCloth()) return contactFor(stunSpeedFor(dOb + POT_SPARE), cut);
+    reaches the pocket dOb away with margin (`spare` metres of roll past it in
+    the new physics), through a cut of cosine `cut`. */
+function contactSpeed(dOb, cut, spare = POT_SPARE){
+    if (isCloth()) return contactFor(stunSpeedFor(dOb + spare), cut);
     const vOb = Math.sqrt(ROLL_LOSS * (dOb + POT_MARGIN));
     return vOb / (SLIDE_KEEP * Math.max(0.2, cut));
 }
@@ -553,8 +558,9 @@ class AimAssist {
 
     /** Every pot on `balls`, best first: direct and along-the-rail pots,
         then one-cushion banks (always with `banks`, otherwise only when
-        there is no direct pot). Each comes with its power and label. */
-    candidates(balls, banks = false){
+        there is no direct pot). Each comes with its power and label, the
+        power for `spare` metres of roll past the pocket (new physics). */
+    candidates(balls, banks = false, spare = POT_SPARE){
         const cue = this.game.cueball;
         const live = balls.filter(ball => ball !== cue && !ball.fallen);
         const byScore = (a, b) => b.score - a.score;
@@ -582,11 +588,11 @@ class AimAssist {
             }
             banked.sort(byScore);
         }
-        return [...direct, ...banked].map(shot => this.finish(shot));
+        return [...direct, ...banked].map(shot => this.finish(shot, spare));
     }
 
     /** Cut angle, suggested power and label for a candidate. */
-    finish(best){
+    finish(best, spare = POT_SPARE){
         best.cutDeg = Math.round(Math.acos(Math.min(1, best.cut)) * 180 / Math.PI);
         // Power worked backwards through the measured losses (classic): the
         // object ball arrives with ~0.4 m of roll to spare, keeps ~5/7 through
@@ -606,9 +612,14 @@ class AimAssist {
             // and position search, which try other tips at the same contact.
             // A rail ball is driven a little into the cushion and loses that
             // part of its pace on the rubber.
-            best.vContact = vCue * (best.rail ? RAIL_PACE : 1);
+            // A firmer `spare` only raises the suggested power; a bank keeps
+            // the pace its line was solved for.
+            const rail = best.rail ? RAIL_PACE : 1;
+            best.vContact = vCue * rail;
             best.dCue = dCue;
-            power = strengthFor(best.vContact, this.game.cueball.spin, dCue) / MAX_IMPULSE;
+            const v = spare === POT_SPARE || best.bank ? best.vContact
+                    : contactSpeed(dOb, best.cut, spare) * rail;
+            power = strengthFor(v, this.game.cueball.spin, dCue) / MAX_IMPULSE;
         } else {
             const vLaunch = Math.sqrt(vCue * vCue + ROLL_LOSS * dCue) / SETTLE;
             power = vLaunch * Ball.MASS / MAX_IMPULSE;
@@ -621,12 +632,14 @@ class AimAssist {
     }
 
     /** Compute the best shot, draw its path on the table, and return it.
-        If targetBall is given, only consider shots on that ball. */
-    recommend(targetBall){
+        If targetBall is given, only consider shots on that ball. `natural`:
+        suggest the A key's natural pace rather than the base pace. */
+    recommend(targetBall, natural = false){
         this.clear();
 
         const balls = targetBall ? [targetBall] : this.game.balls;
-        const list = this.candidates(balls, true);
+        const spare = natural ? HINT_SPARE[this.game.mode] || POT_SPARE : POT_SPARE;
+        const list = this.candidates(balls, true, spare);
         if (!list.length) return null;
 
         // The best pot the table's own physics confirms: the top candidate
