@@ -3,8 +3,12 @@ import { Table } from '../physics/Table.js';
 import { railRebound } from '../physics/Cushion.js';
 import { MAX_IMPULSE, BREAK_SCALE, SETTLE, ROLL_LOSS, SLIDE_KEEP, ROLL_GAIN, SLIDE_GRIP,
          TIP_K, SLIP_DECEL, SPIN_CAP, RAIL_X, RAIL_Z } from '../physics/tuning.js';
+import { isCloth } from '../physics/mode.js';
+import { ballCollision } from '../physics/Cloth.js';
+import { cueAt, strengthFor, spinVector, rest as clothRest, bankOut, rollSpeedFor } from '../physics/ClothPath.js';
 
 const D = Ball.RADIUS * 2;
+const STILL = { x: 0, y: 0, z: 0 };
 
 // Coach thresholds. Pot scores run ~0.02 (long, thin or a bank) to ~0.7
 // (short and straight):
@@ -122,6 +126,7 @@ class ShotAdvisor {
         const none = { x: 0, y: 0, power: shot.power, rest: null, next: null };
         if (style === 'none') return none;
         if (style === 'full') style = 'analytic'; // what advise() asks for
+        if (isCloth()) return this.choosePositionCloth(shot, targets, style, nextBalls);
 
         const assist = this.assist;
         const q = shot.cuePath[0], g = shot.cuePath[1];
@@ -139,17 +144,7 @@ class ShotAdvisor {
         const j = 0.5 * (1 + rest) * cosT;
         const stun = { x: SLIDE_GRIP * (dir.x - j * nx), z: SLIDE_GRIP * (dir.z - j * nz) };
 
-        // What's left after this ball drops.
-        let next;
-        if (nextBalls){
-            next = nextBalls.filter(b => !b.fallen);
-        } else {
-            next = targets.filter(b => b !== shot.ball && !b.fallen);
-            if (!next.length && shot.ball.id !== 8){
-                const eight = this.game.balls.find(b => b.id === 8 && !b.fallen);
-                if (eight) next = [eight];
-            }
-        }
+        const next = this.nextAfter(shot, targets, nextBalls);
 
         const tips = style === 'safe' ? [0, -0.35, -0.7] : [-0.7, -0.35, 0, 0.35, 0.7];
         // 'safe' plays the pot's own pace; 'analytic' also tries firmer
@@ -207,6 +202,80 @@ class ShotAdvisor {
                 }
             }
         });
+        return best.score === -Infinity ? none : best;
+    }
+
+    /** What's left to shoot at after `shot`'s ball drops: `nextBalls` if
+        given, else the other targets, then the 8. */
+    nextAfter(shot, targets, nextBalls){
+        if (nextBalls) return nextBalls.filter(b => !b.fallen);
+        let next = targets.filter(b => b !== shot.ball && !b.fallen);
+        if (!next.length && shot.ball.id !== 8){
+            const eight = this.game.balls.find(b => b.id === 8 && !b.fallen);
+            if (eight) next = [eight];
+        }
+        return next;
+    }
+
+    /** choosePosition for the new physics: for each tip, the stroke that
+        still gives the pot its contact pace (an off-centre hit leaves
+        slower, draw wears off on the way), the cue ball's slide and spin to
+        the contact, the game's own impact (Cloth.ballCollision), then its
+        slide, roll and cushions to rest (ClothPath.rest). */
+    choosePositionCloth(shot, targets, style, nextBalls){
+        const none = { x: 0, y: 0, power: shot.power, rest: null, next: null };
+        const q = shot.cuePath[0], g = shot.cuePath[1];
+        const dCue = Math.hypot(g.x - q.x, g.z - q.z);
+        if (dCue < 1e-3 || !shot.vContact) return none;
+        const dir = { x: (g.x - q.x) / dCue, z: (g.z - q.z) / dCue };
+        const C = { x: shot.ball.mesh.position.x, z: shot.ball.mesh.position.z };
+        const next = this.nextAfter(shot, targets, nextBalls);
+
+        const assist = this.assist;
+        const cue = this.game.cueball;
+        const mouths = Table.mouths(this.game.mode);
+        const tips = style === 'safe' ? [0, -0.5, -1] : [-1, -0.5, 0, 0.5, 1];
+        const mults = style === 'analytic' ? [1, 1.4, 1.9] : [1];
+        let best = { ...none, score: -Infinity };
+        for (const y of tips){
+            const base = strengthFor(shot.vContact, { x: 0, y }, dCue);
+            if (base > MAX_IMPULSE) continue;    // this tip can't make the pace
+            const tried = [];
+            mults.forEach((m, pi) => {
+                const strength = Math.min(MAX_IMPULSE, base * m);
+                if (tried.includes(strength)) return;
+                tried.push(strength);
+                const at = cueAt(strength, { x: 0, y }, dCue);
+                if (!at || at.v < 0.05) return;
+                const hit = ballCollision(g, { x: dir.x * at.v, y: 0, z: dir.z * at.v },
+                                          spinVector(dir.x, dir.z, at.wR), C, STILL, STILL);
+                if (!hit) return;
+                const { x: rx, z: rz, pocketed } = clothRest(g, hit.v1, hit.w1, mouths);
+
+                // Prefer the natural stroke and the softer pace on ties.
+                let score = -0.05 * Math.abs(y) - 0.03 * pi;
+                // Never send the cue into a pocket on the way, or let it
+                // finish by a pocket mouth.
+                if (pocketed) score -= 5;
+                for (const p of assist.pockets){
+                    if (Math.hypot(rx - p.x, rz - p.z) < 0.16) score -= 5;
+                }
+                let reply = null;
+                if (style === 'analytic' && next.length){
+                    const saved = cue.mesh.position.clone();
+                    const wasFallen = shot.ball.fallen;
+                    cue.mesh.position.set(rx, Ball.RADIUS, rz);
+                    shot.ball.fallen = true; // it will be in the pocket
+                    reply = assist.findBest(next);
+                    shot.ball.fallen = wasFallen;
+                    cue.mesh.position.copy(saved);
+                    if (reply) score += 3 * reply.score;
+                }
+                if (score > best.score){
+                    best = { x: 0, y, power: strength / MAX_IMPULSE, rest: { x: rx, z: rz }, next: reply, score };
+                }
+            });
+        }
         return best.score === -Infinity ? none : best;
     }
 
@@ -301,13 +370,17 @@ class ShotAdvisor {
                 // Pace backwards: arrive at ~0.5 m/s, through the rubber's share
                 // and the cloth's ROLL_LOSS·d over each leg.
                 let kick = null, vRail = 1, impulse = 0;
-                for (let pass = 0; pass < 2; pass++){
-                    kick = assist.solveBank(Q, C, cushion, vRail);
-                    if (!kick) break;
-                    const vAfter = Math.sqrt(0.25 + ROLL_LOSS * Math.max(0, kick.leg - D));
-                    vRail = vAfter / kick.keep;
-                    const v0 = Math.sqrt(vRail * vRail + ROLL_LOSS * kick.tC);
-                    impulse = Math.min(MAX_IMPULSE, v0 * Ball.MASS / SETTLE);
+                if (isCloth()){
+                    ({ kick, impulse } = this.solveKickCloth(Q, C, cushion));
+                } else {
+                    for (let pass = 0; pass < 2; pass++){
+                        kick = assist.solveBank(Q, C, cushion, vRail);
+                        if (!kick) break;
+                        const vAfter = Math.sqrt(0.25 + ROLL_LOSS * Math.max(0, kick.leg - D));
+                        vRail = vAfter / kick.keep;
+                        const v0 = Math.sqrt(vRail * vRail + ROLL_LOSS * kick.tC);
+                        impulse = Math.min(MAX_IMPULSE, v0 * Ball.MASS / SETTLE);
+                    }
                 }
                 if (!kick) continue;
                 const { H, u, out, tC, leg } = kick;
@@ -319,7 +392,7 @@ class ShotAdvisor {
                 if (cushion.axis === 'x' && Math.abs(H.z) > Table.WIDTH / 2 - 0.1) continue;
 
                 if (assist.sweepBlocked(Q, u, tC, [cue, ball])) continue;
-                if (assist.sweepBlocked(H, out, leg - D, [cue, ball])) continue;
+                if (assist.sweepBlocked(kick.from || H, out, leg - D, [cue, ball])) continue;
 
                 const score = 1 / (1 + tC + leg);
                 if (!best || score > best.score){
@@ -332,6 +405,31 @@ class ShotAdvisor {
             }
         }
         return best;
+    }
+
+    /** New physics kick off `cushion` from Q through C: the cue ball leaves
+        centre-ball (sliding), may still slide into the rubber, and curves
+        off it, so line and stroke are solved together. Paced to arrive at
+        ~0.5 m/s. Returns { kick, impulse }, kick null if there's no line. */
+    solveKickCloth(Q, C, cushion){
+        const assist = this.assist;
+        const n = cushion.n;
+        let kick = null, impulse = 0.5 * MAX_IMPULSE;
+        for (let pass = 0; pass < 3; pass++){
+            const at = cueAt(impulse, { x: 0, y: 0 }, 0);
+            kick = assist.solveBankCloth(Q, C, cushion, at.v, at.wR);
+            if (!kick) return { kick: null, impulse };
+            const need = Math.hypot(0.5, rollSpeedFor(Math.max(0, kick.leg - D)));
+            let lo = 0.02, hi = MAX_IMPULSE;
+            for (let i = 0; i < 30; i++){
+                const mid = (lo + hi) / 2;
+                const s = cueAt(mid, { x: 0, y: 0 }, 0);
+                const reb = bankOut(kick.u, s.v, s.wR, kick.tC, n);
+                if (!reb || reb.speed < need) lo = mid; else hi = mid;
+            }
+            impulse = hi;
+        }
+        return { kick, impulse };
     }
 
     /** Positional safeties, best first: try full straight hits on each
@@ -357,28 +455,10 @@ class ShotAdvisor {
             if (assist.sweepBlocked(Q, { x: ux, z: uz }, d - D, [cue, ball])) continue;
 
             for (const impulse of [0.35, 0.55, 0.8]){
-                // Launch speed settles, cloth eats v² over the approach.
-                const v0 = (impulse / Ball.MASS) * SETTLE;
-                const vcSq = v0 * v0 - ROLL_LOSS * (d - D);
-                if (vcSq < 0.09) continue; // must arrive with real pace
-                const vc = Math.sqrt(vcSq);
-
-                // Full hit: the object ball takes most of it and rolls out;
-                // the cue follows through a short distance behind it.
-                const vOb = SLIDE_KEEP * vc;
-                const dOb = vOb * vOb / ROLL_LOSS;
-                const ex = reflect1D(C.x + ux * dOb, RAIL_X);
-                const ez = reflect1D(C.z + uz * dOb, RAIL_Z);
-                const dCue = (ROLL_GAIN * vc) * (ROLL_GAIN * vc) / ROLL_LOSS;
-                // A follow-through into a pocket is a scratch, not a safety.
-                if (runsIntoPocket({ x: C.x - ux * D, z: C.z - uz * D }, { x: ux, z: uz }, dCue, mouths)) continue;
-                const rx = reflect1D(C.x - ux * D + ux * dCue, RAIL_X);
-                const rz = reflect1D(C.z - uz * D + uz * dCue, RAIL_Z);
-                // Does either ball reach a cushion? 9-ball's rail rule makes a
-                // safety that leaves both balls short a foul.
-                const railOk = Math.abs(C.x + ux * dOb) > RAIL_X || Math.abs(C.z + uz * dOb) > RAIL_Z
-                            || Math.abs(C.x - ux * D + ux * dCue) > RAIL_X
-                            || Math.abs(C.z - uz * D + uz * dCue) > RAIL_Z;
+                const leave = isCloth() ? this.safetyLeaveCloth(C, ux, uz, d, impulse, mouths)
+                                        : this.safetyLeave(C, ux, uz, d, impulse, mouths);
+                if (!leave) continue;
+                const { ex, ez, rx, rz, railOk } = leave;
 
                 // Score the leave with the opponent's own shot search.
                 const savedCue = cue.mesh.position.clone();
@@ -406,6 +486,53 @@ class ShotAdvisor {
         }
         candidates.sort((a, b) => b.score - a.score);
         return candidates;
+    }
+
+    /** Where a full straight safety hit with `impulse` leaves both balls:
+        object ball at (ex, ez), cue at (rx, rz), and whether either reaches
+        a cushion. Null when it arrives without real pace or follows into a
+        pocket. */
+    safetyLeave(C, ux, uz, d, impulse, mouths){
+        // Launch speed settles, cloth eats v² over the approach.
+        const v0 = (impulse / Ball.MASS) * SETTLE;
+        const vcSq = v0 * v0 - ROLL_LOSS * (d - D);
+        if (vcSq < 0.09) return null; // must arrive with real pace
+        const vc = Math.sqrt(vcSq);
+
+        // Full hit: the object ball takes most of it and rolls out;
+        // the cue follows through a short distance behind it.
+        const vOb = SLIDE_KEEP * vc;
+        const dOb = vOb * vOb / ROLL_LOSS;
+        const ex = reflect1D(C.x + ux * dOb, RAIL_X);
+        const ez = reflect1D(C.z + uz * dOb, RAIL_Z);
+        const dCue = (ROLL_GAIN * vc) * (ROLL_GAIN * vc) / ROLL_LOSS;
+        // A follow-through into a pocket is a scratch, not a safety.
+        if (runsIntoPocket({ x: C.x - ux * D, z: C.z - uz * D }, { x: ux, z: uz }, dCue, mouths)) return null;
+        const rx = reflect1D(C.x - ux * D + ux * dCue, RAIL_X);
+        const rz = reflect1D(C.z - uz * D + uz * dCue, RAIL_Z);
+        // Does either ball reach a cushion? 9-ball's rail rule makes a
+        // safety that leaves both balls short a foul.
+        const railOk = Math.abs(C.x + ux * dOb) > RAIL_X || Math.abs(C.z + uz * dOb) > RAIL_Z
+                    || Math.abs(C.x - ux * D + ux * dCue) > RAIL_X
+                    || Math.abs(C.z - uz * D + uz * dCue) > RAIL_Z;
+        return { ex, ez, rx, rz, railOk };
+    }
+
+    /** New physics safety leave: a full centre-ball hit on the ball at C from
+        `d` away along (ux, uz) with `impulse`, both balls run out with the
+        cloth and cushions. Null when it scratches, pots the ball, or
+        arrives without real pace. */
+    safetyLeaveCloth(C, ux, uz, d, impulse, mouths){
+        const at = cueAt(impulse, { x: 0, y: 0 }, d - D);
+        if (!at || at.v < 0.3) return null;
+        const G = { x: C.x - ux * D, z: C.z - uz * D };
+        const hit = ballCollision(G, { x: ux * at.v, y: 0, z: uz * at.v },
+                                  spinVector(ux, uz, at.wR), C, STILL, STILL);
+        if (!hit) return null;
+        const ob = clothRest(C, hit.v2, hit.w2, mouths);
+        const cu = clothRest(G, hit.v1, hit.w1, mouths);
+        if (ob.pocketed || cu.pocketed) return null;
+        return { ex: ob.x, ez: ob.z, rx: cu.x, rz: cu.z, railOk: ob.rails > 0 || cu.rails > 0 };
     }
 
     /** Ball in hand: sample legal spots and keep the one with the best shot.
@@ -712,8 +839,13 @@ class ShotAdvisor {
             kind: 'break', shot: brk,
             confidence: 'good',
             headline: 'Break: hit the pack full, at full power.',
-            detail: `Drive straight through the ${brk.ball.id} at the front of the rack with ` +
-                    'centre ball and everything you have. Spread is all that matters here.',
+            detail: isCloth()
+                ? 'Put the cue ball on the head string about a hand\'s width off a long rail, then drive ' +
+                  `square into the ${brk.ball.id} at the front with centre ball and everything you have. ` +
+                  'On a tight rack the push runs through the pack and sends the far wing ball at its ' +
+                  'corner; from the middle the rack soaks it up evenly and you often come up dry.'
+                : `Drive straight through the ${brk.ball.id} at the front of the rack with ` +
+                  'centre ball and everything you have. Spread is all that matters here.',
             aimDir: brk.dir,
             spinY: 0,
             power: 1,

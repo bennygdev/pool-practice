@@ -1,6 +1,8 @@
 import * as CANNON from '../../libs/cannon-es.js';
 import { Ball } from './Ball.js';
 import { RAIL_X, RAIL_Z } from './tuning.js';
+import { isCloth } from './mode.js';
+import { rest } from './ClothPath.js';
 
 /**
  * Shadow simulation: play a candidate shot through the real physics, read
@@ -75,11 +77,17 @@ function restore(game, snap){
     cue.followDrawDelay = c.followDrawDelay;
     cue.followDrawTimer = c.followDrawTimer;
     cue.firstContactId = c.firstContactId;
+    game.ballHits = [];
 }
 
 /** Where a ball rolling at `v` along `dir` from `p` stops on open cloth,
-    clamped to the rail lines (close enough for judging a leave). */
-function rollOut(p, v, dir){
+    clamped to the rail lines (close enough for judging a leave). The new
+    physics rolls the body's own state out, slide and cushions included. */
+function rollOut(p, v, dir, body){
+    if (isCloth()){
+        const r = rest(p, body.velocity, body.angularVelocity);
+        return { x: r.x, z: r.z };
+    }
     const s = Ball.rollDistance(v);
     return { x: Math.max(-RAIL_X, Math.min(RAIL_X, p.x + dir.x * s)),
              z: Math.max(-RAIL_Z, Math.min(RAIL_Z, p.z + dir.z * s)) };
@@ -180,7 +188,7 @@ export function simulateShot(game, shot, opts = {}){
             const sp = Math.hypot(v.x, v.z);
             if (result.scratch && b === cue) return { x: p.x, z: p.z };
             if (sp < 0.02 || p.y < Ball.RADIUS * 0.9) return { x: p.x, z: p.z };
-            return rollOut(p, sp, { x: v.x / sp, z: v.z / sp });
+            return rollOut(p, sp, { x: v.x / sp, z: v.z / sp }, b.rigidBody);
         };
         result.cueRest = restOf(cue);
         for (const b of balls){

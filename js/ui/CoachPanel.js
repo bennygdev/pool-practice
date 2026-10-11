@@ -1,6 +1,8 @@
-const LAG_ADVICE = [
+import { lagPercent } from '../match/MatchManager.js';
+
+const lagAdvice = () => [
     'Lag: this one is all pace.',
-    'Straight up the table, off the far cushion and back. Around 37% power is the ' +
+    `Straight up the table, off the far cushion and back. Around ${lagPercent()}% power is the ` +
     'length of the table and back — too soft and you die short, too hard and you ' +
     'come off the near rail and lose ground. Keep it your side of the middle and ' +
     'off the side cushions.',
@@ -39,7 +41,7 @@ class CoachPanel {
 
         // A lag has no target ball; only pace matters.
         if (mm.active && mm.phase === 'lag'){
-            this.showText(...LAG_ADVICE);
+            this.showText(...lagAdvice());
             return;
         }
 

@@ -45,6 +45,9 @@ export const BALL_E = 0.95;
 export const BALL_MU_A = 9.951e-3;
 export const BALL_MU_B = 0.108;
 export const BALL_MU_C = 1.088;
+// How long two balls stay in contact in a 2 m/s impact (Sorokin, via Dr.
+// Dave: 250-300 µs). Sets the springiness of packed balls (Cluster.js).
+export const BALL_CONTACT_TIME = 2.7e-4;
 // Cue strike (TP A.30): miscue limit at the pad's edge, tip efficiency, ball
 // to cue mass (6 oz / 19 oz), ball to shaft end mass (2.5° squirt at R/2).
 export const CLOTH_TIP = 0.5;

@@ -1,10 +1,14 @@
 import { Ball } from '../physics/Ball.js';
 import { MAX_IMPULSE } from '../physics/tuning.js';
 import { simulateShot } from '../physics/ShadowSim.js';
+import { isCloth } from '../physics/mode.js';
+import { strengthFor } from '../physics/ClothPath.js';
 
 // The full search, for the player's A key. The AI's quicker set is below.
+// The new physics' pad reaches the miscue limit, so its tips go to the edge.
 const FULL = {
     tips: [-0.7, -0.35, 0, 0.35, 0.7],
+    clothTips: [-1, -0.5, 0, 0.5, 1],
     powerMults: [1, 1.4, 1.9],
     sideSeeds: 3,           // the best centre-ball candidates that also get side tried
     finalists: 4,           // the best of everything, re-run softer and harder
@@ -18,6 +22,7 @@ const FULL = {
 // The AI's quicker set, so it doesn't stall before every shot.
 const QUICK = {
     tips: [-0.7, 0, 0.7],
+    clothTips: [-1, 0, 1],
     powerMults: [1, 1.5],
     sideSeeds: 2,
     finalists: 2,
@@ -59,6 +64,22 @@ class PositionSearch {
         // Aim that potted at a given pace and side, keyed `${power}|${x}`.
         this.aimFix = new Map();
 
+        // The new physics: an off-centre hit leaves slower and draw wears off
+        // on the way, so each tip gets the stroke that keeps the pot's pace.
+        this.cloth = isCloth() && !!shot.vContact;
+        if (this.cloth){
+            profile.powerMults.forEach((m, pi) => {
+                for (const y of profile.clothTips){
+                    const power = this.powerFor(0, y, m);
+                    if (power === null) continue;
+                    if (this.queue.some(q => q.y === y && q.power === power)) continue;
+                    this.queue.push({ x: 0, y, power, pi,
+                                      aimDir: { x: shot.aimDir.x, z: shot.aimDir.z }, corrected: false });
+                }
+            });
+            return;
+        }
+
         const powers = [];
         for (const m of profile.powerMults){
             const p = Math.min(1, shot.power * m);
@@ -70,6 +91,14 @@ class PositionSearch {
                                   aimDir: { x: shot.aimDir.x, z: shot.aimDir.z }, corrected: false });
             }
         });
+    }
+
+    /** New physics: the power (0-1) at tip (x, y) that brings the cue ball
+        to the contact at the pot's pace, times `m`. Null if even a full
+        stroke can't. */
+    powerFor(x, y, m){
+        const base = strengthFor(this.shot.vContact, { x, y }, this.shot.dCue) / MAX_IMPULSE;
+        return base > 1 ? null : Math.min(1, base * m);
     }
 
     static get FULL(){ return FULL; }
@@ -202,7 +231,9 @@ class PositionSearch {
         for (const s of seeds){
             for (const x of SIDES){
                 const base = this.aimFix.get(`${s.power}|0`) || this.shot.aimDir;
-                this.queue.push({ x, y: s.y, power: s.power, pi: s.pi,
+                const power = this.cloth ? this.powerFor(x, s.y, this.profile.powerMults[s.pi]) : s.power;
+                if (power === null) continue;
+                this.queue.push({ x, y: s.y, power, pi: s.pi,
                                   aimDir: { x: base.x, z: base.z }, corrected: false });
             }
         }

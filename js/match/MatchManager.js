@@ -2,6 +2,7 @@ import { AIPlayer } from './AIPlayer.js';
 import { Ball } from '../physics/Ball.js';
 import { Table } from '../physics/Table.js';
 import { RAIL_X } from '../physics/tuning.js';
+import { isCloth } from '../physics/mode.js';
 import { tableView } from './Rules.js';
 import { gauss } from './gauss.js';
 
@@ -23,6 +24,11 @@ const LAG_SKILL = {
     hard:   { impulse: 0.562, powerErr: 0.06,  aimDeg: 0.25 },
     pro:    { impulse: 0.565, powerErr: 0.025, aimDeg: 0.10 },
 };
+// The new physics' ideal lag is ~0.530 N·s (35%), so its paces scale down.
+const LAG_CLOTH = 0.943;
+
+/** The lag's ideal power in %, for the hints. */
+export const lagPercent = () => isCloth() ? 35 : 37;
 
 // Ball colours, shared by a solid and the stripe eight above it.
 const BALL_COLORS = {
@@ -144,14 +150,14 @@ class MatchManager {
         this.gameState.aim.along(LAG_AIM);
         this.ui.log('Lag for the break — roll off the far cushion and stop as close ' +
                     'to the near rail as you can, without crossing the middle');
-        this.ui.log('Around 37% power is the length of the table and back (K for the coach)');
+        this.ui.log(`Around ${lagPercent()}% power is the length of the table and back (K for the coach)`);
 
         // Both strokes come through together when the player plays theirs.
         const skill = LAG_SKILL[this.difficulty] || LAG_SKILL.medium;
         const err = gauss() * skill.aimDeg * Math.PI / 180;
         this.ai.addressLag(this.game.lagBall,
             { x: Math.cos(err), z: Math.sin(err) },
-            skill.impulse * (1 + gauss() * skill.powerErr));
+            skill.impulse * (isCloth() ? LAG_CLOTH : 1) * (1 + gauss() * skill.powerErr));
     }
 
     /** Cushion contacts from Game.onBallCollide. The lag needs the foot
@@ -391,6 +397,8 @@ class MatchManager {
                     this.ballInHand = null;
                     this.ai.chooseBallInHand(this.aiContext());
                     this.ui.log('The AI places the cue ball');
+                } else if (this.isBreak && isCloth()){
+                    this.ai.placeForBreak();
                 }
                 this.ai.beginTurn(this.aiContext());
             }

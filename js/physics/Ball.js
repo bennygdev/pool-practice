@@ -3,6 +3,7 @@ import * as CANNON from '../../libs/cannon-es.js';
 import { cushionBounce } from './Cushion.js';
 import { clothStep, throwDeg as clothThrowDeg } from './Cloth.js';
 import { isCloth } from './mode.js';
+import { CLOTH_MU_R } from './tuning.js';
 
 class Ball{
     static RADIUS = 0.05715 / 2;
@@ -68,6 +69,7 @@ class Ball{
     /** Distance a ball rolling at v covers before it stops, under the constant
         ROLL_DECEL a plus cannon's damping k: dv/dt = -a - k·v. */
     static rollDistance(v){
+        if (isCloth()) return v * v / (2 * CLOTH_MU_R * 9.81); // constant resistance only
         const a = Ball.ROLL_DECEL, k = -Math.log(1 - Ball.DAMPING);
         return v / k - (a / (k * k)) * Math.log(1 + k * v / a);
     }

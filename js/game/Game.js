@@ -11,9 +11,10 @@ import { buildPlayfield } from './TableModel.js';
 import { PottedBalls } from './PottedBalls.js';
 import { GameState } from './GameState.js';
 import { SoundManager } from '../audio/SoundManager.js';
-import { WALL_X, WALL_Z, CLOTH_TIP, setTipLimit } from '../physics/tuning.js';
-import { physics } from '../physics/mode.js';
+import { WALL_X, WALL_Z, RAIL_X, RAIL_Z, CLOTH_TIP, setTipLimit } from '../physics/tuning.js';
+import { physics, isCloth } from '../physics/mode.js';
 import { ballCollision } from '../physics/Cloth.js';
+import { burst } from '../physics/Cluster.js';
 import { EightBallRules } from '../match/Rules.js';
 
 class Game {
@@ -94,6 +95,8 @@ class Game {
         for (const { a, b, sa, sb } of hits) {
             if (a.fallen || b.fallen) continue;
             if (touches.get(a.rigidBody) > 1 || touches.get(b.rigidBody) > 1) continue;
+            const burst = this.burstBodies;
+            if (burst && (burst.has(a.rigidBody) || burst.has(b.rigidBody))) continue; // a cluster
             if (Math.abs(sa.p.y - R) > 0.002 || Math.abs(sb.p.y - R) > 0.002) continue;
             // Back to the instant they touched: the line of centres there
             // sets the cut, not the overlapped one seen a fraction later.
@@ -348,10 +351,131 @@ class Game {
         this.initPocketCapture();
     }
 
+    /** New physics: every ball's state as the engine starts its solve
+        (contacts found, nothing applied yet), and once it has solved but
+        before it moves anything, packed groups are replayed by Cluster.js. */
+    initClusterHooks(){
+        this.preSolve = null;
+        this.burstBodies = null;
+        const solver = this.world.solver;
+        const solve = solver.solve.bind(solver);
+        solver.solve = (dt, world) => {
+            if (isCloth()) this.preSolve = this.ballStates();
+            return solve(dt, world);
+        };
+        this.world.addEventListener('preStep', () => this.resolveClusters());
+    }
+
+    /** Position, velocity and spin of each ball on the bed, by body. */
+    ballStates() {
+        const states = new Map();
+        for (const ball of [...this.balls, this.lagBall]) {
+            if (ball.fallen || !ball.onTable) continue;
+            const b = ball.rigidBody, p = b.position, v = b.velocity, w = b.angularVelocity;
+            states.set(b, { p: { x: p.x, y: p.y, z: p.z }, v: { x: v.x, z: v.z }, w: { x: w.x, y: w.y, z: w.z } });
+        }
+        return states;
+    }
+
+    /** New physics: three or more balls that can meet within this step (a
+        moving ball reaching a rack or a frozen cluster, or the pack still
+        pressed together) play the whole step out through Cluster.burst from
+        their state before the solve, in place of the engine's single rigid
+        solve. Caught a step ahead, so the contacts start inside the
+        microsteps rather than from an overlap the engine already let happen.
+        A group touching a cushion or off the bed keeps the engine's answer;
+        two balls on their own are resolveBallHits'. */
+    resolveClusters() {
+        this.burstBodies = null;
+        const pre = this.preSolve;
+        this.preSolve = null;
+        if (!pre || !isCloth()) return;
+
+        const dt = this.world.dt;
+        const R = Ball.RADIUS;
+        const bodies = [...pre.keys()];
+        const speed = b => Math.hypot(pre.get(b).v.x, pre.get(b).v.z);
+        const moving = bodies.filter(b => speed(b) > 0.01);
+        if (!moving.length) return;
+        const gap = (a, b) => {
+            const A = pre.get(a).p, B = pre.get(b).p;
+            return Math.hypot(A.x - B.x, A.z - B.z) - 2 * R;
+        };
+        const seen = new Set();
+        for (const start of moving) {
+            if (seen.has(start)) continue;
+            // Any ball the group's fastest pace could reach within the step
+            // belongs to it: a struck ball passes that pace on to the next.
+            const group = [start];
+            seen.add(start);
+            let vmax = speed(start);
+            for (let grew = true; grew;) {
+                grew = false;
+                const reach = 2 * vmax * dt + 0.0005;
+                for (const m of group) {
+                    for (const b of bodies) {
+                        if (seen.has(b) || gap(m, b) >= reach) continue;
+                        seen.add(b);
+                        group.push(b);
+                        vmax = Math.max(vmax, speed(b));
+                        grew = true;
+                    }
+                }
+            }
+            if (group.length < 3) continue;
+            const off = group.some(b => {
+                const s = pre.get(b);
+                return Math.abs(s.p.y - R) > 0.002 ||
+                       Math.abs(s.p.x) > RAIL_X - 0.002 || Math.abs(s.p.z) > RAIL_Z - 0.002;
+            });
+            if (off) continue;
+
+            const states = group.map(b => {
+                const s = pre.get(b);
+                return { p: { x: s.p.x, z: s.p.z }, v: { ...s.v }, w: { ...s.w } };
+            });
+            const began = burst(states, dt);
+            this.reportContacts(group, began);
+            this.burstBodies = this.burstBodies || new Set();
+            group.forEach((body, i) => {
+                const s = states[i];
+                // The integrator adds v·dt next, so start it that far back.
+                body.position.x = s.p.x - s.v.x * dt;
+                body.position.z = s.p.z - s.v.z * dt;
+                body.velocity.x = s.v.x;
+                body.velocity.z = s.v.z;
+                body.angularVelocity.set(s.w.x, s.w.y, s.w.z);
+                body.wakeUp();
+                this.burstBodies.add(body);
+            });
+        }
+    }
+
+    /** Ball contacts that began inside a cluster burst never reach the
+        engine's collide events, so pass them on here: the cue ball's first
+        contact for the referee, and the click of each impact. */
+    reportContacts(group, began) {
+        if (!began.length) return;
+        const ballOf = body => this.balls.find(b => b.rigidBody === body) ||
+                               (this.lagBall.rigidBody === body ? this.lagBall : null);
+        const cue = this.cueball;
+        for (const { i, j, speed } of began) {
+            const a = ballOf(group[i]), b = ballOf(group[j]);
+            if (!a || !b) continue;
+            if (cue.firstContactId === null && (a === cue || b === cue)) {
+                cue.firstContactId = (a === cue ? b : a).id;
+            }
+            if (this.simEvents || !this.sound) continue;
+            const ka = group[i].id, kb = group[j].id;
+            this.sound.collision('ball', speed, ka < kb ? `${ka}-${kb}` : `${kb}-${ka}`);
+        }
+    }
+
     /** After every physics substep: the new physics' two-ball impacts, then
         pocket capture (see Ball.pocketCapture). */
     initPocketCapture(){
         this.ballHits = [];
+        this.initClusterHooks();
         this.world.addEventListener('postStep', () => {
             this.resolveBallHits();
             const pockets = this.table.pocketCenters;

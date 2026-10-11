@@ -1,7 +1,10 @@
 import * as THREE from '../../libs/three137/three.module.js';
 import * as CANNON from '../../libs/cannon-es.js';
 import { Ball } from '../physics/Ball.js';
-import { MAX_IMPULSE, MAX_TIP } from '../physics/tuning.js';
+import { MAX_IMPULSE, MAX_TIP, RAIL_Z } from '../physics/tuning.js';
+import { Table } from '../physics/Table.js';
+import { isCloth } from '../physics/mode.js';
+import { strike } from '../physics/Cloth.js';
 import { BREAK_ZONES, zoneAt } from '../ui/StrengthBar.js';
 import { buildStickMeshes, gatherStickConstraints, reachableYMin, elevationFor,
          TIP_GAP, MAX_PULL } from '../ui/CueStick.js';
@@ -313,6 +316,20 @@ class AIPlayer {
         cue.mesh.position.set(x, Ball.RADIUS, z);
     }
 
+    /** New physics: break from beside a long rail on the head string, square
+        on the head ball, the way players break a tight rack: the push runs
+        through the pack and drives the far wing ball at its corner. */
+    placeForBreak(){
+        const side = Math.random() < 0.5 ? -1 : 1;
+        const x = -Table.LENGTH / 4, z = side * (RAIL_Z - 0.1);
+        const cue = this.game.cueball;
+        cue.rigidBody.velocity.set(0, 0, 0);
+        cue.rigidBody.angularVelocity.set(0, 0, 0);
+        cue.rigidBody.position.set(x, Ball.RADIUS, z);
+        cue.rigidBody.sleep();
+        cue.mesh.position.set(x, Ball.RADIUS, z);
+    }
+
     /** The stroke the obstruction rules allow, by the player's own rule:
         lowest tip, clamped contact and elevation. The AI never raises the
         elevation slider, so a ball behind the cue ball costs it the draw. */
@@ -432,7 +449,14 @@ class AIPlayer {
                         const b = this.ball, d = this.plan.dir, imp = this.plan.impulse;
                         this.ball = null;
                         b.rigidBody.wakeUp();
-                        b.rigidBody.applyImpulse(new CANNON.Vec3(d.x * imp, 0, d.z * imp));
+                        if (isCloth()){
+                            // The new physics strikes it like the cue ball.
+                            const s = strike(d, imp, 0, 0, 0);
+                            b.rigidBody.velocity.set(s.v.x, 0, s.v.z);
+                            b.rigidBody.angularVelocity.set(s.w.x, s.w.y, s.w.z);
+                        } else {
+                            b.rigidBody.applyImpulse(new CANNON.Vec3(d.x * imp, 0, d.z * imp));
+                        }
                         return;
                     }
                     this.game.gameState.aiBreakMeter.hide();
