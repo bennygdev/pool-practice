@@ -13,7 +13,7 @@ import { CoachPanel } from '../ui/CoachPanel.js';
 import { BREAK_TIMED_SCALE, BREAK_ZONES } from '../ui/StrengthBar.js';
 import { MatchManager } from '../match/MatchManager.js';
 import { AIBreakMeter } from '../match/AIBreakMeter.js';
-import { EightBallRules, NineBallRules, tableView } from '../match/Rules.js';
+import { EightBallRules, NineBallRules, tableView, rackSpacing } from '../match/Rules.js';
 import { Ball } from '../physics/Ball.js';
 import { Table } from '../physics/Table.js';
 import { MAX_IMPULSE, BREAK_SCALE } from '../physics/tuning.js';
@@ -142,13 +142,41 @@ class GameState {
             this.ui.log('Physics switch waits until the balls stop');
             return;
         }
+        const before = rackSpacing(Ball.RADIUS);
         g.setPhysicsMode(physics.mode === 'classic' ? 'cloth' : 'classic');
+        this.respaceRack(before);
         const cloth = physics.mode === 'cloth';
         const badge = document.getElementById('physicsBtn');
         badge.textContent = cloth ? 'New physics' : 'Classic physics';
         badge.classList.toggle('on', cloth);
         this.ui.log(cloth ? 'New physics (experimental): cloth friction and real cue spin'
                           : 'Classic physics: the model from the last commit');
+    }
+
+    /** The two physics rack at different spacings (Rules.rackSpacing): a rack
+        still waiting for its break moves to the new one. Left alone if any
+        ball is off its rack spot. */
+    respaceRack(before){
+        const mm = this.matchManager;
+        const waiting = mm.active ? mm.phase === 'play' && mm.isBreak && !mm.shotActive
+                                  : this.practiceMode === 'rack' && this.breakPending;
+        const after = rackSpacing(Ball.RADIUS);
+        if (!waiting || after.S === before.S) return;
+        const footX = Table.LENGTH / 4;
+        const moves = [];
+        for (const b of this.game.balls){
+            if (b.id <= 0 || !b.onTable || b.fallen) continue;
+            const p = b.rigidBody.position;
+            const row = Math.round((p.x - footX) / before.ROW);
+            const k = Math.round(2 * p.z / before.S);
+            if (Math.hypot(p.x - (footX + row * before.ROW), p.z - k * before.S / 2) > 1e-4) return;
+            moves.push([b, footX + row * after.ROW, k * after.S / 2]);
+        }
+        for (const [b, x, z] of moves){
+            b.startPosition.set(x, Ball.RADIUS, z);
+            b.placeAt(x, z);
+        }
+        this.lesson.recapture();
     }
 
     /** Cue-stick mode: drag the stick back and release to shoot. */

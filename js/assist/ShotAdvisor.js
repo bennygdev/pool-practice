@@ -601,7 +601,7 @@ class ShotAdvisor {
         if (tableOpen){
             // One legal ball only (9-ball's 1): the break has to go through it.
             const brk = this.planBreak(targets.length === 1 ? targets[0] : null);
-            if (brk) return this.describeBreak(brk);
+            if (brk) return this.describeBreak(brk, rules);
         }
 
         const pots = this.potCandidates(targets);
@@ -834,18 +834,22 @@ class ShotAdvisor {
         };
     }
 
-    describeBreak(brk){
+    describeBreak(brk, rules = null){
+        const nine = rules ? rules.id === '9ball' : false;
         return {
             kind: 'break', shot: brk,
             confidence: 'good',
             headline: 'Break: hit the pack full, at full power.',
-            detail: isCloth()
+            detail: !isCloth()
+                ? `Drive straight through the ${brk.ball.id} at the front of the rack with ` +
+                  'centre ball and everything you have. Spread is all that matters here.'
+                : nine
                 ? 'Put the cue ball on the head string about a hand\'s width off a long rail, then drive ' +
                   `square into the ${brk.ball.id} at the front with centre ball and everything you have. ` +
-                  'On a tight rack the push runs through the pack and sends the far wing ball at its ' +
-                  'corner; from the middle the rack soaks it up evenly and you often come up dry.'
-                : `Drive straight through the ${brk.ball.id} at the front of the rack with ` +
-                  'centre ball and everything you have. Spread is all that matters here.',
+                  'On a tight rack the push runs through the pack and sends the far wing ball at its corner.'
+                : 'Put the cue ball on the head string a few centimetres off centre and drive square into ' +
+                  `the ${brk.ball.id} at the front with centre ball and everything you have. The second-row ` +
+                  'balls fly back toward the side pockets and the corner balls run round the table.',
             aimDir: brk.dir,
             spinY: 0,
             power: 1,

@@ -398,7 +398,7 @@ class MatchManager {
                     this.ai.chooseBallInHand(this.aiContext());
                     this.ui.log('The AI places the cue ball');
                 } else if (this.isBreak && isCloth()){
-                    this.ai.placeForBreak();
+                    this.ai.placeForBreak(this.rules);
                 }
                 this.ai.beginTurn(this.aiContext());
             }

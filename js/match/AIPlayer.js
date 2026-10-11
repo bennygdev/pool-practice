@@ -316,12 +316,15 @@ class AIPlayer {
         cue.mesh.position.set(x, Ball.RADIUS, z);
     }
 
-    /** New physics: break from beside a long rail on the head string, square
-        on the head ball, the way players break a tight rack: the push runs
-        through the pack and drives the far wing ball at its corner. */
-    placeForBreak(){
+    /** New physics: where players break from, on the head string. 9-ball:
+        beside a long rail, square on the 1, so the push runs through the pack
+        and drives the far wing ball at its corner. 8-ball: a few cm off
+        centre, square on the head ball (Dr. Dave's power break): the
+        second-row balls leave at different speeds toward the side pockets. */
+    placeForBreak(rules){
         const side = Math.random() < 0.5 ? -1 : 1;
-        const x = -Table.LENGTH / 4, z = side * (RAIL_Z - 0.1);
+        const off = rules && rules.id === '9ball' ? RAIL_Z - 0.1 : 0.03 + 0.05 * Math.random();
+        const x = -Table.LENGTH / 4, z = side * off;
         const cue = this.game.cueball;
         cue.rigidBody.velocity.set(0, 0, 0);
         cue.rigidBody.angularVelocity.set(0, 0, 0);
