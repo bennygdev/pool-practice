@@ -1,9 +1,7 @@
 import * as THREE from '../../libs/three137/three.module.js';
-import * as CANNON from '../../libs/cannon-es.js';
 import { Ball } from '../physics/Ball.js';
 import { MAX_IMPULSE, MAX_TIP, RAIL_Z } from '../physics/tuning.js';
 import { Table } from '../physics/Table.js';
-import { isCloth } from '../physics/mode.js';
 import { strike } from '../physics/Cloth.js';
 import { BREAK_ZONES, zoneAt } from '../ui/StrengthBar.js';
 import { buildStickMeshes, gatherStickConstraints, reachableYMin, elevationFor,
@@ -316,11 +314,11 @@ class AIPlayer {
         cue.mesh.position.set(x, Ball.RADIUS, z);
     }
 
-    /** New physics: where players break from, on the head string. 9-ball:
-        beside a long rail, square on the 1, so the push runs through the pack
-        and drives the far wing ball at its corner. 8-ball: a few cm off
-        centre, square on the head ball (Dr. Dave's power break): the
-        second-row balls leave at different speeds toward the side pockets. */
+    /** Where players break from, on the head string. 9-ball: beside a long
+        rail, square on the 1, so the push runs through the pack and drives
+        the far wing ball at its corner. 8-ball: a few cm off centre, square
+        on the head ball (Dr. Dave's power break): the second-row balls leave
+        at different speeds toward the side pockets. */
     placeForBreak(rules){
         const side = Math.random() < 0.5 ? -1 : 1;
         const off = rules && rules.id === '9ball' ? RAIL_Z - 0.1 : 0.03 + 0.05 * Math.random();
@@ -452,14 +450,10 @@ class AIPlayer {
                         const b = this.ball, d = this.plan.dir, imp = this.plan.impulse;
                         this.ball = null;
                         b.rigidBody.wakeUp();
-                        if (isCloth()){
-                            // The new physics strikes it like the cue ball.
-                            const s = strike(d, imp, 0, 0, 0);
-                            b.rigidBody.velocity.set(s.v.x, 0, s.v.z);
-                            b.rigidBody.angularVelocity.set(s.w.x, s.w.y, s.w.z);
-                        } else {
-                            b.rigidBody.applyImpulse(new CANNON.Vec3(d.x * imp, 0, d.z * imp));
-                        }
+                        // Struck like the cue ball.
+                        const s = strike(d, imp, 0, 0, 0);
+                        b.rigidBody.velocity.set(s.v.x, 0, s.v.z);
+                        b.rigidBody.angularVelocity.set(s.w.x, s.w.y, s.w.z);
                         return;
                     }
                     this.game.gameState.aiBreakMeter.hide();

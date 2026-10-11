@@ -11,8 +11,7 @@ import { buildPlayfield } from './TableModel.js';
 import { PottedBalls } from './PottedBalls.js';
 import { GameState } from './GameState.js';
 import { SoundManager } from '../audio/SoundManager.js';
-import { WALL_X, WALL_Z, RAIL_X, RAIL_Z, CLOTH_TIP, setTipLimit } from '../physics/tuning.js';
-import { physics, isCloth } from '../physics/mode.js';
+import { WALL_X, WALL_Z, RAIL_X, RAIL_Z } from '../physics/tuning.js';
 import { ballCollision } from '../physics/Cloth.js';
 import { burst } from '../physics/Cluster.js';
 import { EightBallRules } from '../match/Rules.js';
@@ -43,25 +42,7 @@ class Game {
         if (this.playfields) this.showPlayfield(mode);
     }
 
-    /** Switch the physics model ('classic' or 'cloth', see mode.js). Only
-        called with every ball at rest. */
-    setPhysicsMode(mode) {
-        if (physics.mode === mode || !['classic', 'cloth'].includes(mode)) return;
-        physics.mode = mode;
-        const cloth = mode === 'cloth';
-        // The new physics does the cloth and two-ball impacts itself, so the
-        // engine only holds balls on the bed and sorts out clusters.
-        this.floorContact.friction = cloth ? 0 : 0.7;
-        this.world.defaultContactMaterial.friction = cloth ? 0 : 0.015;
-        const damping = cloth ? 0 : Ball.DAMPING;
-        for (const ball of [...this.balls, this.lagBall]) {
-            ball.rigidBody.linearDamping = ball.rigidBody.angularDamping = damping;
-        }
-        setTipLimit(cloth ? CLOTH_TIP : 0.7);
-        this.ballHits = [];
-    }
-
-    /** New physics: a first contact between two balls, seen before the
+    /** A first contact between two balls, seen before the
         solve. Kept once per pair with both balls' incoming state, for
         resolveBallHits to replace the engine's answer. */
     recordBallHit(ball, e) {
@@ -75,7 +56,7 @@ class Game {
         this.ballHits.push({ a: ball, b: other, sa: state(ball), sb: state(other) });
     }
 
-    /** New physics, after each substep: two balls that met this step get
+    /** After each substep: two balls that met this step get
         the measured impact (Cloth.ballCollision) instead of the engine's,
         and are placed continuously in time like a cushion bounce. A ball
         touching two others at once (a rack, a frozen pair) keeps the
@@ -309,19 +290,18 @@ class Game {
     }
 
     setCollisionBehaviour(world) {
-        // Ball-ball: restitution near the real ~0.94 (the solver bleeds a
-        // little, ~0.85 effective at speed). Friction kept very low: 0.06
-        // throws the object ball ~4° off the ghost-ball line.
-        world.defaultContactMaterial.friction = 0.015;
+        // The cloth (Ball.stepPhysics) and two-ball impacts (resolveBallHits,
+        // resolveClusters) are done by hand, so the engine only holds the
+        // balls on the bed and solves what is left: no friction anywhere.
+        // Ball-ball restitution stays near the real ~0.94 for the contacts it
+        // still solves (a ball pressed between two others).
+        world.defaultContactMaterial.friction = 0;
         world.defaultContactMaterial.restitution = 0.94;
 
-        // cannon's friction acts like a constraint at this step rate: a struck
-        // ball settles to ~0.6 of launch speed, fully rolling, at any friction
-        // value. Lower values only cut cushion retention (0.25: 74% → 54%).
         const ball_floor = new CANNON.ContactMaterial(
             Ball.MATERIAL,
             Table.FLOOR_MATERIAL,
-            { friction: 0.7, restitution: 0.1 }
+            { friction: 0, restitution: 0.1 }
         );
 
         // Cushions: impacts are rebounded by Cushion.js (Ball.resolveCushion);
@@ -335,7 +315,6 @@ class Game {
 
         world.addContactMaterial(ball_floor);
         world.addContactMaterial(ball_wall);
-        this.floorContact = ball_floor;
     }
 
     initScene() {
@@ -351,7 +330,7 @@ class Game {
         this.initPocketCapture();
     }
 
-    /** New physics: every ball's state as the engine starts its solve
+    /** Every ball's state as the engine starts its solve
         (contacts found, nothing applied yet), and once it has solved but
         before it moves anything, packed groups are replayed by Cluster.js. */
     initClusterHooks(){
@@ -360,7 +339,7 @@ class Game {
         const solver = this.world.solver;
         const solve = solver.solve.bind(solver);
         solver.solve = (dt, world) => {
-            if (isCloth()) this.preSolve = this.ballStates();
+            this.preSolve = this.ballStates();
             return solve(dt, world);
         };
         this.world.addEventListener('preStep', () => this.resolveClusters());
@@ -377,7 +356,7 @@ class Game {
         return states;
     }
 
-    /** New physics: three or more balls that can meet within this step (a
+    /** Three or more balls that can meet within this step (a
         moving ball reaching a rack or a frozen cluster, or the pack still
         pressed together) play the whole step out through Cluster.burst from
         their state before the solve, in place of the engine's single rigid
@@ -389,7 +368,7 @@ class Game {
         this.burstBodies = null;
         const pre = this.preSolve;
         this.preSolve = null;
-        if (!pre || !isCloth()) return;
+        if (!pre) return;
 
         const dt = this.world.dt;
         const R = Ball.RADIUS;
@@ -471,7 +450,7 @@ class Game {
         }
     }
 
-    /** After every physics substep: the new physics' two-ball impacts, then
+    /** After every physics substep: the two-ball impacts, then
         pocket capture (see Ball.pocketCapture). */
     initPocketCapture(){
         this.ballHits = [];
@@ -500,12 +479,35 @@ class Game {
         );
     }
 
+    /** The GLB's body was modelled round a 2.7432 x 1.3716 m bed. Close it
+        up to the table's size by moving each end, and each side, in by the
+        difference: its long sides are single panels with no vertex within
+        1.05 m of the middle (0.6 m across), so they just get shorter, the
+        way a shorter table has less rail between its diamonds. The GLB's
+        frame has its origin at the head-left corner of the bed, x along the
+        table and y across it (into -z once placed). */
+    fitBody(base) {
+        const L0 = 2.7432, W0 = 1.3716;
+        const dx = (L0 - Table.LENGTH) / 2, dy = (W0 - Table.WIDTH) / 2;
+        if (!base || (dx === 0 && dy === 0)) return;
+        const pos = base.geometry.attributes.position;
+        for (let i = 0; i < pos.count; i++) {
+            const cx = pos.getX(i) - L0 / 2, cy = pos.getY(i) + W0 / 2;
+            pos.setXY(i, Table.LENGTH / 2 + cx - Math.sign(cx) * dx,
+                         -Table.WIDTH / 2 + cy - Math.sign(cy) * dy);
+        }
+        pos.needsUpdate = true;
+        base.geometry.computeBoundingBox();
+        base.geometry.computeBoundingSphere();
+    }
+
     loadGLTF() {
         const loader = new GLTFLoader().setPath('assets/pool-table/');
         loader.load(
             'pool-table.glb',
             gltf => {
                 this.tableModel = gltf.scene;
+                this.fitBody(this.tableModel.getObjectByName('Base'));
                 this.tableModel.position.set(-Table.LENGTH / 2, 0, Table.WIDTH / 2);
                 this.tableModel.traverse(child => {
                     if (child.name === 'Cue') {

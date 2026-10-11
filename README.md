@@ -15,9 +15,14 @@ Play it at https://pool.outerpixel.com
   lines and a coach that suggests a pot, position or safety.
 - **Cue control**: spin pad, draggable cue stick with elevation, and a timed
   break.
+- **Physics**: balls slide, then roll, on the cloth. The tip's contact point
+  sets the spin, so draw, follow, side, squirt and swerve behave as on a
+  real table, along with collision throw, cushion rebounds and a frozen rack
+  that breaks the way a real one does.
 - **Two tables**: Heyball (rounded snooker-style jaws, 86 mm at the fall)
-  and Billiards (straight-cut WPA pockets). The physics and the drawn
-  table share one pocket spec, so the ball meets the jaws you see.
+  and Billiards (straight-cut WPA pockets), both with the standard 9-ft
+  playing area of 2.54 x 1.27 m. The physics and the drawn table share one
+  pocket spec, so the ball meets the jaws you see.
 
 Controls are listed in the game under **How to play**.
 

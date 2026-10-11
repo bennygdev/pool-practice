@@ -55,7 +55,6 @@ class Input {
         on('placeBallBtn', () => gs.cameras.togglePlaceCam());
         on('ghostBtn', () => gs.showGhostBall());
         on('parallelBtn', () => gs.toggleParallelAim());
-        on('physicsBtn', () => gs.togglePhysics());
 
         // Cue settings drawer, collapsed on phones.
         on('cuePanelToggle', () => this.toggleCueDrawer());
@@ -169,7 +168,6 @@ class Input {
             case 'KeyV': gs.toggleParallelAim(); break;
             case 'KeyL': gs.lesson.toggle(); break;
             case 'KeyB': gs.toggleTimedBreak(); break;
-            case 'KeyX': gs.togglePhysics(); break;
             case 'Escape': gs.cancelCharge(); break;
         }
     }

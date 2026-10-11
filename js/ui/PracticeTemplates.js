@@ -1,11 +1,13 @@
+import { TABLE_LENGTH, TABLE_WIDTH } from '../physics/tuning.js';
+
 /**
  * Practice templates: preset layouts for drilling specific shots, in table
- * coordinates (metres): x along the long axis (±1.37), z across (±0.69). The
- * same data drives the placement and the menu's SVG preview.
+ * coordinates (metres): x along the long axis (±1.27), z across (±0.635).
+ * The same data drives the placement and the menu's SVG preview.
  */
 
-const HALF_L = 2.7432 / 2; // 1.3716
-const HALF_W = 1.3716 / 2; // 0.6858
+const HALF_L = TABLE_LENGTH / 2;
+const HALF_W = TABLE_WIDTH / 2;
 
 // Preview colours; stripes reuse the solid's hue with a white pip.
 const BALL_COLOR = {
@@ -25,35 +27,35 @@ export const TEMPLATES = [
     id: 'center-line',
     name: 'Center line',
     desc: 'Balls straight down the middle — drill dead-straight cueing, stun, follow and draw.',
-    cue: { x: -1.05, z: 0 },
-    balls: row([1, 2, 3, 4, 5, 6], -0.45, 0.3, 0)
+    cue: { x: -0.97, z: 0 },
+    balls: row([1, 2, 3, 4, 5, 6], -0.42, 0.28, 0)
   },
   {
     id: 'angle-line',
     name: 'Angle line',
     desc: 'The same line, but the cue sits off to one side — every ball is a different cut into the far corners.',
-    cue: { x: -1.05, z: 0.42 },
-    balls: row([1, 2, 3, 4, 5, 6], -0.45, 0.3, 0)
+    cue: { x: -0.97, z: 0.39 },
+    balls: row([1, 2, 3, 4, 5, 6], -0.42, 0.28, 0)
   },
   {
     id: 'cut-fan',
     name: 'Cut angles',
     desc: 'A fan of cuts into the top-right pocket — thin to thick. Practise reading the angle.',
-    cue: { x: -0.55, z: -0.34 },
+    cue: { x: -0.51, z: -0.31 },
     balls: [
-      { id: 1, x: 0.05, z: -0.18 },
-      { id: 2, x: 0.28, z: -0.02 },
-      { id: 3, x: 0.45, z: 0.14 },
-      { id: 4, x: 0.55, z: 0.30 },
-      { id: 5, x: 0.58, z: 0.44 }
+      { id: 1, x: 0.05, z: -0.17 },
+      { id: 2, x: 0.26, z: -0.02 },
+      { id: 3, x: 0.42, z: 0.13 },
+      { id: 4, x: 0.51, z: 0.28 },
+      { id: 5, x: 0.54, z: 0.41 }
     ]
   },
   {
     id: 'long-pot',
     name: 'Long pot',
     desc: 'One long, straight pot the length of the table — the ultimate cueing test.',
-    cue: { x: -1.0, z: -0.22 },
-    balls: [{ id: 1, x: 0.6, z: 0.34 }]
+    cue: { x: -0.93, z: -0.2 },
+    balls: [{ id: 1, x: 0.56, z: 0.31 }]
   },
   {
     id: 'around-table',
@@ -61,40 +63,40 @@ export const TEMPLATES = [
     desc: 'A ball waiting at every pocket — pot your way around from the centre spot.',
     cue: { x: 0, z: 0 },
     balls: [
-      { id: 1, x: 1.02, z: 0.45 },
-      { id: 2, x: -1.02, z: 0.45 },
-      { id: 3, x: 1.02, z: -0.45 },
-      { id: 4, x: -1.02, z: -0.45 },
-      { id: 5, x: 0.0, z: 0.44 },
-      { id: 6, x: 0.0, z: -0.44 }
+      { id: 1, x: 0.94, z: 0.42 },
+      { id: 2, x: -0.94, z: 0.42 },
+      { id: 3, x: 0.94, z: -0.42 },
+      { id: 4, x: -0.94, z: -0.42 },
+      { id: 5, x: 0.0, z: 0.41 },
+      { id: 6, x: 0.0, z: -0.41 }
     ]
   },
   {
     id: 'rail-cuts',
     name: 'Rail cuts',
     desc: 'Balls sat along the top rail — practise thin cuts down the cushion into the corners.',
-    cue: { x: -0.95, z: 0.1 },
-    balls: row([1, 2, 3, 4], -0.55, 0.42, 0.58)
+    cue: { x: -0.88, z: 0.09 },
+    balls: row([1, 2, 3, 4], -0.51, 0.39, 0.54)
   },
   {
     id: 'bank-shots',
     name: 'Bank shots',
     desc: 'No easy straight pot — bank the ball off a cushion and back into a pocket.',
-    cue: { x: -0.85, z: 0.0 },
+    cue: { x: -0.79, z: 0.0 },
     balls: [
-      { id: 1, x: 0.0, z: 0.32 },
-      { id: 2, x: 0.0, z: -0.32 },
-      { id: 3, x: 0.32, z: 0.0 }
+      { id: 1, x: 0.0, z: 0.3 },
+      { id: 2, x: 0.0, z: -0.3 },
+      { id: 3, x: 0.3, z: 0.0 }
     ]
   },
   {
     id: 'safety',
     name: 'Safety play',
     desc: 'Graze the red and roll the cue behind the black — practise leaving your opponent nothing.',
-    cue: { x: -0.95, z: 0.05 },
+    cue: { x: -0.88, z: 0.05 },
     balls: [
-      { id: 1, x: 0.55, z: 0.0 },   // the object ball to clip
-      { id: 8, x: -0.12, z: -0.06 } // the blocker to hide the cue behind
+      { id: 1, x: 0.51, z: 0.0 },   // the object ball to clip
+      { id: 8, x: -0.11, z: -0.06 } // the blocker to hide the cue behind
     ]
   }
 ];

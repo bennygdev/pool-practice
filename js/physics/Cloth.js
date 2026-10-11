@@ -1,14 +1,14 @@
 import {
     CLOTH_MU_S, CLOTH_MU_R, CLOTH_SPIN_DECEL, BALL_E, BALL_MU_A, BALL_MU_B, BALL_MU_C,
-    CLOTH_TIP, TIP_ETA, CUE_MASS_RATIO, END_MASS_RATIO, STROKE_K, STROKE_GAIN, STROKE_SOFT, STROKE_SOFT_P,
+    MAX_TIP, TIP_ETA, CUE_MASS_RATIO, END_MASS_RATIO, STROKE_K, STROKE_GAIN, STROKE_SOFT, STROKE_SOFT_P,
     MAX_IMPULSE,
 } from './tuning.js';
 
 /**
- * The new physics (physics.mode 'cloth'): the ball on the cloth, the cue
- * strike and ball-on-ball impacts, as plain functions on {x, y, z} vectors
- * (y up). Equations from Dr. Dave Alciatore's technical proofs and the
- * pooltool simulator (Leckie & Greenspan's slide / roll / spin model).
+ * The ball on the cloth, the cue strike and ball-on-ball impacts, as plain
+ * functions on {x, y, z} vectors (y up). Equations from Dr. Dave Alciatore's
+ * technical proofs and the pooltool simulator (Leckie & Greenspan's slide /
+ * roll / spin model).
  */
 
 const R = 0.05715 / 2;
@@ -69,7 +69,7 @@ export function squirtAngle(a){
 export function strike(dir, strength, spinX, spinY, elev = 0){
     const dx = dir.x, dz = dir.z;
     const rx = -dz, rz = dx;                       // right of the aim
-    const a = spinX * CLOTH_TIP, b = spinY * CLOTH_TIP;
+    const a = spinX * MAX_TIP, b = spinY * MAX_TIP;
     const c = Math.sqrt(Math.max(0, 1 - a * a - b * b));
     const cs = Math.cos(elev), sn = Math.sin(elev);
     // Cue axis (into the ball, tilted down) and the cue's own "up".

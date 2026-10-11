@@ -3,10 +3,9 @@ import { strike } from './Cloth.js';
 import { cushionBounce } from './Cushion.js';
 
 /**
- * Predictions for the new physics (physics.mode 'cloth'): where one ball goes
- * on the cloth, in closed form, by the same slide / roll / spin model as
- * Cloth.clothStep and the same cushion bounce. The aim assist, coach and AI
- * plan with these instead of the classic pace constants.
+ * Predictions: where one ball goes on the cloth, in closed form, by the same
+ * slide / roll / spin model as Cloth.clothStep and the same cushion bounce.
+ * The aim assist, coach and AI plan with these.
  */
 
 const R = 0.05715 / 2;
@@ -144,7 +143,7 @@ export function rest(p, v, w, mouths = null, maxRails = 6){
         const n = alongX ? { x: -Math.sign(x), z: 0 } : { x: 0, z: -Math.sign(z) };
         // Keep the centre on the line, so the next search starts inside.
         if (alongX) x = Math.sign(x) * RAIL_X; else z = Math.sign(z) * RAIL_Z;
-        const out = cushionBounce({ x: vx, y: 0, z: vz }, { x: wx, y: wy, z: wz }, n, false);
+        const out = cushionBounce({ x: vx, y: 0, z: vz }, { x: wx, y: wy, z: wz }, n);
         rails++;
         if (!out) return true;
         vx = out.v.x; vz = out.v.z; wx = out.w.x; wy = out.w.y; wz = out.w.z;
@@ -209,7 +208,7 @@ export function bankOut(u, v, wR, tC, n){
     const at = along(v, wR, tC);
     if (!at) return null;
     const vIn = { x: u.x * at.v, y: 0, z: u.z * at.v };
-    const out = cushionBounce(vIn, spinVector(u.x, u.z, at.wR), n, false);
+    const out = cushionBounce(vIn, spinVector(u.x, u.z, at.wR), n);
     if (!out) return null;
     const ux = out.v.x + R * out.w.z, uz = out.v.z - R * out.w.x;
     const us = Math.hypot(ux, uz);

@@ -5,8 +5,6 @@
  * with tableView(game.balls).
  */
 
-import { isCloth } from '../physics/mode.js';
-
 const SOLIDS = [1, 2, 3, 4, 5, 6, 7];
 const STRIPES = [9, 10, 11, 12, 13, 14, 15];
 
@@ -42,15 +40,12 @@ export function lowestOnTable(ids, table){
     return on.length ? Math.min(...on) : null;
 }
 
-/** Spacing of a frozen rack. The new physics racks the balls 0.01 mm apart,
-    a template-tight rack: its springy contacts (Cluster.js) carry the push
-    through the pack, while a 0.1 mm gap, a fifth of how far the balls squash
-    at break speed, sent most of it to the two back corner balls and the
-    break came up dry. The classic engine keeps 0.1 mm: it solves exactly
-    tangent balls as one rigid lump and the break pots almost nothing (0.06
-    balls per break vs 0.50 at 0.1 mm, over 16 racks). */
+/** Spacing of a frozen rack: neighbours 0.01 mm apart, a template-tight
+    rack. The springy contacts (Cluster.js) carry the push through the pack;
+    a 0.1 mm gap, a fifth of how far the balls squash at break speed, sent
+    most of it to the two back corner balls and the break came up dry. */
 export function rackSpacing(radius){
-    const S = 2 * radius + (isCloth() ? 0.00001 : 0.0001);
+    const S = 2 * radius + 0.00001;
     return { S, ROW: S * Math.sqrt(3) / 2 };
 }
 

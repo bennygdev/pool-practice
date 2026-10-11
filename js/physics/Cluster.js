@@ -1,9 +1,9 @@
 import { BALL_E, BALL_MU_A, BALL_MU_B, BALL_MU_C, BALL_CONTACT_TIME } from './tuning.js';
 
 /**
- * New physics (physics.mode 'cloth'): balls packed together (a rack, a
- * frozen cluster) are played through in microsteps with compliant contacts
- * instead of one rigid solve. Each contact is a Hertz spring, stiff enough
+ * Balls packed together (a rack, a frozen cluster) are played through in
+ * microsteps with compliant contacts instead of one rigid solve. Each
+ * contact is a Hertz spring, stiff enough
  * that a ball-ball impact lasts BALL_CONTACT_TIME (measured 250-300 µs),
  * with viscoelastic damping (Tsuji: η·δ^¼·δ̇, restitution the same at any
  * speed, and no memory of how a contact began, so frozen balls behave) set

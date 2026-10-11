@@ -13,17 +13,15 @@ export function cushionE(c){
 /**
  * One ball-cushion impact, solved as a single impulse at the cushion nose
  * (Han 2005): restitution along the line from the nose to the ball centre,
- * Coulomb friction across it, then the cloth grip that follows (the ball
- * slides until it rolls, ending at 5/7 of its slip). The bounce depends only
- * on the incoming state, never on how deep the engine let the ball sink in.
+ * Coulomb friction across it. The ball leaves as the impact left it, and the
+ * cloth model slides it out. The bounce depends only on the incoming state,
+ * never on how deep the engine let the ball sink in.
  *
  * v, w: velocity and angular velocity ({x,y,z}, y up). n: horizontal unit
  * normal of the cushion face, pointing back into the table. Returns the
- * outgoing { v, w } with the ball rolling, or null if it isn't approaching.
- * With `grip` false the ball leaves as the impact left it, for the new
- * physics' cloth model to slide it out.
+ * outgoing { v, w }, or null if it isn't approaching.
  */
-export function cushionBounce(v, w, n, grip = true){
+export function cushionBounce(v, w, n){
     // Cushion frame: X into the cushion, Z up, Y = Z × X along the rail.
     const Xx = -n.x, Xz = -n.z;
     const Yx = Xz, Yz = -Xx;
@@ -62,25 +60,5 @@ export function cushionBounce(v, w, n, grip = true){
         y: w.y + dwz,
         z: w.z + dwx * Xz + dwy * Yz,
     };
-    if (!grip) return { v: { x: ov.x, y: 0, z: ov.z }, w: ow };
-
-    // Cloth grip: the contact under the ball slides until it rolls.
-    const ux = ov.x + R * ow.z, uz = ov.z - R * ow.x;
-    const fvx = ov.x - (2 / 7) * ux, fvz = ov.z - (2 / 7) * uz;
-    return {
-        v: { x: fvx, y: 0, z: fvz },
-        w: { x: fvz / R, y: ow.y, z: -fvx / R },
-    };
-}
-
-/** Where a ball rolling along unit `u` at `speed` goes off a cushion with
-    inward normal `n`: { dir, speed }, or null if it isn't approaching. The
-    aim assist and coach plan banks, kicks and leaves with this, so their
-    lines match the table. */
-export function railRebound(u, speed, n){
-    const v = { x: u.x * speed, y: 0, z: u.z * speed };
-    const out = cushionBounce(v, { x: v.z / R, y: 0, z: -v.x / R }, n);
-    if (!out) return null;
-    const s = Math.hypot(out.v.x, out.v.z);
-    return { dir: { x: out.v.x / s, z: out.v.z / s }, speed: s };
+    return { v: { x: ov.x, y: 0, z: ov.z }, w: ow };
 }

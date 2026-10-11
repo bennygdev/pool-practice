@@ -1,6 +1,6 @@
 import * as THREE from '../../libs/three137/three.module.js';
 import { Ball } from '../physics/Ball.js';
-import { MAX_IMPULSE, MAX_TIP } from '../physics/tuning.js';
+import { MAX_IMPULSE, MAX_TIP, WALL_X, WALL_Z } from '../physics/tuning.js';
 
 const DEG = Math.PI / 180;
 
@@ -26,8 +26,8 @@ const FINE_SCALE = 0.2;
 const RAIL_TOP = 0.042;     // rail height above the bed the stick must clear
 // Ball-centre lines past which the stick is over the rail (WALL_X / WALL_Z
 // plus a margin).
-const CUSHION_X = 1.358;
-const CUSHION_Z = 0.675;
+const CUSHION_X = WALL_X + 0.0175;
+const CUSHION_Z = WALL_Z + 0.0175;
 const SCAN_MAX = 0.9;       // how far behind the ball obstructions matter
 const CLEAR = 0.008;        // clearance margin over an obstructing ball
 // Lift applied automatically per obstruction type. Needing more blocks the

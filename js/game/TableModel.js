@@ -1,5 +1,6 @@
 import * as THREE from '../../libs/three137/three.module.js';
 import { holeOutline, jawArc, add, sub, dot, cross, unit } from '../physics/Pockets.js';
+import { TABLE_LENGTH, TABLE_WIDTH } from '../physics/tuning.js';
 
 // The playing surface (bed, cushions, rails, pockets), built from the same
 // pocket layout as the physics. The GLB keeps only the table body.
@@ -35,9 +36,11 @@ const NOSE_GAP = 0.006;
 const ROLL_IN = [[0.0004, 0.0006], [0.0015, 0.0022], [0.0035, LEATHER]];
 const ROLL_OUT = [[0.0035, LEATHER], [0.0012, 0.0018]];
 
-// Outer edge of the body (the GLB's Base) and the rail's rounded outer
-// edge as (inset from that edge, height).
-const TABLE_X = 1.5309, TABLE_Z = 0.8451, TABLE_CORNER = 0.05;
+// Outer edge of the body (the GLB's Base, 15.93 cm out from the cushion
+// noses all round) and the rail's rounded outer edge as (inset from that
+// edge, height).
+const BODY_OUT = 0.1593;
+const TABLE_X = TABLE_LENGTH / 2 + BODY_OUT, TABLE_Z = TABLE_WIDTH / 2 + BODY_OUT, TABLE_CORNER = 0.05;
 const EDGE = [
     [0.0451, 0.0444], [0.0411, 0.0442], [0.0371, 0.0438], [0.0331, 0.0430], [0.0291, 0.0416],
     [0.0251, 0.0399], [0.0211, 0.0378], [0.0171, 0.0350], [0.0131, 0.0315], [0.0091, 0.0270],

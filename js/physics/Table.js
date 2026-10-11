@@ -1,5 +1,6 @@
 import * as CANNON from '../../libs/cannon-es.js';
 import { tableLayout, holeOutline, jawArc, noseContact, add, sub, dot, cross } from './Pockets.js';
+import { TABLE_LENGTH, TABLE_WIDTH } from './tuning.js';
 
 const Y_AXIS = new CANNON.Vec3(0, 1, 0);
 
@@ -67,8 +68,8 @@ function clip(poly, normal, limit){
  * mode: rounded snooker-style jaws for Heyball, WPA pockets for billiards.
  */
 class Table {
-    static LENGTH = 2.7432;
-    static WIDTH = 1.3716;
+    static LENGTH = TABLE_LENGTH;
+    static WIDTH = TABLE_WIDTH;
     static FLOOR_MATERIAL = new CANNON.Material('floorMaterial');
     static WALL_MATERIAL = new CANNON.Material('wallMaterial');
     static MODES = ['snooker', 'billiards'];

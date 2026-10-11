@@ -1,78 +1,12 @@
 import * as THREE from '../../libs/three137/three.module.js';
 import * as CANNON from '../../libs/cannon-es.js';
 import { cushionBounce } from './Cushion.js';
-import { clothStep, throwDeg as clothThrowDeg } from './Cloth.js';
-import { isCloth } from './mode.js';
-import { CLOTH_MU_R } from './tuning.js';
+import { clothStep } from './Cloth.js';
 
 class Ball{
     static RADIUS = 0.05715 / 2;
     static MASS = 0.17;
     static MATERIAL = new CANNON.Material("ballMaterial");
-    // Cloth rolling resistance (m/s²). Real cloth brakes at a near-constant
-    // rate, so roll distance grows with v²; exponential damping alone can't do
-    // that. Tuned together with MAX_IMPULSE.
-    static ROLL_DECEL = 0.10;
-    // Light exponential drag on the body, linear and angular.
-    static DAMPING = 0.1;
-    // Constant decay (rad/s²) of spin that isn't clean rolling, so balls settle
-    // and sleep.
-    static SPIN_DECEL = 10;
-
-    // Collision throw: the contact solve deflects the object ball toward the
-    // cut side, most at slow speed. Measured in-engine over cut angle and cue
-    // contact speed; AimAssist and the aim guide correct with a bilinear lookup.
-    static THROW_SPEEDS = [0.77, 1.5, 2.76, 4.53];       // m/s at contact
-    static THROW_CUTS = [10, 25, 40, 55, 70];            // degrees
-    static THROW_GRID = [ // [cut][speed] -> throw in degrees
-        [1.23, 0.93, 0.55, 0.95],
-        [3.26, 2.33, -0.08, 0.90],
-        [5.88, 2.54, -0.61, 0.99],
-        [9.67, 3.53, -0.49, 1.35],
-        [15.98, 6.92, 1.49, 2.56]
-    ];
-
-    /** Throw in degrees for a cut angle and contact speed. */
-    static throwDeg(cutDeg, speed){
-        if (isCloth()) return clothThrowDeg(cutDeg, speed);
-        const S = Ball.THROW_SPEEDS, C = Ball.THROW_CUTS, G = Ball.THROW_GRID;
-        if (cutDeg <= 0) return 0;
-        const v = Math.min(Math.max(speed, S[0]), S[S.length - 1]);
-        let si = 0;
-        while (si < S.length - 2 && v > S[si + 1]) si++;
-        const sf = (v - S[si]) / (S[si + 1] - S[si]);
-        const row = ci => G[ci][si] + sf * (G[ci][si + 1] - G[ci][si]);
-        if (cutDeg <= C[0]) return row(0) * cutDeg / C[0]; // taper to 0 head-on
-        let ci = 0;
-        while (ci < C.length - 2 && cutDeg > C[ci + 1]) ci++;
-        const cf = Math.min(1, (cutDeg - C[ci]) / (C[ci + 1] - C[ci]));
-        return row(ci) + cf * (row(ci + 1) - row(ci));
-    }
-
-    /** Spin rubbed off the cue ball by ball-ball friction during the impact.
-        A small leftover roll loses up to ~40% (why a firm centre ball from
-        close in stops dead); big spin loses only a few percent. μ follows
-        Alciatore's measured ball-ball curve. The engine's own ball-ball
-        friction is kept low for accurate aiming, so the follow/draw model
-        applies this by hand. k = ωR/v at contact; returns k after impact. */
-    static impactSpin(k, speed, cosT, e){
-        const slip = Math.abs(k) * speed * cosT; // m/s, vertical at the contact
-        if (slip < 1e-6) return k;
-        const mu = 9.951e-3 + 0.108 * Math.exp(-1.088 * slip);
-        // Friction impulse per unit mass: capped by μ·N, or by what stops the
-        // rub outright.
-        const jt = Math.min(mu * 0.5 * (1 + e) * cosT * speed,
-                            slip / (5 * cosT * cosT + 1));
-        return k - Math.sign(k) * 2.5 * cosT * jt / speed;
-    }
-
-    /** Distance a ball rolling at v covers before it stops, under the constant
-        ROLL_DECEL a plus cannon's damping k: dv/dt = -a - k·v. */
-    static rollDistance(v){
-        if (isCloth()) return v * v / (2 * CLOTH_MU_R * 9.81); // constant resistance only
-        const a = Ball.ROLL_DECEL, k = -Math.log(1 - Ball.DAMPING);
-        return v / k - (a / (k * k)) * Math.log(1 + k * v / a);
-    }
 
     constructor(game, x, z, id=0) {
         this.id = id;
@@ -92,7 +26,7 @@ class Ball{
 
         this.rigidBody.addEventListener('collide', (e) => {
             if (e.body.rail) this.recordCushionHit(e);
-            else if (e.body.material === Ball.MATERIAL && isCloth()) this.game.recordBallHit(this, e);
+            else if (e.body.material === Ball.MATERIAL) this.game.recordBallHit(this, e);
             this.game.onBallCollide(this, e);
         });
     }
@@ -192,8 +126,8 @@ class Ball{
             material: Ball.MATERIAL
         });
 
-        // Light drag only; the cloth's braking is ROLL_DECEL in stepPhysics().
-        body.linearDamping = body.angularDamping = Ball.DAMPING;
+        // No engine drag: the cloth model brakes the ball (stepPhysics).
+        body.linearDamping = body.angularDamping = 0;
         body.allowSleep = true;
         body.sleepSpeedLimit = 0.06; // m/s
         body.sleepTimeLimit = 0.5;   // s below that speed before the body sleeps
@@ -250,17 +184,12 @@ class Ball{
         return mesh;
     }
 
-    /** Cloth braking, once per fixed physics substep (never per rendered
-        frame, so roll distance doesn't depend on the frame rate). */
+    /** The cloth, once per fixed physics substep (never per rendered frame,
+        so roll distance doesn't depend on the frame rate): it slides the
+        ball until it rolls (Cloth.js). */
     stepPhysics(dt){
         if (this.cushionHits.length) this.resolveCushion(dt);
         if (this.fallen) return;
-        if (isCloth()) this.applyCloth(dt);
-        else this.applyRollingResistance(dt);
-    }
-
-    /** New physics: the cloth slides the ball until it rolls (Cloth.js). */
-    applyCloth(dt){
         const body = this.rigidBody;
         if (body.sleepState === CANNON.Body.SLEEPING) return;
         if (body.position.y > Ball.RADIUS * 1.2) return; // airborne or dropping
@@ -283,9 +212,8 @@ class Ball{
         // Deepest first; in a jaw the ball can meet two cushions at once.
         hits.sort((a, b) => b.depth - a.depth);
         let v = first.v, w = first.w, lead = null;
-        const grip = !isCloth();
         for (const hit of hits){
-            const out = cushionBounce(v, w, hit.n, grip);
+            const out = cushionBounce(v, w, hit.n);
             if (!out) continue;
             const closing = -(v.x * hit.n.x + v.z * hit.n.z);
             if (closing < 0.02) continue; // resting or grazing: the engine's
@@ -356,40 +284,6 @@ class Ball{
         const CAP = 1.2;                                   // m/s: too slow to rattle out
         if (horiz > CAP){ const s = CAP / horiz; v.x *= s; v.z *= s; }
         if (v.y > -0.4) v.y = -0.4;                        // sink rather than skate the lip
-    }
-
-    /** Constant cloth braking (scaling the rolling spin with v so the floor
-        friction doesn't fight it), plus a constant decay of any spin that
-        isn't clean rolling. */
-    applyRollingResistance(dt){
-        const body = this.rigidBody;
-        if (body.sleepState === CANNON.Body.SLEEPING) return;
-        if (body.position.y > Ball.RADIUS * 1.2) return; // airborne or dropping
-
-        const v = body.velocity;
-        const av = body.angularVelocity;
-        const speed = Math.hypot(v.x, v.z);
-
-        if (speed > 1e-4){
-            const f = Math.max(0, 1 - (Ball.ROLL_DECEL * dt) / speed);
-            v.x *= f;
-            v.z *= f;
-            av.x *= f;
-            av.z *= f;
-        }
-
-        // Spin not explained by rolling: ω_roll = (v.z, 0, -v.x) / R
-        const R = Ball.RADIUS;
-        const rx = av.x - v.z / R;
-        const ry = av.y;
-        const rz = av.z + v.x / R;
-        const rMag = Math.hypot(rx, ry, rz);
-        if (rMag > 1e-4){
-            const g = Math.max(0, 1 - (Ball.SPIN_DECEL * dt) / rMag);
-            av.x = v.z / R + rx * g;
-            av.y = ry * g;
-            av.z = -v.x / R + rz * g;
-        }
     }
 }
 

@@ -1,7 +1,6 @@
 import * as CANNON from '../../libs/cannon-es.js';
 import { Ball } from './Ball.js';
 import { RAIL_X, RAIL_Z } from './tuning.js';
-import { isCloth } from './mode.js';
 import { rest } from './ClothPath.js';
 
 /**
@@ -27,10 +26,6 @@ function snapshot(game){
             spin: { x: cue.spin.x, y: cue.spin.y },
             forward: cue.forward.clone(),
             shotDir: cue.shotDir.clone(),
-            spinArmed: cue.spinArmed, followDrawActive: cue.followDrawActive,
-            spinRatio: cue.spinRatio, fdTangent: cue.fdTangent, fdSpin: cue.fdSpin,
-            fdPerp: cue.fdPerp, contactOut: cue.contactOut,
-            followDrawDelay: cue.followDrawDelay, followDrawTimer: cue.followDrawTimer,
             firstContactId: cue.firstContactId,
         },
     };
@@ -67,37 +62,21 @@ function restore(game, snap){
     cue.spin.x = c.spin.x; cue.spin.y = c.spin.y;
     cue.forward.copy(c.forward);
     cue.shotDir.copy(c.shotDir);
-    cue.spinArmed = c.spinArmed;
-    cue.followDrawActive = c.followDrawActive;
-    cue.spinRatio = c.spinRatio;
-    cue.fdTangent = c.fdTangent;
-    cue.fdSpin = c.fdSpin;
-    cue.fdPerp = c.fdPerp;
-    cue.contactOut = c.contactOut;
-    cue.followDrawDelay = c.followDrawDelay;
-    cue.followDrawTimer = c.followDrawTimer;
     cue.firstContactId = c.firstContactId;
     game.ballHits = [];
 }
 
-/** Where a ball rolling at `v` along `dir` from `p` stops on open cloth,
-    clamped to the rail lines (close enough for judging a leave). The new
-    physics rolls the body's own state out, slide and cushions included. */
-function rollOut(p, v, dir, body){
-    if (isCloth()){
-        const r = rest(p, body.velocity, body.angularVelocity);
-        return { x: r.x, z: r.z };
-    }
-    const s = Ball.rollDistance(v);
-    return { x: Math.max(-RAIL_X, Math.min(RAIL_X, p.x + dir.x * s)),
-             z: Math.max(-RAIL_Z, Math.min(RAIL_Z, p.z + dir.z * s)) };
+/** Where a ball at `p` stops on open cloth, rolling its body's own state out
+    (slide and cushions included). */
+function rollOut(p, body){
+    const r = rest(p, body.velocity, body.angularVelocity);
+    return { x: r.x, z: r.z };
 }
 
 // Once every ball is under COARSE_BELOW, the slow roll-out (most of a shot's
-// simulated time) can run at a coarser step. Contacts and the cue's
-// follow/draw grip rebound differently at the coarse step, so a moving ball
-// within CONTACT_MARGIN of a rail or another ball, or an active grip, keeps
-// the run on the game's own step.
+// simulated time) can run at a coarser step. Contacts rebound differently at
+// the coarse step, so a moving ball within CONTACT_MARGIN of a rail or
+// another ball keeps the run on the game's own step.
 const COARSE_BELOW = 1.0;     // m/s
 const COARSE_STEPS = 4;       // 480 Hz → 120 Hz
 const CONTACT_MARGIN = 0.03;  // m, beyond a ball's own radius
@@ -127,8 +106,7 @@ export function simulateShot(game, shot, opts = {}){
         const balls = game.balls;
         let t = 0, slow = false, contactNear = false;
         while (t < MAX_TIME){
-            const dt = coarse && slow && !contactNear && !cue.followDrawActive
-                ? FIXED * COARSE_STEPS : FIXED;
+            const dt = coarse && slow && !contactNear ? FIXED * COARSE_STEPS : FIXED;
             game.world.step(dt);
             for (const b of balls) if (!b.fallen) b.stepPhysics(dt);
             t += dt;
@@ -188,7 +166,7 @@ export function simulateShot(game, shot, opts = {}){
             const sp = Math.hypot(v.x, v.z);
             if (result.scratch && b === cue) return { x: p.x, z: p.z };
             if (sp < 0.02 || p.y < Ball.RADIUS * 0.9) return { x: p.x, z: p.z };
-            return rollOut(p, sp, { x: v.x / sp, z: v.z / sp }, b.rigidBody);
+            return rollOut(p, b.rigidBody);
         };
         result.cueRest = restOf(cue);
         for (const b of balls){
