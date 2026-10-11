@@ -476,6 +476,23 @@ body{
   background-color: rgba(255, 255, 255, 0.35);
 }
 
+/* Physics model switch (X), above the pad. */
+#physicsBtn {
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 6px;
+  padding: 3px 6px;
+  font-size: 10px;
+  color: rgba(255, 255, 255, 0.8);
+  background-color: transparent;
+  cursor: pointer;
+}
+
+#physicsBtn.on {
+  border-color: #ff86c4;
+  color: #fff;
+  background-color: rgba(255, 134, 196, 0.25);
+}
+
 @media (max-width: 600px) {
   #spinControl { bottom: 130px; padding: 6px; }
   #spinCanvas { width: 76px; height: 76px; }

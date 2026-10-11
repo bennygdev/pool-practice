@@ -11,7 +11,9 @@ import { buildPlayfield } from './TableModel.js';
 import { PottedBalls } from './PottedBalls.js';
 import { GameState } from './GameState.js';
 import { SoundManager } from '../audio/SoundManager.js';
-import { WALL_X, WALL_Z } from '../physics/tuning.js';
+import { WALL_X, WALL_Z, CLOTH_TIP, setTipLimit } from '../physics/tuning.js';
+import { physics } from '../physics/mode.js';
+import { ballCollision } from '../physics/Cloth.js';
 import { EightBallRules } from '../match/Rules.js';
 
 class Game {
@@ -38,6 +40,82 @@ class Game {
         this.gameState.aimAssist.setMode(mode);
         this.pottedBalls.relayout();
         if (this.playfields) this.showPlayfield(mode);
+    }
+
+    /** Switch the physics model ('classic' or 'cloth', see mode.js). Only
+        called with every ball at rest. */
+    setPhysicsMode(mode) {
+        if (physics.mode === mode || !['classic', 'cloth'].includes(mode)) return;
+        physics.mode = mode;
+        const cloth = mode === 'cloth';
+        // The new physics does the cloth and two-ball impacts itself, so the
+        // engine only holds balls on the bed and sorts out clusters.
+        this.floorContact.friction = cloth ? 0 : 0.7;
+        this.world.defaultContactMaterial.friction = cloth ? 0 : 0.015;
+        const damping = cloth ? 0 : Ball.DAMPING;
+        for (const ball of [...this.balls, this.lagBall]) {
+            ball.rigidBody.linearDamping = ball.rigidBody.angularDamping = damping;
+        }
+        setTipLimit(cloth ? CLOTH_TIP : 0.7);
+        this.ballHits = [];
+    }
+
+    /** New physics: a first contact between two balls, seen before the
+        solve. Kept once per pair with both balls' incoming state, for
+        resolveBallHits to replace the engine's answer. */
+    recordBallHit(ball, e) {
+        const other = this.balls.find(b => b.rigidBody === e.body) ||
+                      (this.lagBall.rigidBody === e.body ? this.lagBall : null);
+        if (!other || ball.rigidBody.id > other.rigidBody.id) return;
+        const state = (b) => {
+            const p = b.rigidBody.position, v = b.rigidBody.velocity, w = b.rigidBody.angularVelocity;
+            return { p: { x: p.x, y: p.y, z: p.z }, v: { x: v.x, y: v.y, z: v.z }, w: { x: w.x, y: w.y, z: w.z } };
+        };
+        this.ballHits.push({ a: ball, b: other, sa: state(ball), sb: state(other) });
+    }
+
+    /** New physics, after each substep: two balls that met this step get
+        the measured impact (Cloth.ballCollision) instead of the engine's,
+        and are placed continuously in time like a cushion bounce. A ball
+        touching two others at once (a rack, a frozen pair) keeps the
+        engine's answer. */
+    resolveBallHits() {
+        const hits = this.ballHits;
+        if (!hits.length) return;
+        this.ballHits = [];
+        const touches = new Map();
+        for (const c of this.world.contacts) {
+            if (c.bi.material !== Ball.MATERIAL || c.bj.material !== Ball.MATERIAL) continue;
+            touches.set(c.bi, (touches.get(c.bi) || 0) + 1);
+            touches.set(c.bj, (touches.get(c.bj) || 0) + 1);
+        }
+        const dt = this.world.dt;
+        const R = Ball.RADIUS;
+        for (const { a, b, sa, sb } of hits) {
+            if (a.fallen || b.fallen) continue;
+            if (touches.get(a.rigidBody) > 1 || touches.get(b.rigidBody) > 1) continue;
+            if (Math.abs(sa.p.y - R) > 0.002 || Math.abs(sb.p.y - R) > 0.002) continue;
+            // Back to the instant they touched: the line of centres there
+            // sets the cut, not the overlapped one seen a fraction later.
+            const dx = sb.p.x - sa.p.x, dz = sb.p.z - sa.p.z;
+            const wx = sb.v.x - sa.v.x, wz = sb.v.z - sa.v.z;
+            const ww = wx * wx + wz * wz, dw = dx * wx + dz * wz;
+            const disc = dw * dw - ww * (dx * dx + dz * dz - 4 * R * R);
+            if (ww < 1e-12 || disc < 0) continue;
+            const tau = Math.min(dt, Math.max(0, (dw + Math.sqrt(disc)) / ww));
+            const touch = (s) => ({ x: s.p.x - s.v.x * tau, y: s.p.y, z: s.p.z - s.v.z * tau });
+            const pa = touch(sa), pb = touch(sb);
+            const out = ballCollision(pa, sa.v, sa.w, pb, sb.v, sb.w);
+            if (!out) continue;
+            // Then on at the new velocities for the rest of the step.
+            for (const [ball, p, v, w] of [[a, pa, out.v1, out.w1], [b, pb, out.v2, out.w2]]) {
+                const body = ball.rigidBody;
+                body.position.set(p.x + v.x * (tau + dt), p.y, p.z + v.z * (tau + dt));
+                body.velocity.set(v.x, 0, v.z);
+                body.angularVelocity.set(w.x, w.y, w.z);
+                body.wakeUp();
+            }
+        }
     }
 
     /** Build both playing surfaces (bed, cushions, rails, pockets) from the
@@ -254,6 +332,7 @@ class Game {
 
         world.addContactMaterial(ball_floor);
         world.addContactMaterial(ball_wall);
+        this.floorContact = ball_floor;
     }
 
     initScene() {
@@ -269,9 +348,12 @@ class Game {
         this.initPocketCapture();
     }
 
-    /** Pocket capture on every physics substep (see Ball.pocketCapture). */
+    /** After every physics substep: the new physics' two-ball impacts, then
+        pocket capture (see Ball.pocketCapture). */
     initPocketCapture(){
+        this.ballHits = [];
         this.world.addEventListener('postStep', () => {
+            this.resolveBallHits();
             const pockets = this.table.pocketCenters;
             for (const ball of this.balls) ball.pocketCapture(pockets);
             if (this.lagBall.onTable) this.lagBall.pocketCapture(pockets);

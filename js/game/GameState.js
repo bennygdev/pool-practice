@@ -17,6 +17,7 @@ import { EightBallRules, NineBallRules, tableView } from '../match/Rules.js';
 import { Ball } from '../physics/Ball.js';
 import { Table } from '../physics/Table.js';
 import { MAX_IMPULSE, BREAK_SCALE } from '../physics/tuning.js';
+import { physics } from '../physics/mode.js';
 import { trackAction } from '../tracker.js';
 import { AimControl } from './AimControl.js';
 import { BallSetup } from './BallSetup.js';
@@ -130,6 +131,25 @@ class GameState {
     }
 
     /* ---------- Toggles ---------- */
+
+    /** X or the badge on the spin pad: switch between the classic physics and
+        the rework, so the two can be compared on the same shot. Only with
+        every ball at rest, so a shot never changes model halfway. */
+    togglePhysics(){
+        const g = this.game;
+        const moving = [...g.balls, g.lagBall].some(b => b.onTable && !b.fallen && !b.isSleeping);
+        if (moving || this.charging || this.cueStick.state === 'striking'){
+            this.ui.log('Physics switch waits until the balls stop');
+            return;
+        }
+        g.setPhysicsMode(physics.mode === 'classic' ? 'cloth' : 'classic');
+        const cloth = physics.mode === 'cloth';
+        const badge = document.getElementById('physicsBtn');
+        badge.textContent = cloth ? 'New physics' : 'Classic physics';
+        badge.classList.toggle('on', cloth);
+        this.ui.log(cloth ? 'New physics (experimental): cloth friction and real cue spin'
+                          : 'Classic physics: the model from the last commit');
+    }
 
     /** Cue-stick mode: drag the stick back and release to shoot. */
     toggleCueMode(){

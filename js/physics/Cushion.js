@@ -20,8 +20,10 @@ export function cushionE(c){
  * v, w: velocity and angular velocity ({x,y,z}, y up). n: horizontal unit
  * normal of the cushion face, pointing back into the table. Returns the
  * outgoing { v, w } with the ball rolling, or null if it isn't approaching.
+ * With `grip` false the ball leaves as the impact left it, for the new
+ * physics' cloth model to slide it out.
  */
-export function cushionBounce(v, w, n){
+export function cushionBounce(v, w, n, grip = true){
     // Cushion frame: X into the cushion, Z up, Y = Z × X along the rail.
     const Xx = -n.x, Xz = -n.z;
     const Yx = Xz, Yz = -Xx;
@@ -60,6 +62,7 @@ export function cushionBounce(v, w, n){
         y: w.y + dwz,
         z: w.z + dwx * Xz + dwy * Yz,
     };
+    if (!grip) return { v: { x: ov.x, y: 0, z: ov.z }, w: ow };
 
     // Cloth grip: the contact under the ball slides until it rolls.
     const ux = ov.x + R * ow.z, uz = ov.z - R * ow.x;

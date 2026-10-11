@@ -20,12 +20,46 @@ export const SLIDE_KEEP = 0.69;  // share of the contact speed the object ball k
 /* ---------- Cue-ball spin model (WhiteBall) ---------- */
 
 export const SPIN_RATIO = 2.5;   // ωR per unit v per unit tip offset (solid sphere)
-export const MAX_TIP = 0.7;      // tip offset limit as a fraction of R
-export const TIP_K = SPIN_RATIO * MAX_TIP;  // ωR/v per unit of spin-pad height
+// Tip offset limit as a fraction of R, at the edge of the spin pad. The new
+// physics puts the edge at the miscue limit (setTipLimit).
+export let MAX_TIP = 0.7;
+export let TIP_K = SPIN_RATIO * MAX_TIP;  // ωR/v per unit of spin-pad height
+export function setTipLimit(limit){
+    MAX_TIP = limit;
+    TIP_K = SPIN_RATIO * limit;
+}
 export const ROLL_GAIN = 2 / 7;  // spin converted to speed once the cloth grips
 export const SLIDE_GRIP = 5 / 7; // a spinless sliding ball rolls on at this share of its speed
 export const SPIN_CAP = 1.2;     // m/s cap on the spin's contribution
 export const SLIP_DECEL = 5.0;   // m/s² at which the cloth erodes spin toward natural roll
+
+/* ---------- New physics (Cloth.js; physics.mode 'cloth') ---------- */
+
+// Ball on cloth (Dr. Dave's typical values; pooltool's defaults).
+export const CLOTH_MU_S = 0.2;     // sliding friction
+export const CLOTH_MU_R = 0.01;    // rolling resistance
+export const CLOTH_SPIN_DECEL = 10.9; // rad/s², spin about the vertical (μsp = 0.444 R)
+// Ball on ball: restitution, and friction from Alciatore's fit to Marlow's
+// data, μ = A + B·exp(-C·slip speed).
+export const BALL_E = 0.95;
+export const BALL_MU_A = 9.951e-3;
+export const BALL_MU_B = 0.108;
+export const BALL_MU_C = 1.088;
+// Cue strike (TP A.30): miscue limit at the pad's edge, tip efficiency, ball
+// to cue mass (6 oz / 19 oz), ball to shaft end mass (2.5° squirt at R/2).
+export const CLOTH_TIP = 0.5;
+export const TIP_ETA = 0.87;
+export const CUE_MASS_RATIO = 6 / 19;
+export const END_MASS_RATIO = 22;
+// Stick speed per N·s of shot impulse: a centre-ball hit would leave at
+// strength / m. The power bar then scales it by STROKE_GAIN, plus a little
+// more for touch shots, so a centre ball travels as far per % as with the
+// classic physics from 5% to 70% (measured with rails). Harder shots run up
+// to ~20% further, so a 200% break reaches a real 11 m/s.
+export const STROKE_K = 1 / (0.17 * 1.2737);
+export const STROKE_GAIN = 0.62;
+export const STROKE_SOFT = 0.15;
+export const STROKE_SOFT_P = 0.08;
 
 /* ---------- Cushions (Cushion.js) ---------- */
 

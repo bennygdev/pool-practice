@@ -1,7 +1,9 @@
 import * as THREE from '../../libs/three137/three.module.js';
 import * as CANNON from '../../libs/cannon-es.js';
 import { Ball } from './Ball.js';
-import { MAX_TIP, TIP_K, ROLL_GAIN, SLIDE_GRIP, SPIN_CAP, SLIP_DECEL } from './tuning.js';
+import { MAX_TIP, TIP_K, ROLL_GAIN, SLIDE_GRIP, SPIN_CAP, SLIP_DECEL, CLOTH_TIP } from './tuning.js';
+import { strike, squirtAngle } from './Cloth.js';
+import { isCloth } from './mode.js';
 
 // How the cloth hands the modelled spin back to the engine after contact.
 const SLIP_ACCEL = 4.0;   // m/s² the cue is eased toward its follow/draw speed
@@ -300,7 +302,14 @@ class WhiteBall extends Ball {
 
         // Sweep the full ball width: a centre-line raycast misses glancing hits.
         const origin = this.mesh.position;
-        const dx = this.forward.x, dz = this.forward.z;
+        let dx = this.forward.x, dz = this.forward.z;
+        if (isCloth() && this.spin.x){
+            // Side spin squirts the ball off the cue line (to the left of the
+            // aim for right spin); the guide shows where the ball goes.
+            const al = squirtAngle(this.spin.x * CLOTH_TIP), c = Math.cos(al), s = Math.sin(al);
+            [dx, dz] = [dx * c + dz * s, dz * c - dx * s];
+            this.guideLine.rotation.y = Math.atan2(-dx, -dz);
+        }
         const D = Ball.RADIUS * 2;
         const hit = this.sweepFirst(dx, dz);
 
@@ -346,7 +355,7 @@ class WhiteBall extends Ball {
             }
         } else {
             if (this.game.edges){
-                this.raycaster.set(origin, this.forward);
+                this.raycaster.set(origin, this.tmpVec.set(dx, 0, dz));
                 const hits = this.raycaster.intersectObject(this.game.edges);
                 if (hits.length > 0) this.guideLine.scale.z = hits[0].distance;
             }
@@ -362,6 +371,21 @@ class WhiteBall extends Ball {
 
         const dir = new CANNON.Vec3(this.forward.x, 0, this.forward.z);
         dir.normalize();
+
+        if (isCloth()){
+            // New physics: the tip's real contact point sets speed and spin,
+            // and side spin squirts the ball off the cue line (Cloth.strike).
+            const { v, w } = strike(dir, strength, this.spin.x, this.spin.y, elevation);
+            this.rigidBody.velocity.set(v.x, 0, v.z);
+            this.rigidBody.angularVelocity.set(w.x, w.y, w.z);
+            this.firstContactId = null;
+            this.shotDir.copy(dir);
+            this.spinRatio = 1;
+            this.spinArmed = false;
+            this.followDrawActive = false;
+            this.contactOut = null;
+            return;
+        }
 
         // A jacked-up cue drives part of the stroke down into the cloth.
         const impulse = new CANNON.Vec3();

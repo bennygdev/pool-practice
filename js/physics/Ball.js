@@ -1,6 +1,8 @@
 import * as THREE from '../../libs/three137/three.module.js';
 import * as CANNON from '../../libs/cannon-es.js';
 import { cushionBounce } from './Cushion.js';
+import { clothStep, throwDeg as clothThrowDeg } from './Cloth.js';
+import { isCloth } from './mode.js';
 
 class Ball{
     static RADIUS = 0.05715 / 2;
@@ -31,6 +33,7 @@ class Ball{
 
     /** Throw in degrees for a cut angle and contact speed. */
     static throwDeg(cutDeg, speed){
+        if (isCloth()) return clothThrowDeg(cutDeg, speed);
         const S = Ball.THROW_SPEEDS, C = Ball.THROW_CUTS, G = Ball.THROW_GRID;
         if (cutDeg <= 0) return 0;
         const v = Math.min(Math.max(speed, S[0]), S[S.length - 1]);
@@ -87,6 +90,7 @@ class Ball{
 
         this.rigidBody.addEventListener('collide', (e) => {
             if (e.body.rail) this.recordCushionHit(e);
+            else if (e.body.material === Ball.MATERIAL && isCloth()) this.game.recordBallHit(this, e);
             this.game.onBallCollide(this, e);
         });
     }
@@ -249,7 +253,16 @@ class Ball{
     stepPhysics(dt){
         if (this.cushionHits.length) this.resolveCushion(dt);
         if (this.fallen) return;
-        this.applyRollingResistance(dt);
+        if (isCloth()) this.applyCloth(dt);
+        else this.applyRollingResistance(dt);
+    }
+
+    /** New physics: the cloth slides the ball until it rolls (Cloth.js). */
+    applyCloth(dt){
+        const body = this.rigidBody;
+        if (body.sleepState === CANNON.Body.SLEEPING) return;
+        if (body.position.y > Ball.RADIUS * 1.2) return; // airborne or dropping
+        clothStep(body.velocity, body.angularVelocity, dt);
     }
 
     /** Replace the engine's cushion bounce with Cushion.js's. cannon's
@@ -268,8 +281,9 @@ class Ball{
         // Deepest first; in a jaw the ball can meet two cushions at once.
         hits.sort((a, b) => b.depth - a.depth);
         let v = first.v, w = first.w, lead = null;
+        const grip = !isCloth();
         for (const hit of hits){
-            const out = cushionBounce(v, w, hit.n);
+            const out = cushionBounce(v, w, hit.n, grip);
             if (!out) continue;
             const closing = -(v.x * hit.n.x + v.z * hit.n.z);
             if (closing < 0.02) continue; // resting or grazing: the engine's
