@@ -2,6 +2,7 @@ import { Ball } from '../physics/Ball.js';
 import { MAX_IMPULSE } from '../physics/tuning.js';
 import { simulateShot } from '../physics/ShadowSim.js';
 import { strengthFor } from '../physics/ClothPath.js';
+import { playableStroke, strokeComfort } from '../physics/CueReach.js';
 
 // The full search, for the player's A key. The AI's quicker set is below.
 // The pad's edge is the miscue limit, so the tips go all the way to it.
@@ -26,6 +27,9 @@ const QUICK = {
     maxSims: 18,
 };
 const SIDES = [-0.6, 0.6];
+// Side with full draw or follow would leave the pad's circle, so side
+// candidates hold the height to this.
+const SIDE_MAX_Y = 0.8;
 const POCKET_ZONE = 0.16;   // a rest this close to a pocket risks a scratch
 // Finalists are re-run this much softer and harder, since a leave that only
 // works at the exact pace is no leave. A miss, scratch or snooker either side
@@ -38,6 +42,11 @@ const MISS_SCORE = -0.3;
  * on next, find the tip, side and pace that make the pot AND leave the best
  * next shot, by playing each candidate through the shadow simulation.
  *
+ * Every candidate is a stroke the cue can play from where the cue ball sits:
+ * a rail or ball behind lifts the tip out of the blocked zone and raises the
+ * cue (CueReach.playableStroke), and the simulation is given that elevation,
+ * so the leave it promises is the leave the stroke gives.
+ *
  * Centre-ball candidates go first (tip heights × paces), then side english on
  * the best few, then the finalists re-run a tenth softer and harder. A
  * candidate whose object ball misses gets one aim correction from its
@@ -46,12 +55,17 @@ const MISS_SCORE = -0.3;
  * simulation per step(), so the game keeps rendering.
  */
 class PositionSearch {
-    constructor(game, shot, nextBalls, rules, profile = FULL){
+    /** `userElev` is the elevation the stick is raised to (the AI never
+        raises it); null means no stick, so any tip on a level cue. */
+    constructor(game, shot, nextBalls, rules, profile = FULL, userElev = 0){
         this.game = game;
         this.shot = shot;
         this.next = (nextBalls || []).filter(b => !b.fallen);
         this.rules = rules;
         this.profile = profile;
+        this.userElev = userElev;
+        const q = game.cueball.mesh.position;
+        this.cueFrom = { x: q.x, z: q.z };
         this.queue = [];
         this.results = [];
         this.simulated = 0;
@@ -62,23 +76,31 @@ class PositionSearch {
         this.aimFix = new Map();
 
         // An off-centre hit leaves slower and draw wears off on the way, so
-        // each tip gets the stroke that keeps the pot's pace.
+        // each tip gets the stroke that keeps the pot's pace. A tip the cue
+        // can't reach becomes the nearest one it can (often a repeat).
         profile.powerMults.forEach((m, pi) => {
-            for (const y of profile.tips){
-                const power = this.powerFor(0, y, m);
+            for (const tip of profile.tips){
+                const st = this.stroke(shot.aimDir, 0, tip);
+                const power = this.powerFor(st, m);
                 if (power === null) continue;
-                if (this.queue.some(q => q.y === y && q.power === power)) continue;
-                this.queue.push({ x: 0, y, power, pi,
+                if (this.queue.some(q => q.y === st.y && q.power === power)) continue;
+                this.queue.push({ x: 0, y: st.y, elev: st.elev, power, pi,
                                   aimDir: { x: shot.aimDir.x, z: shot.aimDir.z }, corrected: false });
             }
         });
     }
 
-    /** The power (0-1) at tip (x, y) that brings the cue ball
-        to the contact at the pot's pace, times `m`. Null if even a full
-        stroke can't. */
-    powerFor(x, y, m){
-        const base = strengthFor(this.shot.vContact, { x, y }, this.shot.dCue) / MAX_IMPULSE;
+    /** The stroke the cue plays for tip (x, y) along `aimDir`. */
+    stroke(aimDir, x, y){
+        return playableStroke(this.game, this.cueFrom, aimDir, x, y, this.userElev);
+    }
+
+    /** The power (0-1) for stroke `st` (tip and elevation) that brings the
+        cue ball to the contact at the pot's pace, times `m`. Null if even a
+        full stroke can't. */
+    powerFor(st, m){
+        const base = strengthFor(this.shot.vContact, { x: st.x, y: st.y, elev: st.elev },
+                                 this.shot.dCue) / MAX_IMPULSE;
         return base > 1 ? null : Math.min(1, base * m);
     }
 
@@ -113,8 +135,11 @@ class PositionSearch {
             c.corrected = true;
         }
 
+        // The stroke along this aim (a corrected aim can move the stick).
+        const st = this.stroke(c.aimDir, c.x, c.y);
+        c.x = st.x; c.y = st.y; c.elev = st.elev;
         const r = simulateShot(this.game, {
-            dir: c.aimDir, impulse: c.power * MAX_IMPULSE, spin: { x: c.x, y: c.y } },
+            dir: c.aimDir, impulse: c.power * MAX_IMPULSE, spin: { x: c.x, y: c.y }, elev: c.elev },
             this.profile.sim || {});
         this.simulated++;
 
@@ -174,20 +199,30 @@ class PositionSearch {
     }
 
     /** Score a potting candidate by the shot it leaves on the next ball from
-        the simulated rest, with the table as the simulation left it. Softer,
-        plainer strokes win ties; a rest by a pocket mouth is punished. */
+        the simulated rest, with the table as the simulation left it, less
+        when that shot is awkward to cue. Softer, plainer strokes win ties; a
+        rest by a pocket mouth is punished. */
     score(c, r){
         const assist = this.game.gameState.aimAssist;
-        let reply = null;
+        let reply = null, worth = 0;
         if (this.next.length){
-            reply = this.withTable(r, () => assist.findBest(this.next));
+            ({ reply, worth } = this.withTable(r, () => this.leave(r)));
         }
-        let score = (reply ? reply.score : (this.next.length ? -0.2 : 0))
+        let score = (reply ? worth : (this.next.length ? -0.2 : 0))
                   - 0.02 * c.pi - 0.02 * Math.abs(c.x) - 0.02 * Math.abs(c.y);
         for (const p of assist.pockets){
             if (Math.hypot(r.cueRest.x - p.x, r.cueRest.z - p.z) < POCKET_ZONE) score -= 0.5;
         }
         return { score, reply };
+    }
+
+    /** The best shot on the next ball from the simulated rest, and its worth:
+        its pot score, less for a cue ball on a cushion or behind a ball.
+        Call inside withTable. */
+    leave(r){
+        const reply = this.game.gameState.aimAssist.findBest(this.next);
+        if (!reply) return { reply: null, worth: 0 };
+        return { reply, worth: reply.score * strokeComfort(this.game, r.cueRest, reply.aimDir) };
     }
 
     /** Run `fn` with every ball's mesh where the simulation left it and the
@@ -206,15 +241,20 @@ class PositionSearch {
     }
 
     /** Side english for the best few centre-ball candidates, starting from the
-        aim that potted at their pace. */
+        aim that potted at their pace. Full draw or follow with side sits on
+        the pad's rim; a cue that can't reach any real side skips it. */
     queueSides(){
         const seeds = [...this.results].sort((a, b) => b.score - a.score).slice(0, this.profile.sideSeeds);
         for (const s of seeds){
-            for (const x of SIDES){
+            for (const side of SIDES){
                 const base = this.aimFix.get(`${s.power}|0`) || this.shot.aimDir;
-                const power = this.powerFor(x, s.y, this.profile.powerMults[s.pi]);
+                const y = Math.sign(s.y) * Math.min(Math.abs(s.y), SIDE_MAX_Y);
+                const st = this.stroke(base, side, y);
+                if (Math.abs(st.x) < 0.2) continue;
+                const power = this.powerFor(st, this.profile.powerMults[s.pi]);
                 if (power === null) continue;
-                this.queue.push({ x, y: s.y, power, pi: s.pi,
+                if (this.queue.some(q => q.x === st.x && q.y === st.y && q.power === power)) continue;
+                this.queue.push({ x: st.x, y: st.y, elev: st.elev, power, pi: s.pi,
                                   aimDir: { x: base.x, z: base.z }, corrected: false });
             }
         }
@@ -237,14 +277,14 @@ class PositionSearch {
     stepRobust(c){
         const f = c.of;
         const r = simulateShot(this.game, {
-            dir: f.aimDir, impulse: c.power * MAX_IMPULSE, spin: { x: f.x, y: f.y } },
+            dir: f.aimDir, impulse: c.power * MAX_IMPULSE, spin: { x: f.x, y: f.y }, elev: f.elev },
             this.profile.sim || {});
         this.simulated++;
         const potted = this.pottedInPocket(r) && !r.scratch;
         let leave = MISS_SCORE;
         if (potted){
-            const reply = this.next.length ? this.withTable(r, () => this.game.gameState.aimAssist.findBest(this.next)) : null;
-            leave = reply ? reply.score : (this.next.length ? MISS_SCORE : 0);
+            const left = this.next.length ? this.withTable(r, () => this.leave(r)) : null;
+            leave = left && left.reply ? left.worth : (this.next.length ? MISS_SCORE : 0);
         }
         f[c.side] = leave;
         return true;
@@ -271,7 +311,7 @@ class PositionSearch {
             for (const c of this.results) if (!top || c.score > top.score) top = c;
         }
         this.best = top ? {
-            x: top.x, y: top.y, power: top.power, aimDir: top.aimDir, rest: top.rest,
+            x: top.x, y: top.y, elev: top.elev, power: top.power, aimDir: top.aimDir, rest: top.rest,
             next: top.reply, cutDeg: this.shot.cutDeg, label: this.shot.label, shot: this.shot,
             soft: top.soft, hard: top.hard,
         } : null;

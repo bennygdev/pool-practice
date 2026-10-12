@@ -460,7 +460,10 @@ class GameState {
     startPositionAssist(shot){
         if (this.positionSearch && !this.positionSearch.done) return;
         const ctx = this.adviceContext();
-        this.positionSearch = new PositionSearch(this.game, shot, ctx.nextFor(shot.ball), ctx.rules);
+        // Plan strokes the player's stick can play (any tip with no stick).
+        const elev = this.cueStick.enabled ? this.cueStick.userElev : null;
+        this.positionSearch = new PositionSearch(this.game, shot, ctx.nextFor(shot.ball), ctx.rules,
+                                                 PositionSearch.FULL, elev);
         this.ui.log(`Working out the position on the ${shot.ball.id}…`);
     }
 

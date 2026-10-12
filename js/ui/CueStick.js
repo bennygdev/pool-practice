@@ -1,13 +1,11 @@
 import * as THREE from '../../libs/three137/three.module.js';
 import { Ball } from '../physics/Ball.js';
-import { MAX_IMPULSE, MAX_TIP, WALL_X, WALL_Z } from '../physics/tuning.js';
+import { MAX_IMPULSE, MAX_TIP } from '../physics/tuning.js';
+import { STICK_LEN, TIP_R, BUTT_R, MAX_ELEV, gatherStickConstraints, reachableYMin,
+         elevationFor } from '../physics/CueReach.js';
 
 const DEG = Math.PI / 180;
 
-// Stick dimensions (metres), close to a real 57" two-piece cue.
-const STICK_LEN = 1.45;
-const TIP_R = 0.0065;
-const BUTT_R = 0.0145;
 const TIP_GAP = 0.012;      // default resting gap between tip and ball surface
 const MIN_GAP = 0.01;       // closest the tip can address the ball (slider min)
 const MAX_GAP = 0.30;       // farthest address distance (slider max)
@@ -18,40 +16,6 @@ const MIN_FIRE_PULL = 0.002;
 const MIN_FIRE_PX = 4;
 // Shift held at the grab gears the stroke down: the whole drag spans 0-20%.
 const FINE_SCALE = 0.2;
-
-// Clearance scan for the minimum cue elevation. The stick is a straight rod
-// from the contact point backwards, so anything under that line (a ball
-// sitting behind the cue ball, or the wooden rail when shooting away from a
-// cushion) forces the butt up.
-const RAIL_TOP = 0.042;     // rail height above the bed the stick must clear
-// Ball-centre lines past which the stick is over the rail (WALL_X / WALL_Z
-// plus a margin).
-const CUSHION_X = WALL_X + 0.0175;
-const CUSHION_Z = WALL_Z + 0.0175;
-const SCAN_MAX = 0.9;       // how far behind the ball obstructions matter
-const CLEAR = 0.008;        // clearance margin over an obstructing ball
-// Lift applied automatically per obstruction type. Needing more blocks the
-// low contact points instead, until the player raises the elevation slider.
-// With the rail close behind, the bridge hand sits on it and the cue lies
-// almost flat (hitting high), so the rail lift ramps from RAIL_BRIDGE_CAP up
-// to RAIL_ELEV_CAP between RAIL_NEAR and RAIL_FAR behind the ball.
-const RAIL_BRIDGE_CAP = 5 * DEG;
-const RAIL_ELEV_CAP = 15 * DEG;
-const RAIL_NEAR = 0.10;
-const RAIL_FAR = 0.30;
-const BALL_ELEV_CAP = 30 * DEG;
-const MAX_ELEV = 72 * DEG;
-
-/** Stick radius at distance s behind the tip (it tapers tip → butt). */
-function stickRadiusAt(s) {
-    return TIP_R + (BUTT_R - TIP_R) * Math.min(1, s / STICK_LEN);
-}
-
-/** Automatic lift allowed over a rail first crossed s behind the ball. */
-function railCap(s) {
-    const t = Math.min(1, Math.max(0, (s - RAIL_NEAR) / (RAIL_FAR - RAIL_NEAR)));
-    return RAIL_BRIDGE_CAP + (RAIL_ELEV_CAP - RAIL_BRIDGE_CAP) * t;
-}
 
 /** Build the cue's tapered segments into `stick`, tip face at local z = 0,
     butt toward +Z. Shared by the player's stick and the AI opponent's. */
@@ -70,76 +34,6 @@ function buildStickMeshes(stick) {
     add(TIP_R + 0.0006, 0.0115, 0.034, 0.80, 0xd9b57e, 0.45); // maple shaft
     add(0.0115, 0.0125, 0.80, 0.83, 0xc9a24a, 0.4);           // brass joint ring
     add(0.0125, BUTT_R, 0.83, STICK_LEN, 0x2c1a12, 0.55);     // wrapped butt
-}
-
-/** Everything under the stick line behind the cue ball, as height-at-
-    distance constraints: the stick from a contact height cy at angle ε
-    clears constraint {s, H} iff cy + s·tan(ε) ≥ H. */
-function gatherStickConstraints(game, bx, bz, ball) {
-    const constraints = [];
-
-    // The first point where the stick line is over a rail: the nearest
-    // crossing needs the steepest angle.
-    for (let s = 0.04; s <= SCAN_MAX; s += 0.03) {
-        const px = ball.x + bx * s, pz = ball.z + bz * s;
-        if (Math.abs(px) > CUSHION_X || Math.abs(pz) > CUSHION_Z) {
-            constraints.push({
-                s, H: RAIL_TOP + stickRadiusAt(s),
-                cap: railCap(s), type: 'over the rail'
-            });
-            break;
-        }
-    }
-
-    // Balls sitting under the stick line behind the cue ball: the stick
-    // must clear both the ball's crown and its near shoulder.
-    for (const b of game.balls) {
-        if (b === game.cueball || b.fallen) continue;
-        const wx = b.mesh.position.x - ball.x;
-        const wz = b.mesh.position.z - ball.z;
-        const proj = wx * bx + wz * bz;
-        if (proj < 0.02 || proj > SCAN_MAX) continue;
-        const perp = Math.hypot(wx - bx * proj, wz - bz * proj);
-        if (perp > Ball.RADIUS + 0.015) continue;
-        constraints.push({
-            s: proj, H: 2 * Ball.RADIUS + CLEAR,
-            cap: BALL_ELEV_CAP, type: 'ball behind'
-        });
-        constraints.push({
-            s: Math.max(0.02, proj - 0.6 * Ball.RADIUS),
-            H: 1.8 * Ball.RADIUS + CLEAR,
-            cap: BALL_ELEV_CAP, type: 'ball behind'
-        });
-    }
-
-    return constraints;
-}
-
-/** The lowest strikeable tip placement, as a spin-pad y in -1..1, for a cue
-    that can be raised to `userElev` (auto mode lifts to each obstruction's own
-    cap by itself). -1 means the whole ball is reachable. Shared with the AI's
-    stick so both sides are held to the same restriction. */
-function reachableYMin(constraints, userElev = 0) {
-    if (!constraints.length) return -1;
-    let contactMin = -Infinity;
-    for (const c of constraints) {
-        const avail = Math.max(userElev, c.cap);
-        const cy = c.H - c.s * Math.tan(avail);
-        if (cy > contactMin) contactMin = cy;
-    }
-    return Math.max(-1, Math.min(0.9, (contactMin / Ball.RADIUS - 1) / MAX_TIP));
-}
-
-/** Elevation needed to clear every constraint from a tip contacting at height
-    `cy` above the ball centre, and which obstruction forced it. */
-function elevationFor(constraints, cy) {
-    const tipY = Ball.RADIUS + cy;
-    let elev = 0, blockedBy = '';
-    for (const c of constraints) {
-        const n = Math.atan((c.H - tipY) / c.s);
-        if (n > elev) { elev = n; blockedBy = c.type; }
-    }
-    return { elev: Math.min(MAX_ELEV, Math.max(0, elev)), blockedBy };
 }
 
 /**
@@ -517,5 +411,4 @@ class CueStick {
     }
 }
 
-export { CueStick, buildStickMeshes, gatherStickConstraints, reachableYMin,
-         elevationFor, TIP_GAP, MAX_PULL };
+export { CueStick, buildStickMeshes, TIP_GAP, MAX_PULL };

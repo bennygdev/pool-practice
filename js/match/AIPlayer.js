@@ -4,8 +4,8 @@ import { MAX_IMPULSE, MAX_TIP, RAIL_Z } from '../physics/tuning.js';
 import { Table } from '../physics/Table.js';
 import { strike } from '../physics/Cloth.js';
 import { BREAK_ZONES, zoneAt } from '../ui/StrengthBar.js';
-import { buildStickMeshes, gatherStickConstraints, reachableYMin, elevationFor,
-         TIP_GAP, MAX_PULL } from '../ui/CueStick.js';
+import { buildStickMeshes, TIP_GAP, MAX_PULL } from '../ui/CueStick.js';
+import { playableStroke } from '../physics/CueReach.js';
 import { PositionSearch } from '../assist/PositionSearch.js';
 import { gauss } from './gauss.js';
 
@@ -335,17 +335,11 @@ class AIPlayer {
         lowest tip, clamped contact and elevation. The AI never raises the
         elevation slider, so a ball behind the cue ball costs it the draw. */
     resolveStroke(){
-        const dir = this.plan.dir;
-        const constraints = gatherStickConstraints(
-            this.game, -dir.x, -dir.z, this.target.mesh.position);
-        const yMin = reachableYMin(constraints);
-        const spinY = Math.max(yMin, this.plan.spinY || 0);
-        // Side stays inside the pad's circle once the height is clamped.
-        const maxX = Math.sqrt(Math.max(0, 1 - spinY * spinY));
-        const spinX = Math.max(-maxX, Math.min(maxX, this.plan.spinX || 0));
-        const cx = spinX * MAX_TIP * Ball.RADIUS;
-        const cy = spinY * MAX_TIP * Ball.RADIUS;
-        return { yMin, spinX, spinY, cx, cy, elev: elevationFor(constraints, cy).elev };
+        // Height clamped out of the blocked zone, side kept inside the pad.
+        const s = playableStroke(this.game, this.target.mesh.position, this.plan.dir,
+                                 this.plan.spinX || 0, this.plan.spinY || 0);
+        return { yMin: s.yMin, spinX: s.x, spinY: s.y,
+                 cx: s.x * MAX_TIP * Ball.RADIUS, cy: s.y * MAX_TIP * Ball.RADIUS, elev: s.elev };
     }
 
     /** Address the stick along the planned aim, lifted to clear whatever is

@@ -59,9 +59,10 @@ export function rollSpeedFor(d){
 }
 
 /** Speed and topspin (ωR) of the cue ball at `d` metres for a stroke of
-    `strength` N·s with the pad at `spin`. Null if it doesn't get there. */
+    `strength` N·s with the pad at `spin` (and `spin.elev`, the cue's
+    elevation, if raised). Null if it doesn't get there. */
 export function cueAt(strength, spin, d){
-    const s = strike({ x: 1, z: 0 }, strength, spin.x, spin.y, 0);
+    const s = strike({ x: 1, z: 0 }, strength, spin.x, spin.y, spin.elev || 0);
     const v0 = Math.hypot(s.v.x, s.v.z);
     // Roll axis for travel along +x is -z: topspin ωR = -ω.z·R.
     return along(v0, -s.w.z * R, d);

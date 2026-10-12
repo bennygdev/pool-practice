@@ -3,6 +3,7 @@ import { Table } from '../physics/Table.js';
 import { MAX_IMPULSE, BREAK_SCALE, RAIL_X, RAIL_Z } from '../physics/tuning.js';
 import { ballCollision } from '../physics/Cloth.js';
 import { cueAt, strengthFor, spinVector, rest as clothRest, bankOut, rollSpeedFor } from '../physics/ClothPath.js';
+import { playableStroke, strokeComfort } from '../physics/CueReach.js';
 
 const D = Ball.RADIUS * 2;
 const STILL = { x: 0, y: 0, z: 0 };
@@ -57,7 +58,9 @@ class ShotAdvisor {
         the contact, the game's own impact (Cloth.ballCollision), then its
         slide, roll and cushions to rest (ClothPath.rest). 'safe' avoids
         following into a pocket, 'analytic' also scores the shot left on the
-        next ball and tries firmer paces. Side english is left to the shadow
+        next ball (less when it leaves the cue ball awkward to cue) and tries
+        firmer paces. Only tips the AI's stick can reach from here are tried,
+        on the elevation it will need. Side english is left to the shadow
         search. Returns { x, y, power, rest, next }.
 
         `nextBalls` is what the shooter is on after the pot; without it, any
@@ -79,15 +82,21 @@ class ShotAdvisor {
         const tips = style === 'safe' ? [0, -0.5, -1] : [-1, -0.5, 0, 0.5, 1];
         const mults = style === 'analytic' ? [1, 1.4, 1.9] : [1];
         let best = { ...none, score: -Infinity };
-        for (const y of tips){
-            const base = strengthFor(shot.vContact, { x: 0, y }, dCue);
+        const heights = [];
+        for (const tip of tips){
+            // A rail or ball behind lifts the tip and the cue.
+            const { y, elev } = playableStroke(this.game, q, dir, 0, tip);
+            if (heights.includes(y)) continue;
+            heights.push(y);
+            const spin = { x: 0, y, elev };
+            const base = strengthFor(shot.vContact, spin, dCue);
             if (base > MAX_IMPULSE) continue;    // this tip can't make the pace
             const tried = [];
             mults.forEach((m, pi) => {
                 const strength = Math.min(MAX_IMPULSE, base * m);
                 if (tried.includes(strength)) return;
                 tried.push(strength);
-                const at = cueAt(strength, { x: 0, y }, dCue);
+                const at = cueAt(strength, spin, dCue);
                 if (!at || at.v < 0.05) return;
                 const hit = ballCollision(g, { x: dir.x * at.v, y: 0, z: dir.z * at.v },
                                           spinVector(dir.x, dir.z, at.wR), C, STILL, STILL);
@@ -109,9 +118,10 @@ class ShotAdvisor {
                     cue.mesh.position.set(rx, Ball.RADIUS, rz);
                     shot.ball.fallen = true; // it will be in the pocket
                     reply = assist.findBest(next);
+                    const comfort = reply ? strokeComfort(this.game, { x: rx, z: rz }, reply.aimDir) : 1;
                     shot.ball.fallen = wasFallen;
                     cue.mesh.position.copy(saved);
-                    if (reply) score += 3 * reply.score;
+                    if (reply) score += 3 * reply.score * comfort;
                 }
                 if (score > best.score){
                     best = { x: 0, y, power: strength / MAX_IMPULSE, rest: { x: rx, z: rz }, next: reply, score };
