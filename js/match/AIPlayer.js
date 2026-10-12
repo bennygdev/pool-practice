@@ -7,13 +7,14 @@ import { BREAK_ZONES, zoneAt } from '../ui/StrengthBar.js';
 import { buildStickMeshes, TIP_GAP, MAX_PULL } from '../ui/CueStick.js';
 import { playableStroke } from '../physics/CueReach.js';
 import { PositionSearch } from '../assist/PositionSearch.js';
+import { PACE_ERR_GAIN, LEAVE_JUDGE, makeChance, leaveValue, shotValue } from '../assist/ShotOdds.js';
 import { gauss } from './gauss.js';
 
 const PULLBACK_TIME = 1.0;    // seconds for the eased backswing
 const PAUSE_TIME = 0.35;      // beat at the top of the backswing before striking
 
-// Aim error grows with pace: ×1 at a feather touch up to ×(1 + this) at full power.
-const PACE_ERR_GAIN = 0.9;
+// What potting the game ball is worth to a brain, against any leave.
+const WIN_VALUE = 3;
 
 // Difficulty is how faithfully the AI executes the shot ShotAdvisor finds.
 //   aimErrDeg     σ of the aim error on the cue ball's line. Small values go a
@@ -31,29 +32,40 @@ const PACE_ERR_GAIN = 0.9;
 //                 pocket; 'analytic' scores the leave on the next ball; 'sim'
 //                 refines that with the shadow-physics search.
 //   tipErr        σ of where the tip lands, in spin-pad units.
+//   brain         chooses by make chance (ShotOdds): which pot, shoot or
+//                 play safe, safeties by what they leave, leaves by the
+//                 chances they offer (brainPlan). `shots` likeliest pots
+//                 played out for position; below `shootP` it plays a safety
+//                 that leaves the opponent less than `safeGood`, weighing
+//                 `safeties` of them; `belief` scales the error it thinks it
+//                 has (below 1 is overconfident).
 //   breakTiming   σ of where it stops the timed-break needle (the red window
 //                 is ±0.023 wide: easy finds it 6% of the time, pro ~94%).
-// Each level is pitched at a player: easy a beginner, medium four months to a
-// year in, hard two years or more, pro the aim assist itself. Pot rates are
-// random positions on the billiards table; "beats" is 8-ball on that table.
+// Each level is pitched at a player: easy a beginner, medium three months to
+// a year in, hard two to five years, pro the aim assist with a top player's
+// choices. Pot rates are in-match 8-ball on the billiards table (180 games
+// per pairing, Oct 2026); "beats" is the stronger level's share of games.
 const PROFILES = {
-    // 21% overall: 38% mid-range, 9% long. Medium beats it 4 games in 5.
+    // Pots ~23%: random ball choice, never plays safe. Medium beats it ~87%.
     easy:   { aimErrDeg: 0.70, powerErr: 0.18, think: 1.5, pickRandom: true,
               minPotScore: 0, sprayChance: 1.0, safetyPool: 3, safetyErrMult: 1,
               bihSamples: 6, position: 'none', tipErr: 0.15, breakTiming: 0.30 },
-    // 43% overall: reliable up close, weak past a metre. Hard beats it 7 in 10.
+    // Pots ~46%: reliable up close, weak past a metre, centre ball. Hard beats
+    // it ~83%.
     medium: { aimErrDeg: 0.35, powerErr: 0.08, think: 1.1, pickRandom: false,
               minPotScore: 0, sprayChance: 0.5, safetyPool: 3, safetyErrMult: 2,
               bihSamples: 50, position: 'safe', tipErr: 0.10, breakTiming: 0.10 },
-    // 59% overall: 87% mid-range, 41% long. Pro beats it 3 in 4.
-    hard:   { aimErrDeg: 0.18, powerErr: 0.05, think: 1.0, pickRandom: false,
+    // Pots ~69% (vs medium): an overconfident brain, plays position on the
+    // next ball, safe below 50%. Pro beats it ~4 games in 5.
+    hard:   { aimErrDeg: 0.16, powerErr: 0.05, think: 1.0, pickRandom: false,
               minPotScore: 0.02, sprayChance: 0.25, safetyPool: 2, safetyErrMult: 1.4,
-              bihSamples: 100, position: 'analytic', tipErr: 0.05, breakTiming: 0.045 },
-    // 89% overall: 95% mid-range, 84% long (its shadow search beats a perfect
-    // aim's 85%).
+              bihSamples: 100, position: 'analytic', tipErr: 0.05, breakTiming: 0.045,
+              brain: { shots: 3, shootP: 0.5, safeGood: 0.35, safeties: 4, belief: 0.7 } },
+    // Pots ~92%: the full brain, shadow-searched position, safe below 70%.
     pro:    { aimErrDeg: 0.03, powerErr: 0.03, think: 0.8, pickRandom: false,
               minPotScore: 0, sprayChance: 0, safetyPool: 1, safetyErrMult: 1,
-              bihSamples: 160, position: 'sim', tipErr: 0.02, breakTiming: 0.012 },
+              bihSamples: 160, position: 'sim', tipErr: 0.02, breakTiming: 0.012,
+              brain: { shots: 6, shootP: 0.7, safeGood: 0.45, safeties: 10, belief: 1 } },
 };
 
 /**
@@ -159,7 +171,9 @@ class AIPlayer {
     }
 
     /** The shot this level would play from here, before execution error. */
-    choosePlan({ targets, opponents = [], tableOpen = false, nextFor = null, rules = null }){
+    choosePlan(ctx){
+        if (this.profile.brain) return this.brainPlan(ctx);
+        const { targets, opponents = [], tableOpen = false, nextFor = null, rules = null } = ctx;
         const shots = this.advisor.potCandidates(targets);
 
         let plan = null;
@@ -196,7 +210,8 @@ class AIPlayer {
         this.basePlan = { ...base, dir: { ...base.dir } };
         if (this.profile.position === 'sim' && base.shot && ctx.rules){
             this.search = new PositionSearch(this.game, base.shot,
-                ctx.nextFor ? ctx.nextFor(base.shot.ball) : [], ctx.rules, PositionSearch.QUICK);
+                ctx.nextFor ? ctx.nextFor(base.shot.ball) : [], ctx.rules, PositionSearch.QUICK,
+                0, this.profile.brain ? LEAVE_JUDGE : null);
         }
         return this.applyError({ ...base, dir: { ...base.dir } });
     }
@@ -268,7 +283,7 @@ class AIPlayer {
 
     /** Nothing pottable: break an open rack, else play safe or spray by level.
         With every line blocked, kick off a cushion; only with no kick either
-        does it accept the foul. */
+        does it accept the foul. The brain never blasts while a kick is on. */
     planNoPot(targets, opponents, tableOpen, rules = null){
         const advisor = this.advisor;
 
@@ -278,6 +293,17 @@ class AIPlayer {
             if (b) return b;
         }
 
+        if (this.profile.brain){
+            if (!this.profile.sprayChance || Math.random() >= this.profile.sprayChance){
+                const safe = this.brainSafety(targets, opponents, rules);
+                if (safe) return safe.plan;
+                return advisor.planKick(targets) || advisor.planSpray(targets)
+                    || advisor.planSpray(targets, false);
+            }
+            return advisor.planSpray(targets) || advisor.planKick(targets)
+                || advisor.planSpray(targets, false);
+        }
+
         if (Math.random() >= this.profile.sprayChance){
             const s = this.pickSafety(targets, opponents, rules);
             if (s) return s;
@@ -285,6 +311,80 @@ class AIPlayer {
         return advisor.planSpray(targets)
             || advisor.planKick(targets)
             || advisor.planSpray(targets, false);
+    }
+
+    /** Shot choice by make chance (pro fully, hard as a weaker version).
+        Every pot on the table, banks too, by the chance it thinks it has
+        (ShotOdds at its own error, scaled by `belief`); the likeliest few
+        played out for position with leaves judged by the chances they
+        offer; each worth its chance times the ball plus its leave (the game
+        ball outweighs any leave). A pot it can't back (below `shootP`) gives
+        way to a safety that leaves the opponent less. */
+    brainPlan({ targets, opponents = [], tableOpen = false, nextFor = null, rules = null }){
+        const game = this.game, advisor = this.advisor, mode = game.mode;
+        const brain = this.profile.brain;
+        const b = brain.belief;
+        const self = { aimErrDeg: this.profile.aimErrDeg * b, powerErr: this.profile.powerErr * b,
+                       tipErr: this.profile.tipErr * b };
+        const searched = this.profile.position === 'sim';
+        if (tableOpen){
+            // A packed rack is broken, whatever bank a ball in it might offer.
+            const b = advisor.planBreak(targets.length === 1 ? targets[0] : null);
+            if (b) return b;
+        }
+
+        const shots = game.gameState.aimAssist.candidates(targets, true)
+            .map(s => ({ s, p: makeChance(s, self, { pace: s.power, mode, searched }).p }))
+            .sort((a, b) => b.p - a.p)
+            .slice(0, brain.shots);
+        let best = null;
+        for (const { s } of shots){
+            const nextBalls = nextFor ? nextFor(s.ball) : advisor.nextAfter(s, targets, null);
+            const pos = advisor.choosePosition(s, targets, 'analytic', nextBalls, LEAVE_JUDGE);
+            const { elev } = playableStroke(game, s.cuePath[0], s.aimDir, 0, pos.y);
+            const p = makeChance(s, self, { pace: pos.power, y: pos.y, elev, mode, searched }).p;
+            const value = nextBalls.some(b => b !== s.ball && !b.fallen) ? shotValue(p, pos.leave) : p * WIN_VALUE;
+            if (!best || value > best.value) best = { s, pos, p, value };
+        }
+
+        if (best && best.p < brain.shootP){
+            const safe = this.brainSafety(targets, opponents, rules);
+            if (safe && safe.oppP < Math.min(brain.safeGood, best.p)) return safe.plan;
+        }
+        if (!best) return this.planNoPot(targets, opponents, tableOpen, rules);
+        const { s, pos } = best;
+        return {
+            dir: { x: s.aimDir.x, z: s.aimDir.z },
+            impulse: pos.power * MAX_IMPULSE,
+            errMult: 1,
+            spinX: pos.x,
+            spinY: pos.y,
+            shot: s,
+        };
+    }
+
+    /** A brain's safety: of the advisor's best few, ranked by the make
+        chance each leaves the opponent (judged as a solid player), one of the
+        level's `safetyPool` best. Returns { plan, oppP } or null. */
+    brainSafety(targets, opponents, rules = null){
+        let candidates = this.advisor.safetyCandidates(targets, opponents);
+        if (rules && rules.requiresRailAfterContact) candidates = candidates.filter(c => c.railOk);
+        const cue = this.game.cueball;
+        const ranked = [];
+        for (const c of candidates.slice(0, this.profile.brain.safeties)){
+            const savedCue = cue.mesh.position.clone();
+            const savedBall = c.ball.mesh.position.clone();
+            cue.mesh.position.set(c.cueRest.x, Ball.RADIUS, c.cueRest.z);
+            c.ball.mesh.position.set(c.objRest.x, Ball.RADIUS, c.objRest.z);
+            const left = leaveValue(this.game, opponents, c.cueRest, LEAVE_JUDGE);
+            cue.mesh.position.copy(savedCue);
+            c.ball.mesh.position.copy(savedBall);
+            ranked.push({ plan: { ...c, errMult: this.profile.safetyErrMult }, oppP: left.best ? left.best.p : 0 });
+        }
+        if (!ranked.length) return null;
+        ranked.sort((a, b) => a.oppP - b.oppP);
+        const pool = ranked.slice(0, Math.min(this.profile.safetyPool, ranked.length));
+        return pool.length === 1 ? pool[0] : pool[(Math.random() * pool.length) | 0];
     }
 
     /** One of the advisor's ranked safeties. Lower levels pick from a wider
@@ -302,7 +402,8 @@ class AIPlayer {
     /** Ball in hand: the best of `bihSamples` sampled cue-ball spots. */
     chooseBallInHand(ctx){
         const best = this.advisor.bestBallInHandSpot(
-            ctx.targets, this.profile.bihSamples, ctx.nextFor, this.profile.position);
+            ctx.targets, this.profile.bihSamples, ctx.nextFor, this.profile.position,
+            this.profile.brain ? { self: this.profile, judge: LEAVE_JUDGE } : null);
         if (!best) return;
 
         const cue = this.game.cueball;

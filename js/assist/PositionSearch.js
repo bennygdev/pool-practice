@@ -3,6 +3,7 @@ import { MAX_IMPULSE } from '../physics/tuning.js';
 import { simulateShot } from '../physics/ShadowSim.js';
 import { strengthFor } from '../physics/ClothPath.js';
 import { playableStroke, strokeComfort } from '../physics/CueReach.js';
+import { leaveValue } from './ShotOdds.js';
 
 // The full search, for the player's A key. The AI's quicker set is below.
 // The pad's edge is the miscue limit, so the tips go all the way to it.
@@ -56,14 +57,17 @@ const MISS_SCORE = -0.3;
  */
 class PositionSearch {
     /** `userElev` is the elevation the stick is raised to (the AI never
-        raises it); null means no stick, so any tip on a level cue. */
-    constructor(game, shot, nextBalls, rules, profile = FULL, userElev = 0){
+        raises it); null means no stick, so any tip on a level cue. With a
+        `judge` (an error profile, ShotOdds.leaveValue) a leave is worth the
+        make chances it offers rather than the best pot's score. */
+    constructor(game, shot, nextBalls, rules, profile = FULL, userElev = 0, judge = null){
         this.game = game;
         this.shot = shot;
         this.next = (nextBalls || []).filter(b => !b.fallen);
         this.rules = rules;
         this.profile = profile;
         this.userElev = userElev;
+        this.judge = judge;
         const q = game.cueball.mesh.position;
         this.cueFrom = { x: q.x, z: q.z };
         this.queue = [];
@@ -217,9 +221,13 @@ class PositionSearch {
     }
 
     /** The best shot on the next ball from the simulated rest, and its worth:
-        its pot score, less for a cue ball on a cushion or behind a ball.
-        Call inside withTable. */
+        its pot score, less for a cue ball on a cushion or behind a ball (with
+        a judge: the make chances the leave offers). Call inside withTable. */
     leave(r){
+        if (this.judge){
+            const left = leaveValue(this.game, this.next, r.cueRest, this.judge);
+            return { reply: left.best && left.best.shot, worth: left.value };
+        }
         const reply = this.game.gameState.aimAssist.findBest(this.next);
         if (!reply) return { reply: null, worth: 0 };
         return { reply, worth: reply.score * strokeComfort(this.game, r.cueRest, reply.aimDir) };

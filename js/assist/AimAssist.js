@@ -467,9 +467,10 @@ class AimAssist {
 
     /** Every pot on `balls`, best first: direct and along-the-rail pots,
         then one-cushion banks (always with `banks`, otherwise only when
-        there is no direct pot). Each comes with its power and label, the
-        power for `spare` metres of roll past the pocket. */
-    candidates(balls, banks = false, spare = POT_SPARE){
+        there is no direct pot, never with `fallback` off). Each comes with
+        its power and label, the power for `spare` metres of roll past the
+        pocket. */
+    candidates(balls, banks = false, spare = POT_SPARE, fallback = true){
         const cue = this.game.cueball;
         const live = balls.filter(ball => ball !== cue && !ball.fallen);
         const byScore = (a, b) => b.score - a.score;
@@ -486,7 +487,7 @@ class AimAssist {
         direct.sort(byScore);
 
         const banked = [];
-        if (banks || !direct.length){
+        if (banks || (fallback && !direct.length)){
             for (const ball of live){
                 for (const pocket of this.pockets){
                     for (const cushion of this.cushions){

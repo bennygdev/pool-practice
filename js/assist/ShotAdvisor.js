@@ -4,6 +4,7 @@ import { MAX_IMPULSE, BREAK_SCALE, RAIL_X, RAIL_Z } from '../physics/tuning.js';
 import { ballCollision } from '../physics/Cloth.js';
 import { cueAt, strengthFor, spinVector, rest as clothRest, bankOut, rollSpeedFor } from '../physics/ClothPath.js';
 import { playableStroke, strokeComfort } from '../physics/CueReach.js';
+import { leaveValue, makeChance, shotValue } from './ShotOdds.js';
 
 const D = Ball.RADIUS * 2;
 const STILL = { x: 0, y: 0, z: 0 };
@@ -61,11 +62,13 @@ class ShotAdvisor {
         next ball (less when it leaves the cue ball awkward to cue) and tries
         firmer paces. Only tips the AI's stick can reach from here are tried,
         on the elevation it will need. Side english is left to the shadow
-        search. Returns { x, y, power, rest, next }.
+        search. Returns { x, y, power, rest, next, leave }.
 
         `nextBalls` is what the shooter is on after the pot; without it, any
-        other target and then the 8. */
-    choosePosition(shot, targets, style, nextBalls = null){
+        other target and then the 8. With a `judge` (an error profile, see
+        ShotOdds.leaveValue) a leave is worth the make chances it offers
+        instead of the best pot's score. */
+    choosePosition(shot, targets, style, nextBalls = null, judge = null){
         if (style === 'full') style = 'analytic'; // what advise() asks for
         const none = { x: 0, y: 0, power: shot.power, rest: null, next: null };
         if (style === 'none') return none;
@@ -111,20 +114,27 @@ class ShotAdvisor {
                 for (const p of assist.pockets){
                     if (Math.hypot(rx - p.x, rz - p.z) < 0.16) score -= 5;
                 }
-                let reply = null;
+                let reply = null, leave = 0;
                 if (style === 'analytic' && next.length){
                     const saved = cue.mesh.position.clone();
                     const wasFallen = shot.ball.fallen;
                     cue.mesh.position.set(rx, Ball.RADIUS, rz);
                     shot.ball.fallen = true; // it will be in the pocket
-                    reply = assist.findBest(next);
-                    const comfort = reply ? strokeComfort(this.game, { x: rx, z: rz }, reply.aimDir) : 1;
+                    if (judge){
+                        const left = leaveValue(this.game, next, { x: rx, z: rz }, judge);
+                        reply = left.best && left.best.shot;
+                        leave = left.value;
+                        score += 3 * leave;
+                    } else {
+                        reply = assist.findBest(next);
+                        const comfort = reply ? strokeComfort(this.game, { x: rx, z: rz }, reply.aimDir) : 1;
+                        if (reply) score += 3 * reply.score * comfort;
+                    }
                     shot.ball.fallen = wasFallen;
                     cue.mesh.position.copy(saved);
-                    if (reply) score += 3 * reply.score * comfort;
                 }
                 if (score > best.score){
-                    best = { x: 0, y, power: strength / MAX_IMPULSE, rest: { x: rx, z: rz }, next: reply, score };
+                    best = { x: 0, y, power: strength / MAX_IMPULSE, rest: { x: rx, z: rz }, next: reply, leave, score };
                 }
             });
         }
@@ -356,8 +366,9 @@ class ShotAdvisor {
 
     /** Ball in hand: sample legal spots and keep the one with the best shot.
         Levels that play position (`style` analytic or sim) also weigh the
-        leave on the next ball for the dozen best. */
-    bestBallInHandSpot(targets, samples, nextFor = null, style = 'none'){
+        leave on the next ball for the dozen best; with `brain`
+        ({ self, judge }, see AIPlayer) by make chances. */
+    bestBallInHandSpot(targets, samples, nextFor = null, style = 'none', brain = null){
         const assist = this.assist;
         const cue = this.game.cueball;
         const saved = cue.mesh.position.clone();
@@ -390,8 +401,11 @@ class ShotAdvisor {
             for (const c of cands.slice(0, 12)){
                 if (!c.shot) continue;
                 cue.mesh.position.set(c.spot.x, Ball.RADIUS, c.spot.z);
-                const pos = this.choosePosition(c.shot, targets, 'analytic', nextFor(c.shot.ball));
-                const total = c.score + 0.5 * (pos.next ? pos.next.score : 0);
+                const pos = this.choosePosition(c.shot, targets, 'analytic', nextFor(c.shot.ball),
+                                                brain && brain.judge);
+                const total = brain
+                    ? shotValue(makeChance(c.shot, brain.self, { pace: pos.power, y: pos.y, mode: this.game.mode }).p, pos.leave)
+                    : c.score + 0.5 * (pos.next ? pos.next.score : 0);
                 if (!top || total > top.total) top = { ...c, total, position: pos };
             }
             if (top) best = top;

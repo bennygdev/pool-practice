@@ -1,0 +1,262 @@
+import { Ball } from '../physics/Ball.js';
+import { MAX_IMPULSE, MAX_TIP } from '../physics/tuning.js';
+import { cueAt, objectSpeed, rollSpeedFor, stunRun } from '../physics/ClothPath.js';
+import { squirtAngle } from '../physics/Cloth.js';
+import { playableStroke, strokeComfort } from '../physics/CueReach.js';
+
+/**
+ * Make chance ("confidence"): how likely a shooter with a given execution
+ * error is to pot a shot, worked out the way the error actually spreads.
+ *
+ *   1. The cue ball leaves off line by the shooter's aim error (bigger on
+ *      firmer strokes, PACE_ERR_GAIN) plus the squirt of a tip that lands a
+ *      little left or right of where it was meant to.
+ *   2. Contact moves with it, and the object ball's line swings by
+ *      (1 + d / (2R·cos cut)) times as much (Dr. Dave, TP 3.4): long cue-ball
+ *      runs and thin cuts magnify the error.
+ *   3. Over the object ball's run D to the pocket that becomes a sideways
+ *      miss, and the pocket accepts a window that depends on the approach
+ *      angle and the pace (measured from our own pocket physics with
+ *      test/odds.browser.js; slow balls dropping off a jaw make angled
+ *      corner pockets play wide on one side).
+ *   4. P = Φ(hi/σ) − Φ(lo/σ) for the window [lo, hi] and the spread σ.
+ *
+ * Rail and bank shots spread the same way with their own tolerances, and a
+ * path passing close to another ball can be kissed off line. The tables and
+ * constants are fitted against thousands of simulated AI shots.
+ */
+
+/** Aim error grows with pace: ×1 at a feather touch up to ×(1 + this) at full
+    power. Shared with AIPlayer, which applies the error this models. */
+export const PACE_ERR_GAIN = 0.9;
+
+const R = Ball.RADIUS;
+const DEG = Math.PI / 180;
+
+// Banks. The rebound angle moves with pace, so a stroke's power error
+// scatters it: σ ≈ this many degrees per unit of relative power error. And
+// even a perfectly struck bank only drops if its line is right: the shadow
+// search's corrected line drops ~85% (69-92% by layout), AimAssist's solved
+// line ~60% (51-67%). Fitted on 125-250 banks per level (test/odds.browser.js).
+const BANK_SCATTER_PER_POWER = 17;
+const BANK_RELIABILITY = { searched: 0.85, planned: 0.6 };
+
+// Pocket acceptance windows, mm either side of AimAssist's aim point at the
+// pocket, for a rolling object ball 0.8 m out. Rows: approach angle off the
+// pocket axis 0, 5, 10 … ° (positive as AimAssist.pocketTarget measures it;
+// negative mirrors). Columns: arrival speed 0.3, 0.8, 1.5, 2.5 m/s. null: no
+// window (the aim line itself rattles out).
+const SPEEDS = [0.3, 0.8, 1.5, 2.5];
+const WINDOWS = {
+    billiards: {
+        corner: [
+            [[-41.9, 41.9], [-42.2, 42.2], [-39.7, 39.7], [-39.4, 39.4]],
+            [[-39.5, 44.1], [-39.0, 43.7], [-36.3, 40.7], [-37.4, 41.3]],
+            [[-36.2, 45.1], [-35.9, 45.6], [-34.0, 41.6], [-41.0, 43.1]],
+            [[-40.6, 45.3], [-37.1, 45.9], [-29.6, 42.0], [-29.9, 41.6]],
+            [[-67.9, 44.9], [-71.4, 44.7], [-26.4, 42.3], [-25.2, 40.8]],
+            [[-95.0, 43.1], [-89.5, 43.7], [-21.8, 39.8], [-22.3, 40.1]],
+            [[-118.3, 40.7], [-110.3, 41.2], [-50.4, 38.5], [-17.4, 36.8]],
+            [[-140.5, 37.4], [-133.2, 37.8], [-79.1, 33.9], [-46.6, 29.8]],
+            [[-165.1, 33.0], [-159.9, 33.2], [-111.2, 22.0], [-83.9, 17.1]],
+        ],
+        side: [
+            [[-47.6, 47.6], [-46.5, 46.5], [-45.6, 45.6], [-45.3, 45.3]],
+            [[-48.1, 46.4], [-47.1, 45.0], [-45.1, 43.5], [-46.1, 44.2]],
+            [[-48.0, 44.7], [-46.7, 43.0], [-46.1, 41.1], [-46.7, 42.8]],
+            [[-46.2, 43.3], [-45.5, 41.9], [-43.8, 40.1], [-44.8, 41.1]],
+            [[-39.5, 45.6], [-38.8, 44.1], [-37.4, 42.6], [-37.0, 42.8]],
+            [[-32.8, 47.1], [-32.1, 45.6], [-30.7, 44.5], [-31.4, 44.0]],
+            [[-25.2, 48.3], [-24.3, 46.9], [-23.7, 45.7], [-23.2, 44.7]],
+            [[-17.4, 48.7], [-16.7, 47.4], [-16.7, 46.4], [-17.1, 45.4]],
+            [[-9.4, 48.7], [-9.0, 47.0], [-8.5, 46.5], [-8.7, 45.6]],
+            [[-1.1, 47.9], [-0.8, 46.7], [-0.6, 43.1], [-0.5, 41.9]],
+        ],
+    },
+    snooker: {
+        corner: [
+            [[-32.6, 32.6], [-31.7, 31.7], [-28.0, 28.0], [-26.8, 26.8]],
+            [[-32.4, 31.9], [-31.4, 30.2], [-27.6, 27.4], [-27.4, 25.8]],
+            [[-31.4, 30.4], [-30.6, 28.8], [-28.1, 25.5], [-25.8, 23.8]],
+            [[-29.8, 28.3], [-29.0, 26.3], [-26.3, 22.9], [-25.2, 20.8]],
+            [[-27.3, 25.2], [-26.4, 22.8], [-24.5, 20.1], [-24.3, 0.6]],
+            [[-36.3, 21.1], [-23.7, 18.7], [-22.4, 15.9], [-21.2, 15.0]],
+            [[-49.8, 16.5], [-34.8, 13.8], [-19.3, 10.9], [-19.4, 9.6]],
+            [[-64.9, 11.2], [-52.0, 8.7], [-33.4, 5.4], [-16.9, 3.6]],
+            [[-22.7, 4.9], [-70.2, 2.3], null, null],
+        ],
+        side: [
+            [[-33.6, 33.6], [-32.2, 32.2], [-29.3, 29.3], [-28.4, 28.4]],
+            [[-33.7, 32.7], [-32.9, 31.2], [-29.6, 27.7], [-29.2, 27.3]],
+            [[-33.2, 31.4], [-31.8, 29.9], [-30.1, 26.7], [-29.8, 25.5]],
+            [[-30.8, 30.4], [-30.1, 28.3], [-27.9, 25.6], [-27.9, 24.3]],
+            [[-23.9, 33.2], [-22.9, 31.3], [-21.1, 27.1], [-20.5, 26.8]],
+            [[-16.1, 35.5], [-15.4, 32.7], [-14.0, 28.7], [-14.2, 29.0]],
+            [[-8.4, 36.6], [-7.6, 33.9], [-6.8, 30.5], [-5.9, 30.8]],
+            [null, null, null, null],
+        ],
+    },
+};
+
+/** Standard normal CDF (Abramowitz & Stegun 7.1.26, |error| < 1.5e-7). */
+export function phi(x){
+    const t = 1 / (1 + 0.3275911 * Math.abs(x) / Math.SQRT2);
+    const y = 1 - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t
+              - 0.284496736) * t + 0.254829592) * t * Math.exp(-x * x / 2);
+    return x >= 0 ? 0.5 * (1 + y) : 0.5 * (1 - y);
+}
+
+/** The pocket's window (metres either side of the aim point, at the pocket)
+    for an object ball arriving `alphaDeg` off the pocket axis at `v` m/s
+    from `D` metres: bilinear in angle and speed. A ball close to the pocket
+    gets a wider window (its line can turn more before it misses the mouth);
+    a long one slightly narrower. */
+export function pocketWindow(mode, corner, alphaDeg, v, D){
+    const rows = (WINDOWS[mode] || WINDOWS.snooker)[corner ? 'corner' : 'side'];
+    const a = Math.abs(alphaDeg) / 5;
+    const i = Math.min(rows.length - 1, Math.floor(a)), i2 = Math.min(rows.length - 1, i + 1);
+    const fa = Math.min(1, a - i);
+    let j = 0;
+    while (j < SPEEDS.length - 2 && v > SPEEDS[j + 1]) j++;
+    const fv = Math.max(0, Math.min(1, (v - SPEEDS[j]) / (SPEEDS[j + 1] - SPEEDS[j])));
+    const cell = (r, c) => rows[r][c] || [0, 0];
+    const lerp = (p, q, f) => [p[0] + (q[0] - p[0]) * f, p[1] + (q[1] - p[1]) * f];
+    const at = r => lerp(cell(r, j), cell(r, j + 1), fv);
+    let [lo, hi] = lerp(at(i), at(i2), fa);
+    if (alphaDeg < 0) [lo, hi] = [-hi, -lo];
+    const scale = D < 0.8 ? 1 + 0.6 * (0.8 - D) : Math.max(0.9, 1 - 0.08 * (D - 0.8));
+    return { lo: lo * scale / 1000, hi: hi * scale / 1000 };
+}
+
+/** How far a tip landing off its mark sends the cue ball off line, per
+    spin-pad unit of side, at side `x`. */
+function squirtPerPad(x){
+    const a = x * MAX_TIP, h = 0.01;
+    return Math.abs(squirtAngle(a + h) - squirtAngle(a - h)) / (2 * h) * MAX_TIP;
+}
+
+/** σ (radians) of the cue ball's line for a stroke at `pace` (0-1 of full
+    power) with side `x`, by the same error AIPlayer applies: aim error
+    growing with pace, plus the squirt of the tip error. */
+export function cueSigma(profile, pace, x = 0, errMult = 1){
+    const aim = profile.aimErrDeg * errMult * (1 + PACE_ERR_GAIN * Math.min(1, pace)) * DEG;
+    const tip = (profile.tipErr || 0) * squirtPerPad(x);
+    return Math.hypot(aim, tip);
+}
+
+/** Signed angle (°) of travel `u` off the pocket's axis, as
+    AimAssist.pocketTarget measures it. */
+function approachDeg(pocket, u){
+    return Math.atan2(pocket.dir.x * u.z - pocket.dir.z * u.x,
+                      pocket.dir.x * u.x + pocket.dir.z * u.z) / DEG;
+}
+
+/** The object ball's pace for a cut at `cutDeg` by a cue ball meeting it at
+    `vC`, over a run of `run` metres: how far it would go on open cloth
+    (it slides, then rolls out at 5/7) and its speed at the pocket. */
+function objectPace(vC, cutDeg, run){
+    const reach = stunRun(objectSpeed(vC, Math.cos(cutDeg * DEG)));
+    return { reach, vArr: rollSpeedFor(Math.max(0, reach - run)) };
+}
+
+/**
+ * The chance `profile` ({ aimErrDeg, powerErr, tipErr }) pots `shot` (an
+ * AimAssist shot) played at `pace` (0-1) with tip (x, y) on a cue raised
+ * `elev`; `searched` when the shadow search will refine its line. Returns
+ * { p, pLine (goes in if it gets there), pReach, sigmaDeg (σ of the object
+ * ball's line), vArr }.
+ */
+export function makeChance(shot, profile, { pace = shot.power || 0.3, x = 0, y = 0, elev = 0,
+                                            mode = 'billiards', errMult = 1, searched = false,
+                                            cushionDeg = BANK_SCATTER_PER_POWER * (profile.powerErr || 0),
+                                            reliability = BANK_RELIABILITY[searched ? 'searched' : 'planned'] } = {}){
+    const [Q, G] = shot.cuePath;
+    const path = shot.objectPath;
+    const C = path[0];
+    const d = Math.hypot(G.x - Q.x, G.z - Q.z);
+    const cosCut = Math.max(0.2, Math.cos(shot.cutDeg * DEG));
+    const sigmaCue = cueSigma(profile, pace, x, errMult);
+    const sigmaOb = sigmaCue * (1 + d / (2 * R * cosCut));
+
+    // The leg into the pocket and everything before it.
+    const A = path[path.length - 2], P = path[path.length - 1];
+    const leg = Math.hypot(P.x - A.x, P.z - A.z) || 1e-6;
+    let run = 0;
+    for (let k = 1; k < path.length; k++) run += Math.hypot(path[k].x - path[k - 1].x, path[k].z - path[k - 1].z);
+    const u = { x: (P.x - A.x) / leg, z: (P.z - A.z) / leg };
+
+    const at = cueAt(pace * MAX_IMPULSE, { x, y, elev }, d);
+    const vC = at ? at.v : (shot.vContact || 1);
+    const { reach, vArr } = objectPace(vC, shot.cutDeg, run);
+
+    // Getting there: a stroke off by e (powerErr) carries the ball (1 + e)²
+    // as far, so a soft pot can die short of the pocket.
+    const need = Math.sqrt(run / Math.max(reach, 1e-6)) - 1;
+    const pReach = profile.powerErr ? phi(-need / profile.powerErr) : (need <= 0 ? 1 : 0);
+
+    // Going in: the line's spread at the pocket against its window. A bank's
+    // error grows over both legs (a mirror keeps the angle), the cushion adds
+    // its own scatter to the rebound, and the bank solver's line is itself
+    // only so good.
+    const w = pocketWindow(mode, shot.pocket.corner, approachDeg(shot.pocket, u), Math.max(0.05, vArr), leg);
+    const bank = !!shot.bank;
+    const sigma = Math.hypot(sigmaOb * run, bank ? cushionDeg * DEG * leg : 0);
+    const pLine = sigma < 1e-9 ? (w.hi > 0 && w.lo < 0 ? 1 : 0) : phi(w.hi / sigma) - phi(w.lo / sigma);
+    const p = Math.max(0, Math.min(1, pLine)) * pReach * (bank ? reliability : 1);
+    return { p, pLine, pReach, sigmaDeg: sigmaOb / DEG, vArr };
+}
+
+/** The error a leave is judged with: a solid player's, not the shooter's
+    own. With a near-perfect stroke every open shot reads as a certainty,
+    which can't tell a short straight-in from a long thin cut; judging with
+    some margin keeps the cue ball in the easy part of the next ball's zone
+    (behind it, near its line to the pocket, not too far away). Also the
+    opponent a safety is judged against. */
+export const LEAVE_JUDGE = { aimErrDeg: 0.15, powerErr: 0.05, tipErr: 0.04 };
+
+// A position is worth its best shot plus less for the next ones (several
+// decent options beat one: Smith's PickPocket weights them 1, 0.33, 0.15).
+const OPTION_WEIGHTS = [1, 0.33, 0.15];
+
+/**
+ * What the table offers from cue-ball spot `cue` ({x, z}) on `balls`: each
+ * ball's best make chance (judged with LEAVE_JUDGE at its natural pace, and
+ * less when the cue ball is awkward to cue from there), best first, and
+ * their weighted sum `value`. Direct and rail pots only: a leave that offers
+ * nothing but a bank is a lost position (and banks cost most of the time).
+ * The caller puts the cue ball's mesh there and marks potted balls fallen.
+ * Returns { value, best } (best = the top shot).
+ */
+export function leaveValue(game, balls, cue, judge = LEAVE_JUDGE){
+    const assist = game.gameState.aimAssist;
+    const mode = game.mode;
+    const chances = [];
+    let best = null;
+    for (const ball of balls){
+        if (ball.fallen) continue;
+        let top = null;
+        for (const shot of assist.candidates([ball], false, undefined, false)){
+            const st = playableStroke(game, cue, shot.aimDir, 0, 0, 0);
+            const p = makeChance(shot, judge, { pace: shot.power, y: st.y, elev: st.elev, mode }).p
+                    * strokeComfort(game, cue, shot.aimDir);
+            if (!top || p > top.p) top = { shot, p };
+        }
+        if (top){
+            chances.push(top.p);
+            if (!best || top.p > best.p) best = top;
+        }
+    }
+    chances.sort((a, b) => b - a);
+    let value = 0;
+    chances.slice(0, OPTION_WEIGHTS.length).forEach((p, i) => { value += OPTION_WEIGHTS[i] * p; });
+    return { value, best };
+}
+
+// What making a pot is worth against the position it leaves (a made ball
+// plus the chances that follow).
+const LEAVE_WEIGHT = 1;
+
+/** A pot's worth: its make chance times the ball plus what the leave offers. */
+export function shotValue(p, leave){
+    return p * (1 + LEAVE_WEIGHT * leave);
+}

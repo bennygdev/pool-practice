@@ -5,6 +5,7 @@ import { ParallelAim } from '../assist/ParallelAim.js';
 import { ShotAdvisor } from '../assist/ShotAdvisor.js';
 import { ShotCoach } from '../assist/ShotCoach.js';
 import { PositionSearch } from '../assist/PositionSearch.js';
+import { LEAVE_JUDGE } from '../assist/ShotOdds.js';
 import { FreeCam } from '../ui/FreeCam.js';
 import { SpinControl } from '../ui/SpinControl.js';
 import { CueStick } from '../ui/CueStick.js';
@@ -460,10 +461,11 @@ class GameState {
     startPositionAssist(shot){
         if (this.positionSearch && !this.positionSearch.done) return;
         const ctx = this.adviceContext();
-        // Plan strokes the player's stick can play (any tip with no stick).
+        // Plan strokes the player's stick can play (any tip with no stick),
+        // and leaves by the make chances they offer, as the pro AI does.
         const elev = this.cueStick.enabled ? this.cueStick.userElev : null;
         this.positionSearch = new PositionSearch(this.game, shot, ctx.nextFor(shot.ball), ctx.rules,
-                                                 PositionSearch.FULL, elev);
+                                                 PositionSearch.FULL, elev, LEAVE_JUDGE);
         this.ui.log(`Working out the position on the ${shot.ball.id}…`);
     }
 

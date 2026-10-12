@@ -46,7 +46,7 @@ node --test test/rules.test.mjs
 | --- | --- |
 | `js/game` | game loop, state, input, cameras, aiming, ball setup, lesson mode |
 | `js/physics` | balls, cue strike and spin, cue reach (what the stick can hit past rails and balls), cloth and collision models, table, shadow simulation, tuning constants |
-| `js/assist` | aim assist, shot advisor, position search, ghost ball, parallel aim |
+| `js/assist` | aim assist, shot advisor, position search, shot odds (make chances for the pro AI), ghost ball, parallel aim |
 | `js/match` | match flow, rules, AI player |
 | `js/ui` | HUD, power bar, spin pad, cue stick, free camera, templates |
 | `js/audio` | sound |
