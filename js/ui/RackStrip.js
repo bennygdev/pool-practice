@@ -50,7 +50,6 @@ class RackStrip {
     }
 
     /** The ball row, hidden during the lag. */
-
     showBalls(on){ this.strip.classList.toggle('hide', !on); }
 
     show(){ this.root.classList.remove('hide'); }

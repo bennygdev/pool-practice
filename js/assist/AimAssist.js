@@ -1,15 +1,12 @@
-import * as THREE from '../../libs/three137/three.module.js';
 import { Ball } from '../physics/Ball.js';
 import { Table } from '../physics/Table.js';
 import { simulateShot } from '../physics/ShadowSim.js';
-import { MAX_IMPULSE, RAIL_X, RAIL_Z } from '../physics/tuning.js';
+import { MAX_IMPULSE, POT_SPARE, RAIL_X, RAIL_Z } from '../physics/tuning.js';
 import { throwDeg } from '../physics/Cloth.js';
-import { stunSpeedFor, stunRun, contactFor, strengthFor, bankOut, rollSpeedFor } from '../physics/ClothPath.js';
+import { stunSpeedFor, contactFor, strengthFor } from '../physics/ClothPath.js';
+import { evaluateBank } from './BankShots.js';
 
 const D = Ball.RADIUS * 2; // ball diameter
-// Base pot pace: the object ball arrives with half a metre of roll to spare
-// (~0.3 m/s at the hole).
-const POT_SPARE = 0.5;
 // The A key's pace: a natural stroke, with the object ball rolling on well
 // past the pocket, firmer on billiards' wide pockets. The AI, coach and
 // position search keep POT_SPARE as their base pace.
@@ -26,16 +23,12 @@ function contactSpeed(dOb, cut, spare = POT_SPARE){
 
 /**
  * Finds the best pot from the current position with ghost-ball geometry,
- * falling back to rail shots and one-cushion banks, and draws shots and
- * coach advice on the table.
+ * falling back to rail shots and one-cushion banks (BankShots), and checks
+ * the A key's pick on the table's own physics. ShotLines draws the result.
  */
 class AimAssist {
     constructor(game){
         this.game = game;
-
-        this.group = new THREE.Group();
-        this.group.visible = false;
-        game.scene.add(this.group);
 
         // dir = unit vector pointing from the table into the pocket mouth.
         // A shot is only makeable if the object ball approaches roughly
@@ -260,110 +253,6 @@ class AimAssist {
         return best;
     }
 
-    /** Where a ball leaving A at `v` with topspin `wR` must meet `cushion`
-        for its rebound to run through T. It may still be sliding at the
-        cushion (a stunned ball comes off narrower than a rolling one), and it
-        slides off it, so its roll runs along a line set back by the curve
-        (H + offset). Returns the hit point H, that line's start `from`, the
-        in and out directions, the speed off the rail and both legs, or null.
-        Straight in comes straight back; a glancing hit runs on past T. The
-        answer lies between, so it bisects on which side of T the rebound
-        passes. */
-    solveBank(A, T, cushion, v, wR){
-        const n = cushion.n;
-        const at = s => cushion.axis === 'z' ? { x: s, z: cushion.v } : { x: cushion.v, z: s };
-        const inside = p => cushion.axis === 'z' ? (p.z - cushion.v) * n.z : (p.x - cushion.v) * n.x;
-        if (inside(A) <= 0 || inside(T) <= 0) return null;
-
-        const along = cushion.axis === 'z' ? 'x' : 'z';
-        const trial = s => {
-            const H = at(s);
-            let ux = H.x - A.x, uz = H.z - A.z;
-            const tC = Math.hypot(ux, uz);
-            if (tC < 1e-6) return null;
-            ux /= tC; uz /= tC;
-            const reb = bankOut({ x: ux, z: uz }, v, wR, tC, n);
-            if (!reb) return null;
-            const from = { x: H.x + reb.offset.x, z: H.z + reb.offset.z };
-            const dx = T.x - from.x, dz = T.z - from.z;
-            return { H, from, u: { x: ux, z: uz }, out: reb.dir, speed: reb.speed, tC,
-                     leg: Math.hypot(dx, dz), miss: reb.dir.x * dz - reb.dir.z * dx };
-        };
-
-        let lo = A[along], hi = T[along];
-        let fLo = trial(lo);
-        const fHi = trial(hi);
-        if (!fLo || !fHi || Math.sign(fLo.miss) === Math.sign(fHi.miss)) return null;
-        let best = fLo;
-        for (let i = 0; i < 40; i++){
-            const mid = (lo + hi) / 2;
-            const f = trial(mid);
-            if (!f) return null;
-            best = f;
-            if (Math.sign(f.miss) === Math.sign(fLo.miss)){ lo = mid; fLo = f; } else hi = mid;
-        }
-        return best;
-    }
-
-    /** The object-ball speed off the hit that, through this bank, still
-        rolls `run` metres after the rail. */
-    bankPace(bank, cushion, run){
-        const need = rollSpeedFor(run);
-        let lo = 0.05, hi = 12;
-        for (let i = 0; i < 30; i++){
-            const mid = (lo + hi) / 2;
-            const reb = bankOut(bank.u, mid, 0, bank.tC, cushion.n);
-            if (!reb || reb.speed < need) lo = mid; else hi = mid;
-        }
-        return hi;
-    }
-
-    /** One-cushion bank: the line and the pace are solved together, since
-        the pace moves the rebound (a firm ball is still sliding when it
-        meets the cushion). */
-    evaluateBank(ball, pocket, cushion, cue){
-        const C = { x: ball.mesh.position.x, z: ball.mesh.position.z };
-        let P = { x: pocket.x, z: pocket.z }, vOb = 4, bank = null;
-        for (let pass = 0; pass < 4; pass++){
-            bank = this.solveBank(C, P, cushion, vOb, 0);
-            if (!bank) return null;
-            P = this.pocketTarget(pocket, bank.from);
-            // Pace backwards: roll to spare past the pocket after the curve.
-            vOb = this.bankPace(bank, cushion, bank.leg + POT_SPARE);
-        }
-        bank = this.solveBank(C, P, cushion, vOb, 0);
-        if (!bank) return null;
-        const { H, from, u, out, tC, leg } = bank;
-        if (tC <= 0.02) return null;
-
-        // Cushion contact must be on the rail, not in a pocket mouth
-        if (cushion.axis === 'z' && (Math.abs(H.x) > Table.LENGTH / 2 - 0.1 || Math.abs(H.x) < 0.12)) return null;
-        if (cushion.axis === 'x' && Math.abs(H.z) > Table.WIDTH / 2 - 0.1) return null;
-
-        // As a straight run, the pace this bank needs from the object ball.
-        const paceRun = stunRun(vOb) - POT_SPARE;
-        const result = this.evaluateDirectLike(ball, u, cue, paceRun);
-        if (!result) return null;
-
-        if (this.sweepBlocked(C, u, tC, [cue, ball])) return null;
-        if (this.sweepBlocked(from, out, leg - 0.02, [cue, ball])) return null;
-
-        const approach = out.x * pocket.dir.x + out.z * pocket.dir.z;
-        if (approach < pocket.minApproach) return null;
-
-        return {
-            ball, pocket,
-            bank: true,
-            aimDir: result.aimDir,
-            cut: result.cut,
-            travel: result.distQG + tC + leg,
-            paceRun,
-            score: 0.2 * approach * result.cut * result.cut / (1 + result.distQG + tC + leg),
-            cuePath: [result.Q, result.G],
-            objectPath: [C, H, P],
-        };
-    }
-
     /** Ghost/cut/clearance math for a wanted object-ball direction `u`. The
         ghost is rotated to cancel collision throw at the contact speed
         estimated from `dOb` (the object ball's run). `minCut` relaxes the cut
@@ -491,7 +380,7 @@ class AimAssist {
             for (const ball of live){
                 for (const pocket of this.pockets){
                     for (const cushion of this.cushions){
-                        const c = this.evaluateBank(ball, pocket, cushion, cue);
+                        const c = evaluateBank(this, ball, pocket, cushion, cue);
                         if (c) banked.push(c);
                     }
                 }
@@ -530,12 +419,10 @@ class AimAssist {
         return best;
     }
 
-    /** Compute the best shot, draw its path on the table, and return it.
-        If targetBall is given, only consider shots on that ball. `natural`:
-        suggest the A key's natural pace rather than the base pace. */
+    /** The A key's shot: the best pot, checked on the table's physics. If
+        targetBall is given, only shots on that ball. `natural`: suggest the
+        A key's natural pace rather than the base pace. */
     recommend(targetBall, natural = false){
-        this.clear();
-
         const balls = targetBall ? [targetBall] : this.game.balls;
         const spare = natural ? HINT_SPARE[this.game.mode] || POT_SPARE : POT_SPARE;
         const list = this.candidates(balls, true, spare);
@@ -544,10 +431,7 @@ class AimAssist {
         // The best pot the table's own physics confirms: the top candidate
         // gets the most tries, the next few a quick check each. If none
         // drops, the top one as estimated.
-        const best = list.slice(0, 4).find((shot, i) => this.verify(shot, i ? 3 : 6)) || list[0];
-        this.drawShot(best);
-
-        return best;
+        return list.slice(0, 4).find((shot, i) => this.verify(shot, i ? 3 : 6)) || list[0];
     }
 
     /** Play `shot` through the table's own physics (as it stands, with the
@@ -620,83 +504,6 @@ class AimAssist {
         if (along <= 0 || perpSq >= D * D) return null;
         const t = along - Math.sqrt(D * D - perpSq);
         return { x: Q.x + dir.x * t, z: Q.z + dir.z * t };
-    }
-
-    drawShot(shot){
-        this.addLine(shot.cuePath, 0xffffff);
-        this.addLine(shot.objectPath, 0x00ff88);
-        this.addGhost(shot.cuePath[1], 0x00ff88);
-
-        // Respect the aiming-lines toggle (T)
-        this.group.visible = this.game.cueball.showTargetLine;
-    }
-
-    /** Draw a coach recommendation: its paths plus soft zones for the
-        predicted resting places. Ignores the aim-line toggle. */
-
-    drawAdvice(advice){
-        this.clear();
-        if (advice.cuePath) this.addLine(advice.cuePath, 0xffffff);
-        if (advice.objectPath) this.addLine(advice.objectPath, 0x00ff88);
-        if (advice.ghost) this.addGhost(advice.ghost, 0x00ff88);
-        // The rest predictions are analytic, so draw them as areas.
-        if (advice.cueRest) this.addZone(advice.cueRest, 0xffcc33);
-        if (advice.objRest) this.addZone(advice.objRest, 0x00ff88);
-        this.group.visible = this.group.children.length > 0;
-    }
-
-    /** Wireframe ball marking a required cue-ball position. */
-    addGhost(p, color){
-        const ghost = new THREE.Mesh(
-            new THREE.SphereGeometry(Ball.RADIUS, 12, 12),
-            new THREE.MeshBasicMaterial({ color, wireframe: true, transparent: true, opacity: 0.4 })
-        );
-        ghost.position.set(p.x, Ball.RADIUS, p.z);
-        this.group.add(ghost);
-    }
-
-    /** A soft disc on the cloth: "the ball should end up around here". */
-    addZone(p, color, radius = 0.16){
-        const disc = new THREE.Mesh(
-            new THREE.CircleGeometry(radius, 24),
-            new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.16,
-                                          depthWrite: false, side: THREE.DoubleSide })
-        );
-        disc.rotation.x = -Math.PI / 2;
-        disc.position.set(p.x, 0.004, p.z);
-        this.group.add(disc);
-
-        const ring = new THREE.Line(
-            new THREE.BufferGeometry().setFromPoints(
-                Array.from({ length: 33 }, (_, i) => {
-                    const a = (i / 32) * Math.PI * 2;
-                    return new THREE.Vector3(p.x + Math.cos(a) * radius, 0.005,
-                                             p.z + Math.sin(a) * radius);
-                })),
-            new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.55 })
-        );
-        this.group.add(ring);
-    }
-
-    setVisible(value){
-        this.group.visible = value && this.group.children.length > 0;
-    }
-
-    addLine(points2D, color){
-        const pts = points2D.map(p => new THREE.Vector3(p.x, Ball.RADIUS, p.z));
-        const geometry = new THREE.BufferGeometry().setFromPoints(pts);
-        const line = new THREE.Line(geometry, new THREE.LineBasicMaterial({ color }));
-        this.group.add(line);
-    }
-
-    clear(){
-        while (this.group.children.length){
-            const child = this.group.children.pop();
-            this.group.remove(child);
-            if (child.geometry) child.geometry.dispose();
-            if (child.material) child.material.dispose();
-        }
-        this.group.visible = false;
     }
 }
 

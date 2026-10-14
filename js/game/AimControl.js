@@ -65,7 +65,6 @@ class AimControl {
     /** Swing the aim onto an absolute yaw (as Game.aimAngle() reports it).
         The orbit target is re-pointed at the cue ball now, not next frame:
         the aim is read against it, so a stale target gives the wrong angle. */
-
     along(theta){
         const gs = this.gs;
         if (gs.cueStick.manualActive){

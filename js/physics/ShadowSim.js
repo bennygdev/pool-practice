@@ -63,7 +63,7 @@ function restore(game, snap){
     cue.forward.copy(c.forward);
     cue.shotDir.copy(c.shotDir);
     cue.firstContactId = c.firstContactId;
-    game.ballHits = [];
+    game.contacts.clear();
 }
 
 /** Where a ball at `p` stops on open cloth, rolling its body's own state out

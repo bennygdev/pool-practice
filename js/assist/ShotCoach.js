@@ -78,7 +78,6 @@ class ShotCoach {
                 : `${name} — so close, a hair off the ${t.pocket.name}`);
         } else {
             // Fuller or thinner, measured against the cue ball's travel.
-
             const cueDir = this.game.cueball.shotDir;
             const pocketDot = t.px * cueDir.x + t.pz * cueDir.z;
             const departDot = c.dir.x * cueDir.x + c.dir.z * cueDir.z;

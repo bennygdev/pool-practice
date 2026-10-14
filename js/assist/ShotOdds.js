@@ -5,8 +5,8 @@ import { squirtAngle } from '../physics/Cloth.js';
 import { playableStroke, strokeComfort } from '../physics/CueReach.js';
 
 /**
- * Make chance ("confidence"): how likely a shooter with a given execution
- * error is to pot a shot, worked out the way the error actually spreads.
+ * Pot chance: how likely a shooter with a given execution error is to pot a
+ * shot, worked out the way the error actually spreads.
  *
  *   1. The cue ball leaves off line by the shooter's aim error (bigger on
  *      firmer strokes, PACE_ERR_GAIN) plus the squirt of a tip that lands a
@@ -166,7 +166,7 @@ function objectPace(vC, cutDeg, run){
  * { p, pLine (goes in if it gets there), pReach, sigmaDeg (σ of the object
  * ball's line), vArr }.
  */
-export function makeChance(shot, profile, { pace = shot.power || 0.3, x = 0, y = 0, elev = 0,
+export function potChance(shot, profile, { pace = shot.power || 0.3, x = 0, y = 0, elev = 0,
                                             mode = 'billiards', errMult = 1, searched = false,
                                             cushionDeg = BANK_SCATTER_PER_POWER * (profile.powerErr || 0),
                                             reliability = BANK_RELIABILITY[searched ? 'searched' : 'planned'] } = {}){
@@ -220,7 +220,7 @@ const OPTION_WEIGHTS = [1, 0.33, 0.15];
 
 /**
  * What the table offers from cue-ball spot `cue` ({x, z}) on `balls`: each
- * ball's best make chance (judged with LEAVE_JUDGE at its natural pace, and
+ * ball's best pot chance (judged with LEAVE_JUDGE at its natural pace, and
  * less when the cue ball is awkward to cue from there), best first, and
  * their weighted sum `value`. Direct and rail pots only: a leave that offers
  * nothing but a bank is a lost position (and banks cost most of the time).
@@ -237,7 +237,7 @@ export function leaveValue(game, balls, cue, judge = LEAVE_JUDGE){
         let top = null;
         for (const shot of assist.candidates([ball], false, undefined, false)){
             const st = playableStroke(game, cue, shot.aimDir, 0, 0, 0);
-            const p = makeChance(shot, judge, { pace: shot.power, y: st.y, elev: st.elev, mode }).p
+            const p = potChance(shot, judge, { pace: shot.power, y: st.y, elev: st.elev, mode }).p
                     * strokeComfort(game, cue, shot.aimDir);
             if (!top || p > top.p) top = { shot, p };
         }
@@ -256,7 +256,7 @@ export function leaveValue(game, balls, cue, judge = LEAVE_JUDGE){
 // plus the chances that follow).
 const LEAVE_WEIGHT = 1;
 
-/** A pot's worth: its make chance times the ball plus what the leave offers. */
+/** A pot's worth: its pot chance times the ball plus what the leave offers. */
 export function shotValue(p, leave){
     return p * (1 + LEAVE_WEIGHT * leave);
 }

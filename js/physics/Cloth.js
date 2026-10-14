@@ -1,7 +1,7 @@
 import {
     CLOTH_MU_S, CLOTH_MU_R, CLOTH_SPIN_DECEL, BALL_E, BALL_MU_A, BALL_MU_B, BALL_MU_C,
     MAX_TIP, TIP_ETA, CUE_MASS_RATIO, END_MASS_RATIO, STROKE_K, STROKE_GAIN, STROKE_SOFT, STROKE_SOFT_P,
-    MAX_IMPULSE,
+    MAX_IMPULSE, BALL_RADIUS,
 } from './tuning.js';
 
 /**
@@ -11,7 +11,7 @@ import {
  * roll / spin model).
  */
 
-const R = 0.05715 / 2;
+const R = BALL_RADIUS;
 const G = 9.81;
 
 /** One substep of cloth friction on a ball touching the bed, exact for any

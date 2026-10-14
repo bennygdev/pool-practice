@@ -389,7 +389,6 @@ class CueStick {
         this.stick.position.set(cx, cy, surf + this.tipGap + this.pull);
 
         // Elevation needed from that contact (never above max(slider, cap)).
-
         const need = elevationFor(constraints, cy);
         this.blockedBy = need.blockedBy;
         this.minElev = need.elev;

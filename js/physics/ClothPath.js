@@ -1,4 +1,4 @@
-import { CLOTH_MU_S, CLOTH_MU_R, CLOTH_SPIN_DECEL, BALL_E, MAX_IMPULSE, RAIL_X, RAIL_Z } from './tuning.js';
+import { CLOTH_MU_S, CLOTH_MU_R, CLOTH_SPIN_DECEL, BALL_E, BALL_RADIUS, MAX_IMPULSE, RAIL_X, RAIL_Z } from './tuning.js';
 import { strike } from './Cloth.js';
 import { cushionBounce } from './Cushion.js';
 
@@ -8,7 +8,7 @@ import { cushionBounce } from './Cushion.js';
  * The aim assist, coach and AI plan with these.
  */
 
-const R = 0.05715 / 2;
+const R = BALL_RADIUS;
 const G = 9.81;
 const AS = CLOTH_MU_S * G;   // sliding deceleration
 const AR = CLOTH_MU_R * G;   // rolling deceleration

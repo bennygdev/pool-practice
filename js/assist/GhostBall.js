@@ -113,7 +113,6 @@ class GhostBall {
     }
 
     /** Take the mark down; the meshes are kept for the next press. */
-
     clear(){
         this.group.visible = false;
         this.anchor = null;

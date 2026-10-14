@@ -118,8 +118,8 @@ class Table {
         this.createBodies(mode);
     }
 
-    /** The bed: the main slab (as it has always been) plus convex pieces
-        for the ends, chamfered off level with each corner pocket's fall. */
+    /** The bed: a main slab plus convex pieces for the ends, chamfered off
+        level with each corner pocket's fall. */
     createFelt(){
         const halfL = Table.LENGTH / 2, halfW = Table.WIDTH / 2;
         const t = BED_THICKNESS / 2;

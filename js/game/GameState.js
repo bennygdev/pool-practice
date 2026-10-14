@@ -1,11 +1,10 @@
 import { GameUI } from '../ui/GameUI.js';
 import { AimAssist } from '../assist/AimAssist.js';
+import { ShotLines } from '../assist/ShotLines.js';
 import { GhostBall } from '../assist/GhostBall.js';
 import { ParallelAim } from '../assist/ParallelAim.js';
 import { ShotAdvisor } from '../assist/ShotAdvisor.js';
 import { ShotCoach } from '../assist/ShotCoach.js';
-import { PositionSearch } from '../assist/PositionSearch.js';
-import { LEAVE_JUDGE } from '../assist/ShotOdds.js';
 import { FreeCam } from '../ui/FreeCam.js';
 import { SpinControl } from '../ui/SpinControl.js';
 import { CueStick } from '../ui/CueStick.js';
@@ -20,6 +19,7 @@ import { Table } from '../physics/Table.js';
 import { MAX_IMPULSE, BREAK_SCALE } from '../physics/tuning.js';
 import { trackAction } from '../tracker.js';
 import { AimControl } from './AimControl.js';
+import { AimHelp } from './AimHelp.js';
 import { BallSetup } from './BallSetup.js';
 import { CameraModes } from './CameraModes.js';
 import { Input } from './Input.js';
@@ -27,14 +27,15 @@ import { LessonMode } from './LessonMode.js';
 
 /**
  * The game around the table: menu, practice and match modes, racking, taking
- * the shot, pot handling and the per-frame update. Aim, cameras, ball setup,
- * lesson mode and the coach live in their own modules.
+ * the shot, pot handling and the per-frame update. Aim, the A and G keys,
+ * cameras, ball setup, lesson mode and the coach live in their own modules.
  */
 class GameState {
     constructor(game){
         this.game = game;
         this.ui = new GameUI();
         this.aimAssist = new AimAssist(game);
+        this.shotLines = new ShotLines(game);
         this.ghostBall = new GhostBall(game);
         this.parallelAim = new ParallelAim(game);
         // Before MatchManager, whose AI uses it.
@@ -60,8 +61,6 @@ class GameState {
         this.breakPending = false;
         // Timed break: the break's bar becomes a needle over scoring zones.
         this.timedBreak = false;
-        // The 9-ball A-key search in progress.
-        this.positionSearch = null;
 
         this.aiBreakMeter = new AIBreakMeter(this.ui.strengthBar);
         this.shotCoach = new ShotCoach(game, this.aimAssist, this.ui);
@@ -70,6 +69,7 @@ class GameState {
         this.ballSetup = new BallSetup(this);
         this.cameras = new CameraModes(this);
         this.aim = new AimControl(this);
+        this.aimHelp = new AimHelp(this);
         this.input = new Input(this);
     }
 
@@ -186,7 +186,7 @@ class GameState {
 
     setTargetLine(value){
         this.game.cueball.showTargetLine = value;
-        this.aimAssist.setVisible(value);
+        this.shotLines.setVisible(value);
         const chk = document.getElementById('objLineChk');
         if (chk.checked !== value) chk.checked = value;
         this.ui.log(`Object-ball line ${value ? 'on' : 'off'}`);
@@ -207,7 +207,7 @@ class GameState {
     /** Switch table type, keeping the practice button and menu picker in sync. */
     setTableMode(mode){
         this.game.setMode(mode);
-        this.aimAssist.clear();
+        this.shotLines.clear();
         document.getElementById('modeBtn').textContent = mode === 'snooker' ? 'Heyball' : 'Billiards';
         document.getElementById('tableSnookerBtn').classList.toggle('active', mode === 'snooker');
         document.getElementById('tableBilliardsBtn').classList.toggle('active', mode === 'billiards');
@@ -244,7 +244,7 @@ class GameState {
         this.refreshStrip();
         this.ui.strengthBar.hint = null;
         this.spinControl.setSpin(0, 0);
-        this.aimAssist.clear();
+        this.shotLines.clear();
         // The browser may restore the checkboxes unticked after a reload.
         this.setGuideLine(document.getElementById('cueLineChk').checked);
         this.setTargetLine(document.getElementById('objLineChk').checked);
@@ -313,7 +313,7 @@ class GameState {
         this.rules = null;
         this.refreshStrip();
         this.lesson.recapture();
-        this.aimAssist.clear();
+        this.shotLines.clear();
         if (this.placeMode) this.ballSetup.refreshCatalog();
         this.ui.log('Table cleared');
     }
@@ -327,7 +327,7 @@ class GameState {
         this.matchManager.abort();
         this.cancelCharge();
         this.coachPanel.hide();
-        this.aimAssist.clear();
+        this.shotLines.clear();
         this.shotCoach.reset();
         this.rules = null;
         this.strip.hide();
@@ -370,25 +370,7 @@ class GameState {
         if (this.placeMode) this.ballSetup.refreshCatalog();
     }
 
-    /* ---------- Aiming aids ---------- */
-
-    /** Flash the ghost ball for the pot being lined up (pocket read from the
-        aim). With no pot, the button flashes red. */
-    showGhostBall(){
-        const btn = document.getElementById('ghostBtn');
-        const deny = () => {
-            btn.classList.remove('deny');
-            void btn.offsetWidth; // restart the animation
-            btn.classList.add('deny');
-        };
-        if (!this.canShoot) return deny();
-        const ball = this.aim.aimedBall();
-        if (!ball) return deny();
-        const angle = this.game.aimAngle();
-        const shot = this.aimAssist.findIntended(ball, { x: -Math.sin(angle), z: -Math.cos(angle) });
-        if (!shot) return deny();
-        this.ghostBall.show(shot);
-    }
+    /* ---------- Legal balls ---------- */
 
     /** Legal balls for the shooter and the opponent, so suggestions respect
         the foul rules. */
@@ -430,72 +412,6 @@ class GameState {
         return balls.filter(b => ids.includes(b.id));
     }
 
-    /** A key: the best pot on the aimed ball, with the aim snapped onto it.
-        In 9-ball it also searches for the tip and pace that leave the next
-        ball. */
-    recommendShot(){
-        if (!this.canShoot) return;
-        const ball = this.aim.aimedBall();
-        if (!ball) return;
-
-        // 9-ball's search picks its own pace for position from the base pace.
-        const rules = this.matchManager.active ? this.matchManager.rules : this.rules;
-        const nine = !!rules && rules.id === '9ball';
-        const shot = this.aimAssist.recommend(ball, !nine);
-        if (!shot){
-            this.ui.log(`No pot for the ${ball.id} ball, not even a bank — aim near another ball`);
-            return;
-        }
-
-        if (nine){
-            this.startPositionAssist(shot);
-            return;
-        }
-
-        this.aim.along(Math.atan2(-shot.aimDir.x, -shot.aimDir.z));
-        this.ui.strengthBar.hint = shot.power;
-        this.ui.log(`${shot.label} — cut ${shot.cutDeg}°, power ~${Math.round(shot.power * 100)}%`);
-    }
-
-    /** Start the 9-ball search; a repeat press while it runs is ignored. */
-    startPositionAssist(shot){
-        if (this.positionSearch && !this.positionSearch.done) return;
-        const ctx = this.adviceContext();
-        // Plan strokes the player's stick can play (any tip with no stick),
-        // and leaves by the make chances they offer, as the pro AI does.
-        const elev = this.cueStick.enabled ? this.cueStick.userElev : null;
-        this.positionSearch = new PositionSearch(this.game, shot, ctx.nextFor(shot.ball), ctx.rules,
-                                                 PositionSearch.FULL, elev, LEAVE_JUDGE);
-        this.ui.log(`Working out the position on the ${shot.ball.id}…`);
-    }
-
-    /** Apply the search's answer: aim, tip and pace. Falls back to the plain
-        pot at centre ball. */
-    finishPositionAssist(){
-        const s = this.positionSearch;
-        this.positionSearch = null;
-        const best = s.best;
-        if (!best){
-            const shot = s.shot;
-            this.aim.along(Math.atan2(-shot.aimDir.x, -shot.aimDir.z));
-            this.spinControl.setSpin(0, 0);
-            this.ui.strengthBar.hint = shot.power;
-            this.ui.log(`${shot.label} — cut ${shot.cutDeg}°, power ~${Math.round(shot.power * 100)}%, centre ball (no position found)`);
-            return;
-        }
-        this.aim.along(Math.atan2(-best.aimDir.x, -best.aimDir.z));
-        this.spinControl.setSpin(best.x, best.y);
-        this.ui.strengthBar.hint = best.power;
-        // Finalists were re-run a tenth softer and harder; flag a pace that
-        // only works on the number.
-        const fragile = v => typeof v === 'number' && v <= -0.29;
-        const pace = fragile(best.soft) && fragile(best.hard) ? ' — pace-critical, hit the tick'
-                   : fragile(best.hard) ? ' — no harder than the tick'
-                   : fragile(best.soft) ? ' — no softer than the tick' : '';
-        this.ui.log(`${best.label} — cut ${best.cutDeg}°, power ~${Math.round(best.power * 100)}%, ` +
-                    this.advisor.tipLabel(best.x, best.y) + pace);
-    }
-
     /* ---------- The shot ---------- */
 
     startCharge(){
@@ -532,7 +448,7 @@ class GameState {
     /** Strike the cue ball, directly or at the end of the cue stick's stroke. */
     fireShot(strength, elevation = 0){
         this.coachPanel.hide();
-        this.aimAssist.clear();
+        this.shotLines.clear();
         this.ghostBall.clear();
         this.parallelAim.hide(); // hidden, not switched off
         this.breakPending = false;
@@ -607,12 +523,7 @@ class GameState {
     /* ---------- Per frame ---------- */
 
     update(dt){
-        // 9-ball A key: one shadow run per frame. A shot cancels it.
-        if (this.positionSearch){
-            if (!this.canShoot) this.positionSearch = null;
-            else if (!this.positionSearch.done) this.positionSearch.step();
-            else this.finishPositionAssist();
-        }
+        this.aimHelp.update();
         // Set the bar's range before anything reads it. The AI's meter owns
         // the bar while it is up.
         if (!this.charging && !this.aiBreakMeter.active){
@@ -622,7 +533,6 @@ class GameState {
         }
         this.ui.update(dt);
         // After the bar moves, so the AI sees its lock this frame.
-
         this.aiBreakMeter.update();
         this.cueStick.update(dt);
         if (this.state === 'playing') this.shotCoach.update();

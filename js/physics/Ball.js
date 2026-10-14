@@ -2,13 +2,19 @@ import * as THREE from '../../libs/three137/three.module.js';
 import * as CANNON from '../../libs/cannon-es.js';
 import { cushionBounce } from './Cushion.js';
 import { clothStep } from './Cloth.js';
+import { BALL_RADIUS, BALL_MASS } from './tuning.js';
 
-class Ball{
-    static RADIUS = 0.05715 / 2;
-    static MASS = 0.17;
-    static MATERIAL = new CANNON.Material("ballMaterial");
+/**
+ * A ball on the table: its mesh and its cannon body, the cloth and cushion
+ * physics it runs each substep, and pocketing. WhiteBall adds the cue ball's
+ * strike and aiming guides.
+ */
+class Ball {
+    static RADIUS = BALL_RADIUS;
+    static MASS = BALL_MASS;
+    static MATERIAL = new CANNON.Material('ballMaterial');
 
-    constructor(game, x, z, id=0) {
+    constructor(game, x, z, id = 0) {
         this.id = id;
 
         this.startPosition = new THREE.Vector3(x, Ball.RADIUS, z);
@@ -26,7 +32,7 @@ class Ball{
 
         this.rigidBody.addEventListener('collide', (e) => {
             if (e.body.rail) this.recordCushionHit(e);
-            else if (e.body.material === Ball.MATERIAL) this.game.recordBallHit(this, e);
+            else if (e.body.material === Ball.MATERIAL) this.game.contacts.record(this, e);
             this.game.onBallCollide(this, e);
         });
     }
@@ -58,11 +64,11 @@ class Ball{
         this.game.pottedBalls?.remove(this);
         this.rigidBody.velocity = new CANNON.Vec3(0);
         this.rigidBody.angularVelocity = new CANNON.Vec3(0);
-        this.rigidBody.position.copy( this.startPosition );
+        this.rigidBody.position.copy(this.startPosition);
         this.world.removeBody(this.rigidBody);
         this.world.addBody(this.rigidBody);
-        this.mesh.position.copy( this.startPosition );
-        this.mesh.rotation.set(0,0,0);
+        this.mesh.position.copy(this.startPosition);
+        this.mesh.rotation.set(0, 0, 0);
         this.mesh.visible = true;
         this.fallen = false;
         this.onTable = true;
@@ -115,15 +121,15 @@ class Ball{
         // shadow simulation the ball just goes (its snapshot restores it).
         const shown = !this.game.simEvents && this.game.pottedBalls?.add(this, from);
         if (!shown) this.mesh.visible = false;
-        this.game.updateUI({event: 'balldrop', id: this.id } );
+        this.game.onPocketed({ event: 'balldrop', id: this.id });
     }
 
-    createBody(x,y,z) {
+    createBody(x, y, z) {
         const body = new CANNON.Body({
             mass: Ball.MASS, // kg
-            position: new CANNON.Vec3(x,y,z), // m
+            position: new CANNON.Vec3(x, y, z), // m
             shape: new CANNON.Sphere(Ball.RADIUS),
-            material: Ball.MATERIAL
+            material: Ball.MATERIAL,
         });
 
         // No engine drag: the cloth model brakes the ball (stepPhysics).

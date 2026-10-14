@@ -161,7 +161,7 @@ class BallSetup {
         gs.rules = null;
         gs.refreshStrip();
         gs.spinControl.setSpin(0, 0);
-        gs.aimAssist.clear();
+        gs.shotLines.clear();
         gs.lesson.recapture();
         this.closeTemplates();
         gs.ui.log(`Template: ${t.name}${gs.lesson.active ? ' — lesson mode on' : ''}`);

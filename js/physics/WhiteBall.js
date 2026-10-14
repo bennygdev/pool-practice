@@ -131,6 +131,8 @@ class WhiteBall extends Ball {
         }
         const D = Ball.RADIUS * 2;
         const hit = this.sweepFirst(dx, dz);
+        // Cushions and hole walls, once the table is built.
+        const edges = this.game.tableScene.edges;
 
         if (hit){
             this.guideLine.scale.z = hit.t;
@@ -160,10 +162,10 @@ class WhiteBall extends Ball {
                 this.targetLine.rotation.y = Math.atan2(-ux, -uz);
 
                 let len = 1.0;
-                if (this.game.edges){
+                if (edges){
                     this.tmpVec.set(ux, 0, uz);
                     this.raycaster.set(this.targetLine.position, this.tmpVec);
-                    const hits = this.raycaster.intersectObject(this.game.edges);
+                    const hits = this.raycaster.intersectObject(edges);
                     if (hits.length > 0) len = hits[0].distance;
                 }
                 this.targetLine.scale.z = len;
@@ -173,9 +175,9 @@ class WhiteBall extends Ball {
                 this.targetLine.visible = false;
             }
         } else {
-            if (this.game.edges){
+            if (edges){
                 this.raycaster.set(origin, this.tmpVec.set(dx, 0, dz));
-                const hits = this.raycaster.intersectObject(this.game.edges);
+                const hits = this.raycaster.intersectObject(edges);
                 if (hits.length > 0) this.guideLine.scale.z = hits[0].distance;
             }
             this.dot.visible = false;
@@ -214,7 +216,7 @@ class WhiteBall extends Ball {
         this.rigidBody.velocity = new CANNON.Vec3(0);
         this.rigidBody.angularVelocity = new CANNON.Vec3(0);
         this.rigidBody.position.copy(this.startPosition);
-        this.game.updateUI({ event: 'whitedrop' });
+        this.game.onPocketed({ event: 'whitedrop' });
     }
 }
 

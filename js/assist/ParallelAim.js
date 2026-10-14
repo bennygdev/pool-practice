@@ -211,7 +211,6 @@ class ParallelAim {
 
     /** What the dots depend on: ball, pocket and both positions, in
         half-millimetre buckets. */
-
     signatureFor(shot){
         const q = this.game.cueball.mesh.position;
         const c = shot.ball.mesh.position;

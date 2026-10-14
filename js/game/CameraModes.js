@@ -30,7 +30,7 @@ class CameraModes {
         fly pad. */
     enterCam(mode){
         const gs = this.gs;
-        gs.aimAssist.clear();
+        gs.shotLines.clear();
         this.freeCam.enable(mode);
         // A 9-ball break is placed behind the head string; otherwise anywhere.
         this.freeCam.setBounds(gs.matchManager.placementBounds());
@@ -156,7 +156,6 @@ class CameraModes {
             } else if (this.freeCam.enabled){
                 this.exitCam();
                 // Hand the stick's aim back to the camera.
-
                 gs.aim.along(cs.aimAngle);
                 this.refreshButtons();
             }

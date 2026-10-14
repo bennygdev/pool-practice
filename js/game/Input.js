@@ -53,7 +53,7 @@ class Input {
         on('cueBtn', () => gs.toggleCueMode());
         on('freecamBtn', () => gs.cameras.toggleFreeCam());
         on('placeBallBtn', () => gs.cameras.togglePlaceCam());
-        on('ghostBtn', () => gs.showGhostBall());
+        on('ghostBtn', () => gs.aimHelp.showGhostBall());
         on('parallelBtn', () => gs.toggleParallelAim());
 
         // Cue settings drawer, collapsed on phones.
@@ -77,7 +77,7 @@ class Input {
 
         // Touch pads: held aim/tilt nudges repeat, plus the free camera's fly pad.
         on('lineBtn', () => gs.toggleAimLine());
-        on('recommendBtn', () => gs.recommendShot());
+        on('recommendBtn', () => gs.aimHelp.recommend());
         on('cancelBtn', () => gs.cancelCharge());
         this.holdRepeat('aimLeftBtn', () => gs.aim.nudge(1, false));
         this.holdRepeat('aimRightBtn', () => gs.aim.nudge(-1, false));
@@ -162,9 +162,9 @@ class Input {
             case 'ArrowDown':  e.preventDefault(); gs.aim.tilt(-1, e.shiftKey); break;
             case 'KeyT': gs.toggleAimLine(); break;
             case 'KeyC': gs.toggleCueMode(); break;
-            case 'KeyA': gs.recommendShot(); break;
+            case 'KeyA': gs.aimHelp.recommend(); break;
             case 'KeyK': gs.coachPanel.toggle(); break;
-            case 'KeyG': gs.showGhostBall(); break;
+            case 'KeyG': gs.aimHelp.showGhostBall(); break;
             case 'KeyV': gs.toggleParallelAim(); break;
             case 'KeyL': gs.lesson.toggle(); break;
             case 'KeyB': gs.toggleTimedBreak(); break;
@@ -192,7 +192,6 @@ class Input {
 
         // With the cue stick, its drag is the trigger, except on a timed break
         // where the power comes from the meter.
-
         if (gs.cueStick.enabled && !gs.timedBreakArmed) return;
 
         this.pointer.set((e.clientX / window.innerWidth) * 2 - 1, -(e.clientY / window.innerHeight) * 2 + 1);

@@ -19,5 +19,4 @@ function send(event){
 export function trackVisit(){ send('visit'); }
 
 /** A game action: 'practice' or 'match'. */
-
 export function trackAction(event){ send(event); }

@@ -68,7 +68,7 @@ class LessonMode {
             gs.ballsOnTable.push(b.id);
         }
         gs.spinControl.setSpin(0, 0);
-        gs.aimAssist.clear();
+        gs.shotLines.clear();
         gs.shotCoach.reset();
         // Undo a "cleared" banner if the rewound shot had emptied the rack.
         if (gs.state === 'cleared'){ gs.state = 'playing'; gs.ui.hideMessage(); }

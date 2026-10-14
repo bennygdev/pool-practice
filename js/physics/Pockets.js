@@ -40,8 +40,8 @@ const rotate = (p, ang) => {
     return { x: p.x * c - p.z * s, z: p.x * s + p.z * c };
 };
 
-/** The six pocket frames, in the order Table has always used: the two -z
-    corners, the two middles, then the two +z corners. Each jaw names the
+/** The six pocket frames, in Table's order: the two -z corners, the two
+    middles, then the two +z corners. Each jaw names the
     rail it ends, its nose direction `t` (toward the pocket), the nose
     normal `n` (into the cushion) and `p`, the lateral unit from the axis
     toward that jaw. */

@@ -1,6 +1,12 @@
 // Tuned constants shared by the physics, aim assist, coach and AI, kept in one
 // place so the predictions always match the table.
 
+/* ---------- Ball ---------- */
+
+// A pool ball: 57.15 mm across, 170 g.
+export const BALL_RADIUS = 0.05715 / 2;
+export const BALL_MASS = 0.17;
+
 /* ---------- Stroke ---------- */
 
 // Impulse (N·s) of a 100% shot: a centre ball leaves at ~5.5 m/s (the power
@@ -9,7 +15,14 @@ export const MAX_IMPULSE = 1.5;
 // Extra power allowed on the break (150%: ~8.2 m/s).
 export const BREAK_SCALE = 1.5;
 
-/* ---------- Ball, cloth and cue (Cloth.js) ---------- */
+/* ---------- Pot pace ---------- */
+
+// Base pace of a pot: the object ball arrives with half a metre of roll to
+// spare (~0.3 m/s at the hole). The aim assist, banks, coach, AI and position
+// search all start from it.
+export const POT_SPARE = 0.5;
+
+/* ---------- Cloth, ball impacts and cue (Cloth.js) ---------- */
 
 // Ball on cloth (Dr. Dave's typical values; pooltool's defaults).
 export const CLOTH_MU_S = 0.2;     // sliding friction
@@ -33,10 +46,9 @@ export const CUE_MASS_RATIO = 6 / 19;
 export const END_MASS_RATIO = 22;
 // Stick speed per N·s of shot impulse: a centre-ball hit would leave at
 // strength / m. The power bar then scales it by STROKE_GAIN, plus a little
-// more for touch shots, so a centre ball travels as far per % as the game's
-// earlier physics did from 5% to 70% (measured with rails). Harder shots run
-// up to ~20% further, so a 200% break reaches a real 11 m/s.
-export const STROKE_K = 1 / (0.17 * 1.2737);
+// more for touch shots (distance per % fitted from 5% to 70%, with rails).
+// Harder shots run up to ~20% further, so a 200% break reaches a real 11 m/s.
+export const STROKE_K = 1 / (BALL_MASS * 1.2737);
 export const STROKE_GAIN = 0.62;
 export const STROKE_SOFT = 0.15;
 export const STROKE_SOFT_P = 0.08;
@@ -57,11 +69,10 @@ export const CUSHION_NOSE = 1.27;  // nose height over R (WPA: 63.5% of the ball
 // size, 100 x 50 in. Pockets and balls are built at their own real sizes.
 export const TABLE_LENGTH = 2.54;
 export const TABLE_WIDTH = 1.27;
-const R = 0.05715 / 2;
 // Centre of a ball resting against a cushion: long rails at z = ±RAIL_Z,
 // short rails at x = ±RAIL_X.
-export const RAIL_X = TABLE_LENGTH / 2 - R;
-export const RAIL_Z = TABLE_WIDTH / 2 - R;
+export const RAIL_X = TABLE_LENGTH / 2 - BALL_RADIUS;
+export const RAIL_Z = TABLE_WIDTH / 2 - BALL_RADIUS;
 // Placement bounds: a ball pressed flat against the walls.
 export const WALL_X = RAIL_X - 0.0025;
 export const WALL_Z = RAIL_Z;

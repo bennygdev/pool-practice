@@ -1,6 +1,6 @@
-import { CUSHION_E0, CUSHION_E1, CUSHION_E_SPEED, CUSHION_MU, CUSHION_NOSE } from './tuning.js';
+import { CUSHION_E0, CUSHION_E1, CUSHION_E_SPEED, CUSHION_MU, CUSHION_NOSE, BALL_RADIUS } from './tuning.js';
 
-const R = 0.05715 / 2;
+const R = BALL_RADIUS;
 const SIN_T = CUSHION_NOSE - 1;            // nose height above the centre, over R
 const COS_T = Math.sqrt(1 - SIN_T * SIN_T);
 

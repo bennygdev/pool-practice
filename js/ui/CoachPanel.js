@@ -1,4 +1,5 @@
-import { LAG_PERCENT } from '../match/MatchManager.js';
+import { LAG_PERCENT } from '../match/Lag.js';
+import { advise, spinLabel } from '../assist/CoachAdvice.js';
 
 const lagAdvice = () => [
     'Lag: this one is all pace.',
@@ -45,23 +46,22 @@ class CoachPanel {
             return;
         }
 
-        const advice = gs.advisor.advise(gs.adviceContext());
+        const advice = advise(gs.advisor, gs.adviceContext());
         this.reveal(advice.headline, advice.detail);
         if (advice.confidence) this.chip(CONFIDENCE[advice.confidence], advice.confidence);
         if (advice.power !== undefined) this.chip(`power ~${Math.round(advice.power * 100)}%`);
-        if (advice.spinY) this.chip(gs.advisor.spinLabel(advice.spinY));
+        if (advice.spinY) this.chip(spinLabel(advice.spinY));
 
         // Pots are described, not drawn (that's the A key). Safeties and kicks
         // are about where the balls finish, so those are drawn.
-
-        if (advice.kind === 'pot') gs.aimAssist.clear();
-        else gs.aimAssist.drawAdvice(advice);
+        if (advice.kind === 'pot') gs.shotLines.clear();
+        else gs.shotLines.drawAdvice(advice);
     }
 
     /** The panel with a plain headline and detail and nothing drawn. */
     showText(headline, detail){
         this.reveal(headline, detail);
-        this.gs.aimAssist.clear();
+        this.gs.shotLines.clear();
     }
 
     reveal(headline, detail){
@@ -85,7 +85,7 @@ class CoachPanel {
         this.open = false;
         this.button.classList.remove('active');
         this.gs.ui.hide('coachPanel');
-        this.gs.aimAssist.clear();
+        this.gs.shotLines.clear();
     }
 }
 

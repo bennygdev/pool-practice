@@ -105,7 +105,6 @@ class SpinControl {
         ctx.stroke();
 
         // Shade the unreachable zone below yMin.
-
         if (this.yMin > -0.999) {
             ctx.save();
             ctx.beginPath();

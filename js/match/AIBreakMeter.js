@@ -37,7 +37,6 @@ class AIBreakMeter {
 
     /** Lock the needle on the frame the sweep crosses the AI's number. Must
         run every frame the meter is up, or it compares a stale position. */
-
     update(){
         const m = this.meter;
         if (!m || m.locked) return;

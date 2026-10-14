@@ -148,8 +148,7 @@ class SoundManager {
         src.buffer = buffer;
         src.playbackRate.value = 1 + (Math.random() * 2 - 1) * pitchJitter;
 
-        const f
- = this.voiceFilter[key];
+        const f = this.voiceFilter[key];
         if (f) {
             const bq = this.ctx.createBiquadFilter();
             bq.type = f.type;

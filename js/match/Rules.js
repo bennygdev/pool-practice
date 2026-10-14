@@ -296,7 +296,6 @@ export class EightBallRules {
 
         // WPA: an opponent's ball potted off a legal hit stays down with no
         // foul; only the shooter's own group decides who shoots next.
-
         const own = this.groups[shooter];
         const oppGroup = this.groups[opp];
         const gifted = potted.find(id => groupOf(id) === oppGroup);

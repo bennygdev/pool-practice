@@ -11,27 +11,27 @@ const BREAK_TIMED_SCALE = 2.0;
 // last ~470 ms (good), ~230 ms (great) and ~80 ms (perfect). Power is flat per
 // zone, so a mistimed break is a plain 100%.
 const BREAK_ZONES = [
-	{ name: 'base',    from: 0,      to: 1,      power: 1.00, color: '#3d7fb0', label: '' },
-	{ name: 'good',    from: 0.610,  to: 0.870,  power: 1.35, color: '#e8c22a', label: 'GOOD' },
-	{ name: 'great',   from: 0.675,  to: 0.805,  power: 1.65, color: '#e8802a', label: 'GREAT' },
-	{ name: 'perfect', from: 0.7175, to: 0.7625, power: 2.00, color: '#d63b2f', label: 'PERFECT' },
+    { name: 'base',    from: 0,      to: 1,      power: 1.00, color: '#3d7fb0', label: '' },
+    { name: 'good',    from: 0.610,  to: 0.870,  power: 1.35, color: '#e8c22a', label: 'GOOD' },
+    { name: 'great',   from: 0.675,  to: 0.805,  power: 1.65, color: '#e8802a', label: 'GREAT' },
+    { name: 'perfect', from: 0.7175, to: 0.7625, power: 2.00, color: '#d63b2f', label: 'PERFECT' },
 ];
 
 /** The narrowest zone containing `fraction` (0-1 of the bar). */
 function zoneAt(zones, fraction){
-	for (let i = zones.length - 1; i >= 0; i--){
-		const z = zones[i];
-		if (fraction >= z.from && fraction <= z.to) return z;
-	}
-	return zones[0];
+    for (let i = zones.length - 1; i >= 0; i--){
+        const z = zones[i];
+        if (fraction >= z.from && fraction <= z.to) return z;
+    }
+    return zones[0];
 }
 
 /** A div of class `cls`, appended to `parent`. */
 function part(cls, parent){
-	const el = document.createElement('div');
-	el.className = cls;
-	parent.appendChild(el);
-	return el;
+    const el = document.createElement('div');
+    el.className = cls;
+    parent.appendChild(el);
+    return el;
 }
 
 /**
@@ -39,187 +39,187 @@ function part(cls, parent){
  * charges up and down; stretched past 100% for a break, with a tick where
  * 100% sits; on a timed break a needle sweeping coloured zones.
  */
-class StrengthBar{
-	constructor(){
-		this.domElement = part('power', document.body);
-		const track = part('power-track', this.domElement);
-		this.strengthBar = part('power-fill', track);
-		// Where 100% sits once the scale is stretched for a break.
-		this.fullMark = part('power-full-mark', track);
-		// The pace the A key recommends, set through `hint`.
-		this.hintMark = part('power-hint', track);
-		this._hint = null;
-		// Timed break: the track shows the zones and a needle replaces the fill.
-		this.zoneWrap = part('power-zones', track);
-		this.needle = part('power-needle', track);
-		this._zones = null;
-		// Percent readout: at the soft end a few percent matters.
-		this.readout = part('power-readout', this.domElement);
-		// Names the AI while it plays its break on this bar.
-		this.caption = part('power-caption', this.domElement);
+class StrengthBar {
+    constructor(){
+        this.domElement = part('power', document.body);
+        const track = part('power-track', this.domElement);
+        this.strengthBar = part('power-fill', track);
+        // Where 100% sits once the scale is stretched for a break.
+        this.fullMark = part('power-full-mark', track);
+        // The pace the A key recommends, set through `hint`.
+        this.hintMark = part('power-hint', track);
+        this._hint = null;
+        // Timed break: the track shows the zones and a needle replaces the fill.
+        this.zoneWrap = part('power-zones', track);
+        this.needle = part('power-needle', track);
+        this._zones = null;
+        // Percent readout: at the soft end a few percent matters.
+        this.readout = part('power-readout', this.domElement);
+        // Names the AI while it plays its break on this bar.
+        this.caption = part('power-caption', this.domElement);
 
-		this._strength = 0;
-		this._direction = 1;
-		this._fine = false;
-		// Top of the scale as a fraction of a normal full shot: 1 usually,
-		// BREAK_SCALE while a break is on the table.
-		this._max = 1;
-		// False while the cue stick's drag sets the strength directly.
-		this.auto = true;
-	}
+        this._strength = 0;
+        this._direction = 1;
+        this._fine = false;
+        // Top of the scale as a fraction of a normal full shot: 1 usually,
+        // BREAK_SCALE while a break is on the table.
+        this._max = 1;
+        // False while the cue stick's drag sets the strength directly.
+        this.auto = true;
+    }
 
-	// Time-based charge that ping-pongs between 0 and the top of the scale,
-	// always taking CHARGE_TIME end to end.
-	update(dt = 1/60){
-		if (this.visible && this.auto){
-			let value = this._strength + this._direction * this._max * dt / CHARGE_TIME;
-			if (value >= this._max){
-				value = this._max;
-				this._direction = -1;
-			} else if (value <= 0){
-				value = 0;
-				this._direction = 1;
-			}
-			this.strength = value;
-		}
-	}
+    // Time-based charge that ping-pongs between 0 and the top of the scale,
+    // always taking CHARGE_TIME end to end.
+    update(dt = 1 / 60){
+        if (this.visible && this.auto){
+            let value = this._strength + this._direction * this._max * dt / CHARGE_TIME;
+            if (value >= this._max){
+                value = this._max;
+                this._direction = -1;
+            } else if (value <= 0){
+                value = 0;
+                this._direction = 1;
+            }
+            this.strength = value;
+        }
+    }
 
-	// The shot impulse (N·s) the current fill is worth.
-	get strength(){
-		return this._strength * MAX_IMPULSE;
-	}
+    // The shot impulse (N·s) the current fill is worth.
+    get strength(){
+        return this._strength * MAX_IMPULSE;
+    }
 
-	// Fraction of the current scale, 0-1 (the AI mirrors it during the lag).
-	get progress(){
-		return this._max ? this._strength / this._max : 0;
-	}
+    // Fraction of the current scale, 0-1 (the AI mirrors it during the lag).
+    get progress(){
+        return this._max ? this._strength / this._max : 0;
+    }
 
-	set strength(strength){
-		if (strength<0) strength = 0;
-		if (strength>this._max) strength = this._max;
-		this._strength = strength;
+    set strength(strength){
+        if (strength < 0) strength = 0;
+        if (strength > this._max) strength = this._max;
+        this._strength = strength;
 
-		// Timed mode moves the needle; the readout names the zone it's in.
-		if (this._zones){
-			const f = this.progress;
-			this.needle.style.left = `${f * 100}%`;
-			const z = zoneAt(this._zones, f);
-			const pct = Math.round(z.power * 100);
-			this.readout.textContent = z.label ? `${z.label}  ·  ${pct}%` : `${pct}%`;
-			this.readout.style.color = z.label ? z.color : '#fff';
-			return;
-		}
-		this.readout.style.color = '#fff';
+        // Timed mode moves the needle; the readout names the zone it's in.
+        if (this._zones){
+            const f = this.progress;
+            this.needle.style.left = `${f * 100}%`;
+            const z = zoneAt(this._zones, f);
+            const pct = Math.round(z.power * 100);
+            this.readout.textContent = z.label ? `${z.label}  ·  ${pct}%` : `${pct}%`;
+            this.readout.style.color = z.label ? z.color : '#fff';
+            return;
+        }
+        this.readout.style.color = '#fff';
 
-		const percent = strength*100;
-		this.strengthBar.style.width = `${percent / this._max}%`;
-		// Past 100% (break only) shows red.
-		this.strengthBar.style.background =
-			strength > 1 ? '#c33' : (this._fine ? '#2a8' : '#22a');
-		// One decimal below 10%.
-		const shown = percent < 10 ? percent.toFixed(1) : percent.toFixed(0);
-		const tag = this._fine ? '  ·  fine' : (this._max > 1 ? '  ·  break' : '');
-		this.readout.textContent = `${shown}%${tag}`;
-	}
+        const percent = strength * 100;
+        this.strengthBar.style.width = `${percent / this._max}%`;
+        // Past 100% (break only) shows red.
+        this.strengthBar.style.background =
+            strength > 1 ? '#c33' : (this._fine ? '#2a8' : '#22a');
+        // One decimal below 10%.
+        const shown = percent < 10 ? percent.toFixed(1) : percent.toFixed(0);
+        const tag = this._fine ? '  ·  fine' : (this._max > 1 ? '  ·  break' : '');
+        this.readout.textContent = `${shown}%${tag}`;
+    }
 
-	// Stretch the scale for a break shot (BREAK_SCALE) or put it back to a
-	// normal 100% top end. The 100% tick only appears while stretched.
-	set max(value){
-		if (value === this._max) return;
-		this._max = value;
-		this.fullMark.style.left = `${100 / value}%`;
-		this.fullMark.style.display = !this._zones && value > 1 ? 'block' : 'none';
-		this.paintHint();
-		this.strength = this._strength; // re-clamp and repaint
-	}
+    // Stretch the scale for a break shot (BREAK_SCALE) or put it back to a
+    // normal 100% top end. The 100% tick only appears while stretched.
+    set max(value){
+        if (value === this._max) return;
+        this._max = value;
+        this.fullMark.style.left = `${100 / value}%`;
+        this.fullMark.style.display = !this._zones && value > 1 ? 'block' : 'none';
+        this.paintHint();
+        this.strength = this._strength; // re-clamp and repaint
+    }
 
-	// The recommended pace as a fraction of a normal full shot, or null.
-	set hint(value){
-		this._hint = value;
-		this.paintHint();
-	}
+    // The recommended pace as a fraction of a normal full shot, or null.
+    set hint(value){
+        this._hint = value;
+        this.paintHint();
+    }
 
-	get hint(){
-		return this._hint;
-	}
+    get hint(){
+        return this._hint;
+    }
 
-	paintHint(){
-		const on = this._hint !== null && this._hint !== undefined && !this._zones;
-		this.hintMark.style.display = on ? 'block' : 'none';
-		if (on) this.hintMark.style.left = `${Math.min(100, 100 * this._hint / this._max)}%`;
-	}
+    paintHint(){
+        const on = this._hint !== null && this._hint !== undefined && !this._zones;
+        this.hintMark.style.display = on ? 'block' : 'none';
+        if (on) this.hintMark.style.left = `${Math.min(100, 100 * this._hint / this._max)}%`;
+    }
 
-	// A zone table turns the bar into the timed-break meter; null restores the
-	// fill. Compared by identity because it is set every frame.
-	set zones(list){
-		if ((list || null) === this._zones) return;
-		this._zones = list || null;
-		const on = !!this._zones;
+    // A zone table turns the bar into the timed-break meter; null restores the
+    // fill. Compared by identity because it is set every frame.
+    set zones(list){
+        if ((list || null) === this._zones) return;
+        this._zones = list || null;
+        const on = !!this._zones;
 
-		this.zoneWrap.replaceChildren();
-		this.zoneWrap.style.display = on ? 'block' : 'none';
-		this.needle.style.display = on ? 'block' : 'none';
-		this.strengthBar.style.display = on ? 'none' : 'block';
-		// No 100% tick while the zones show.
-		this.fullMark.style.display = !on && this._max > 1 ? 'block' : 'none';
-		this.paintHint();
+        this.zoneWrap.replaceChildren();
+        this.zoneWrap.style.display = on ? 'block' : 'none';
+        this.needle.style.display = on ? 'block' : 'none';
+        this.strengthBar.style.display = on ? 'none' : 'block';
+        // No 100% tick while the zones show.
+        this.fullMark.style.display = !on && this._max > 1 ? 'block' : 'none';
+        this.paintHint();
 
-		if (on){
-			for (const z of this._zones){
-				const band = part('power-band', this.zoneWrap);
-				band.style.left = `${z.from * 100}%`;
-				band.style.width = `${(z.to - z.from) * 100}%`;
-				band.style.background = z.color;
-			}
-		}
-		this.strength = this._strength; // repaint into the new look
-	}
+        if (on){
+            for (const z of this._zones){
+                const band = part('power-band', this.zoneWrap);
+                band.style.left = `${z.from * 100}%`;
+                band.style.width = `${(z.to - z.from) * 100}%`;
+                band.style.background = z.color;
+            }
+        }
+        this.strength = this._strength; // repaint into the new look
+    }
 
-	get zones(){
-		return this._zones;
-	}
+    get zones(){
+        return this._zones;
+    }
 
-	// The zone under the needle, or null for an ordinary fill.
-	get zone(){
-		return this._zones ? zoneAt(this._zones, this.progress) : null;
-	}
+    // The zone under the needle, or null for an ordinary fill.
+    get zone(){
+        return this._zones ? zoneAt(this._zones, this.progress) : null;
+    }
 
-	// Name the shooter above the bar, or null for your own meter.
-	set owner(name){
-		this.caption.textContent = name ? `${name} BREAK` : '';
-		this.caption.style.display = name ? 'block' : 'none';
-	}
+    // Name the shooter above the bar, or null for your own meter.
+    set owner(name){
+        this.caption.textContent = name ? `${name} BREAK` : '';
+        this.caption.style.display = name ? 'block' : 'none';
+    }
 
-	get max(){
-		return this._max;
-	}
+    get max(){
+        return this._max;
+    }
 
-	// Fine-stroke mode: re-tint the fill and tag the readout.
+    // Fine-stroke mode: re-tint the fill and tag the readout.
 
-	set fine(value){
-		this._fine = !!value;
-		this.strength = this._strength; // repaint the fill and readout
-	}
+    set fine(value){
+        this._fine = !!value;
+        this.strength = this._strength; // repaint the fill and readout
+    }
 
-	get fine(){
-		return this._fine;
-	}
+    get fine(){
+        return this._fine;
+    }
 
-	set visible(value){
-		if (value){
-			if (!this.visible){
-				this.strength = 0; // through the setter, so the readout resets too
-				this._direction = 1;
-			}
-			this.domElement.style.display = 'flex';
-		}else{
-			this.domElement.style.display = 'none';
-		}
-	}
+    set visible(value){
+        if (value){
+            if (!this.visible){
+                this.strength = 0; // through the setter, so the readout resets too
+                this._direction = 1;
+            }
+            this.domElement.style.display = 'flex';
+        } else {
+            this.domElement.style.display = 'none';
+        }
+    }
 
-	get visible(){
-		return this.domElement.style.display == 'flex';
-	}
+    get visible(){
+        return this.domElement.style.display == 'flex';
+    }
 }
 
 export { StrengthBar, BREAK_TIMED_SCALE, BREAK_ZONES, zoneAt };

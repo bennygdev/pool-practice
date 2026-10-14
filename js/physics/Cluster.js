@@ -1,18 +1,18 @@
-import { BALL_E, BALL_MU_A, BALL_MU_B, BALL_MU_C, BALL_CONTACT_TIME } from './tuning.js';
+import { BALL_E, BALL_MU_A, BALL_MU_B, BALL_MU_C, BALL_CONTACT_TIME, BALL_RADIUS, BALL_MASS } from './tuning.js';
 
 /**
  * Balls packed together (a rack, a frozen cluster) are played through in
  * microsteps with compliant contacts instead of one rigid solve. Each
- * contact is a Hertz spring, stiff enough
- * that a ball-ball impact lasts BALL_CONTACT_TIME (measured 250-300 µs),
- * with viscoelastic damping (Tsuji: η·δ^¼·δ̇, restitution the same at any
- * speed, and no memory of how a contact began, so frozen balls behave) set
- * to BALL_E, and ball-ball friction on Alciatore's curve. The force runs
- * through the pack at a finite speed, the way a real break spreads.
+ * contact is a Hertz spring, stiff enough that a ball-ball impact lasts
+ * BALL_CONTACT_TIME (measured 250-300 µs), with viscoelastic damping
+ * (Tsuji: η·δ^¼·δ̇, restitution the same at any speed, and no memory of how
+ * a contact began, so frozen balls behave) set to BALL_E, and ball-ball
+ * friction on Alciatore's curve. The force runs through the pack at a
+ * finite speed, the way a real break spreads.
  */
 
-const R = 0.05715 / 2;
-const M = 0.17;
+const R = BALL_RADIUS;
+const M = BALL_MASS;
 const MS = M / 2;              // reduced mass of two balls
 const I = 0.4 * M * R * R;
 const MICRO = 2e-6;            // s per microstep

@@ -59,7 +59,7 @@ class PositionSearch {
     /** `userElev` is the elevation the stick is raised to (the AI never
         raises it); null means no stick, so any tip on a level cue. With a
         `judge` (an error profile, ShotOdds.leaveValue) a leave is worth the
-        make chances it offers rather than the best pot's score. */
+        pot chances it offers rather than the best pot's score. */
     constructor(game, shot, nextBalls, rules, profile = FULL, userElev = 0, judge = null){
         this.game = game;
         this.shot = shot;
@@ -222,7 +222,7 @@ class PositionSearch {
 
     /** The best shot on the next ball from the simulated rest, and its worth:
         its pot score, less for a cue ball on a cushion or behind a ball (with
-        a judge: the make chances the leave offers). Call inside withTable. */
+        a judge: the pot chances the leave offers). Call inside withTable. */
     leave(r){
         if (this.judge){
             const left = leaveValue(this.game, this.next, r.cueRest, this.judge);
@@ -305,7 +305,6 @@ class PositionSearch {
 
     /** The answer comes from the finalists, the only candidates whose
         off-pace behaviour is known; without any, the nominal best. */
-
     finish(){
         this.done = true;
         const checked = this.results.filter(c => typeof c.soft === 'number' && typeof c.hard === 'number');

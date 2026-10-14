@@ -60,7 +60,6 @@ class GameUI {
     }
 
     /** Hide every in-game element. */
-
     hideAllHud(){
         ALL_HUD.forEach(id => this.hide(id));
         this.hideMessage();

@@ -123,7 +123,6 @@ class FreeCam {
     }
 
     /** The ball under the pointer, or null (see the modes above). */
-
     pickBall(e) {
         if (this.mode === 'inspect') return null;
         const gs = this.game.gameState;
