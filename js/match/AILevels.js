@@ -21,7 +21,8 @@
 //                 played out for position; below `shootP` it plays a safety
 //                 that leaves the opponent less than `safeGood`, weighing
 //                 `safeties` of them; `belief` scales the error it thinks it
-//                 has (below 1 is overconfident).
+//                 has (below 1 is overconfident). `heyball` overrides any of
+//                 these on the heyball table.
 //   breakTiming   σ of where it stops the timed-break needle (the red window
 //                 is ±0.023 wide: easy finds it 6% of the time, pro ~94%).
 //   escape        snookered, how well it gets out: `chance` that it looks for
@@ -47,12 +48,16 @@ export const PROFILES = {
               bihSamples: 50, position: 'safe', tipErr: 0.10, breakTiming: 0.10,
               escape: { chance: 1, rails: 2, errDeg: 4 } },
     // Pots ~69% (vs medium): an overconfident brain, plays position on the
-    // next ball, safe below 50%. Pro beats it ~4 games in 5.
+    // next ball, safe below 50%. Pro beats it ~4 games in 5. Heyball's tight
+    // pockets put most pots under 50%, so there it goes for anything above
+    // 25%, like a club player: ~2.4 safeties a game instead of ~4.2 (pro
+    // ~3.5), and it still beats medium ~3 games in 4.
     hard:   { aimErrDeg: 0.16, powerErr: 0.05, think: 1.0, pickRandom: false,
               minPotScore: 0.02, sprayChance: 0.25, safetyPool: 2, safetyErrMult: 1.4,
               bihSamples: 100, position: 'analytic', tipErr: 0.05, breakTiming: 0.045,
               escape: { chance: 1, rails: 3, errDeg: 1.5 },
-              brain: { shots: 3, shootP: 0.5, safeGood: 0.35, safeties: 4, belief: 0.7 } },
+              brain: { shots: 3, shootP: 0.5, safeGood: 0.35, safeties: 4, belief: 0.7,
+                       heyball: { shootP: 0.25, safeGood: 0.25 } } },
     // Pots ~92%: the full brain, shadow-searched position, safe below 70%.
     pro:    { aimErrDeg: 0.03, powerErr: 0.03, think: 0.8, pickRandom: false,
               minPotScore: 0, sprayChance: 0, safetyPool: 1, safetyErrMult: 1,

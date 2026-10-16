@@ -23,6 +23,12 @@ class AIStrategy {
     get advisor(){ return this.ai.advisor; }
     get profile(){ return this.ai.profile; }
 
+    /** The level's brain, with its own heyball settings on the heyball table. */
+    get brain(){
+        const b = this.profile.brain;
+        return b && b.heyball && this.game.mode === 'snooker' ? { ...b, ...b.heyball } : b;
+    }
+
     /** The shot this level would play from here, before execution error. */
     choosePlan(ctx){
         if (this.profile.brain) return this.brainPlan(ctx);
@@ -99,7 +105,7 @@ class AIStrategy {
         way to a safety that leaves the opponent less. */
     brainPlan({ targets, opponents = [], tableOpen = false, nextFor = null, rules = null }){
         const game = this.game, advisor = this.advisor, mode = game.mode;
-        const brain = this.profile.brain;
+        const brain = this.brain;
         const b = brain.belief;
         const self = { aimErrDeg: this.profile.aimErrDeg * b, powerErr: this.profile.powerErr * b,
                        tipErr: this.profile.tipErr * b };
@@ -148,7 +154,7 @@ class AIStrategy {
         if (rules && rules.requiresRailAfterContact) candidates = candidates.filter(c => c.railOk);
         const cue = this.game.cueball;
         const ranked = [];
-        for (const c of candidates.slice(0, this.profile.brain.safeties)){
+        for (const c of candidates.slice(0, this.brain.safeties)){
             const savedCue = cue.mesh.position.clone();
             const savedBall = c.ball.mesh.position.clone();
             cue.mesh.position.set(c.cueRest.x, Ball.RADIUS, c.cueRest.z);
