@@ -5,8 +5,7 @@ import { stunRun, bankOut, rollSpeedFor } from '../physics/ClothPath.js';
 /**
  * One-cushion banks: where a ball must meet a cushion for its rebound to run
  * through a point, by the cloth and cushion models. The aim assist banks
- * object balls into pockets with these; the advisor's kicks bank the cue
- * ball onto a ball.
+ * object balls into pockets with these.
  */
 
 /** Where a ball leaving A at `v` with topspin `wR` must meet `cushion`
@@ -18,7 +17,7 @@ import { stunRun, bankOut, rollSpeedFor } from '../physics/ClothPath.js';
     Straight in comes straight back; a glancing hit runs on past T. The
     answer lies between, so it bisects on which side of T the rebound
     passes. */
-export function solveBank(A, T, cushion, v, wR){
+function solveBank(A, T, cushion, v, wR){
     const n = cushion.n;
     const at = s => cushion.axis === 'z' ? { x: s, z: cushion.v } : { x: cushion.v, z: s };
     const inside = p => cushion.axis === 'z' ? (p.z - cushion.v) * n.z : (p.x - cushion.v) * n.x;

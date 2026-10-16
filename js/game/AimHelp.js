@@ -1,15 +1,7 @@
 import { PositionSearch } from '../assist/PositionSearch.js';
-import { EscapeSearch, isSnookered } from '../assist/EscapeSearch.js';
+import { EscapeSearch, isSnookered, canBeSnookered } from '../assist/EscapeSearch.js';
 import { LEAVE_JUDGE } from '../assist/ShotOdds.js';
-import { tipLabel } from '../assist/CoachAdvice.js';
-import { RAIL_X } from '../physics/tuning.js';
-
-/** A cushion the cue ball meets at `p`, named as the coach names pockets:
-    foot (the rack end) or head, left or right looking up from the head. */
-function cushionName(p){
-    if (Math.abs(p.x) === RAIL_X) return p.x > 0 ? 'foot cushion' : 'head cushion';
-    return p.z > 0 ? 'right side cushion' : 'left side cushion';
-}
+import { tipLabel, escapeRoute, timesInTen } from '../assist/CoachAdvice.js';
 
 /**
  * The aiming help keys. A: the best pot on the aimed ball, with the aim
@@ -59,8 +51,7 @@ class AimHelp {
         gs.shotLines.clear();
         const shot = gs.aimAssist.recommend(ball, !nine);
         if (!shot){
-            // Only a game with a ball you must hit can snooker you.
-            if ((gs.matchManager.active || nine) && isSnookered(gs.game, ball)){
+            if (canBeSnookered(gs.matchManager.active, rules) && isSnookered(gs.game, ball)){
                 this.startEscape(ball);
                 return;
             }
@@ -124,7 +115,7 @@ class AimHelp {
         const gs = this.gs;
         if (this.search && !this.search.done) return;
         const ctx = gs.adviceContext();
-        this.search = new EscapeSearch(gs.game, ball, {
+        this.search = new EscapeSearch(gs.game, [ball], {
             legal: ctx.targets, rules: ctx.rules, opponents: ctx.opponents,
             userElev: gs.cueStick.enabled ? gs.cueStick.userElev : null,
         });
@@ -136,20 +127,16 @@ class AimHelp {
         const gs = this.gs;
         const best = s.best;
         if (!best){
-            gs.ui.log(`No way to reach the ${s.ball.id} found — hit the safest ball you can and take the foul`);
+            gs.ui.log(`No way to reach the ${s.balls[0].id} found — hit the safest ball you can and take the foul`);
             return;
         }
         gs.aim.along(Math.atan2(-best.dir.x, -best.dir.z));
         gs.spinControl.setSpin(best.x, best.y);
         gs.ui.strengthBar.hint = best.power;
         gs.shotLines.drawEscape(best);
-        const route = best.rails
-            ? `Kick off the ${best.cushions.map(cushionName).join(', then the ')} onto the ${best.ball.id}`
-            : `Clip the ${best.ball.id} past the ball in the way`;
-        const tens = Math.round(best.chance * 10);
-        const odds = tens >= 10 ? 'nearly every time' : `about ${tens} times in 10`;
-        gs.ui.log(`${route} — power ~${Math.round(best.power * 100)}%, ${tipLabel(best.x, best.y)}. ` +
-                  `A legal hit ${odds}`);
+        const route = escapeRoute(best);
+        gs.ui.log(`${route[0].toUpperCase()}${route.slice(1)} — power ~${Math.round(best.power * 100)}%, ` +
+                  `${tipLabel(best.x, best.y)}. A legal hit ${timesInTen(best.chance)}`);
     }
 
     /** One step of a search per frame. A shot cancels it. */

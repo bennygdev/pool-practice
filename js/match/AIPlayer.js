@@ -6,6 +6,7 @@ import { BREAK_ZONES, zoneAt } from '../ui/StrengthBar.js';
 import { buildStickMeshes, TIP_GAP, MAX_PULL } from '../ui/CueStick.js';
 import { playableStroke } from '../physics/CueReach.js';
 import { PositionSearch } from '../assist/PositionSearch.js';
+import { EscapeSearch } from '../assist/EscapeSearch.js';
 import { PACE_ERR_GAIN, LEAVE_JUDGE } from '../assist/ShotOdds.js';
 import { gauss } from './gauss.js';
 import { PROFILES } from './AILevels.js';
@@ -28,8 +29,8 @@ class AIPlayer {
         this.state = 'idle';  // idle | think | meter | pullback | pause | hold | strike
         this.onShot = null;   // set by MatchManager, fires as the tip lands
         this.plan = null;
-        // Pro's shadow search, and the plan before execution error so the
-        // search's answer gets fresh error.
+        // Pro's shadow search or any level's escape search, and the plan
+        // before execution error so the search's answer gets fresh error.
         this.search = null;
         this.basePlan = null;
         this.pull = 0;
@@ -119,13 +120,19 @@ class AIPlayer {
     }
 
     /** A plan with execution error applied. Pro's pots also start the shadow
-        search; the analytic plan stands in until it answers. */
+        search, and every level's escapes the escape search (only the brains
+        weigh what an escape leaves); the plan stands in until it answers. */
     planShot(ctx){
         this.search = null;
         const base = this.strategy.choosePlan(ctx);
         if (!base) return null;
         this.basePlan = { ...base, dir: { ...base.dir } };
-        if (this.profile.position === 'sim' && base.shot && ctx.rules){
+        if (base.kind === 'escape'){
+            this.search = new EscapeSearch(this.game, base.targets, {
+                legal: ctx.targets, rules: ctx.rules, opponents: this.profile.brain ? ctx.opponents : [],
+                userElev: 0, maxRails: this.profile.escape.rails,
+            });
+        } else if (this.profile.position === 'sim' && base.shot && ctx.rules){
             this.search = new PositionSearch(this.game, base.shot,
                 ctx.nextFor ? ctx.nextFor(base.shot.ball) : [], ctx.rules, PositionSearch.QUICK,
                 0, this.profile.brain ? LEAVE_JUDGE : null);
@@ -134,13 +141,22 @@ class AIPlayer {
     }
 
     /** The search has answered: rebuild the plan on its aim, tip and pace,
-        with fresh execution error, and show the tip on the pad. */
+        with fresh execution error, and show the tip on the pad. An escape's
+        line is first misjudged by the level's `escape.errDeg`. With no
+        answer the stand-in plan is played (no escape: the foul). */
     adoptSearch(){
-        const best = this.search.best;
+        const search = this.search;
+        const best = search.best;
         this.search = null;
         if (!best) return;
+        let dir = best.aimDir;
+        if (search instanceof EscapeSearch){
+            const miss = gauss() * this.profile.escape.errDeg * Math.PI / 180;
+            const c = Math.cos(miss), s = Math.sin(miss);
+            dir = { x: best.dir.x * c - best.dir.z * s, z: best.dir.x * s + best.dir.z * c };
+        }
         this.plan = this.applyError({
-            ...this.basePlan, dir: { x: best.aimDir.x, z: best.aimDir.z },
+            ...this.basePlan, dir: { x: dir.x, z: dir.z },
             impulse: best.power * MAX_IMPULSE, spinX: best.x, spinY: best.y,
         });
         this.game.gameState.spinControl.setSpin(this.plan.spinX, this.plan.spinY);

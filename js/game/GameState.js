@@ -524,6 +524,7 @@ class GameState {
 
     update(dt){
         this.aimHelp.update();
+        this.coachPanel.update();
         // Set the bar's range before anything reads it. The AI's meter owns
         // the bar while it is up.
         if (!this.charging && !this.aiBreakMeter.active){

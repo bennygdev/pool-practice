@@ -1,8 +1,9 @@
 import { Table } from '../physics/Table.js';
-import { MAX_IMPULSE, RAIL_Z } from '../physics/tuning.js';
+import { MAX_IMPULSE, RAIL_X, RAIL_Z } from '../physics/tuning.js';
+import { isSnookered, canBeSnookered } from './EscapeSearch.js';
 
 /**
- * The coach's advice: what to play from here (pot, position, safety, kick,
+ * The coach's advice: what to play from here (pot, position, safety, escape,
  * spray or break), picked from ShotAdvisor's plans and explained in plain
  * English, with what to draw on the cloth.
  */
@@ -22,7 +23,9 @@ const POSITION_OK = 0.08, SAFETY_WORTH = -0.15;
  * The full recommendation for whoever is at the table, from `advisor`'s
  * plans. `ctx` is { targets, opponents, matchPlay, tableOpen, nextFor,
  * rules }, with the legal balls for each side. With `matchPlay` false (free
- * practice) it always takes the best shot.
+ * practice) it always takes the best shot. Snookered on every legal ball, it
+ * returns { kind: 'escape', targets, headline } for the caller to run the
+ * escape search (EscapeSearch) and finish with adviseEscape.
  */
 export function advise(advisor, ctx){
     const { targets, opponents = [], matchPlay = false, tableOpen = false,
@@ -64,18 +67,29 @@ export function advise(advisor, ctx){
         return describeSafety(safety, pot);
     }
 
-    // No pot: a safety beats a kick whenever there is one.
+    // No pot: a safety beats an escape whenever there is one.
     if (safety) return describeSafety(safety, null);
 
-    const kick = advisor.planKick(targets);
-    if (kick) return describeKick(kick);
+    if (canBeSnookered(matchPlay, rules) && targets.every(b => isSnookered(advisor.game, b))){
+        return { kind: 'escape', targets, headline: 'Snookered — working out the way out…', detail: '' };
+    }
 
     const spray = advisor.planSpray(targets);
     if (spray) return describeSpray(spray, false);
+    return lastResort(advisor, targets);
+}
 
+/** The coach's answer once the escape search started on advise's 'escape'
+    result is done: its route, or the foul to accept. */
+export function adviseEscape(advisor, search, ctx){
+    if (search.best) return describeEscape(search.best, ctx.rules);
+    return lastResort(advisor, ctx.targets);
+}
+
+/** Nothing reachable: hit a legal ball through whatever is in the way. */
+function lastResort(advisor, targets){
     const desperate = advisor.planSpray(targets, false);
     if (desperate) return describeSpray(desperate, true);
-
     return { kind: 'none', headline: 'No legal shot found.',
              detail: 'Nothing reachable — hit the safest ball you can and accept the foul.' };
 }
@@ -111,6 +125,28 @@ function zoneLabel(p){
     }
     if (Math.abs(p.z) < 0.12) return `${end}, up the middle`;
     return `${end}, ${p.z > 0 ? 'right' : 'left'} of centre`;
+}
+
+/** A cushion a ball meets at `p` (on its rail line), named as pockets are:
+    the foot cushion (the rack end) or the head, left or right side looking
+    up from the head. */
+export function cushionLabel(p){
+    if (Math.abs(p.x) === RAIL_X) return p.x > 0 ? 'foot cushion' : 'head cushion';
+    return p.z > 0 ? 'right side cushion' : 'left side cushion';
+}
+
+/** An escape's route in words: "kick off the foot cushion, then the right
+    side cushion onto the 3", or a thin hit past the ball in the way. */
+export function escapeRoute(esc){
+    return esc.rails
+        ? `kick off the ${esc.cushions.map(cushionLabel).join(', then the ')} onto the ${esc.ball.id}`
+        : `clip the ${esc.ball.id} past the ball in the way`;
+}
+
+/** A chance (0-1) as "nearly every time" or "about 7 times in 10". */
+export function timesInTen(p){
+    const tens = Math.round(p * 10);
+    return tens >= 10 ? 'nearly every time' : `about ${tens} times in 10`;
 }
 
 /** Follow / stop / draw, as the spin pad would read it. */
@@ -226,22 +262,36 @@ function describeSafety(safety, pot){
     };
 }
 
-function describeKick(kick){
+function describeEscape(esc, rules = null){
+    const id = esc.ball.id;
+    const pct = Math.round(esc.power * 100);
+    const tip = tipLabel(esc.x, esc.y);
+    const lines = [];
+    lines.push(esc.rails
+        ? `Every straight line to a legal ball is blocked. Send the cue ball off the ` +
+          `${esc.cushions.map(cushionLabel).join(', then the ')} at ~${pct}% power with ${tip}.`
+        : `The straight line is mostly blocked, but there is a gap: clip the edge of the ${id} ` +
+          `at ~${pct}% power with ${tip}.`);
+    lines.push(`It makes a legal hit${rules && rules.requiresRailAfterContact ? ' (with a cushion after it)' : ''} ` +
+               `${timesInTen(esc.chance)} for a club player.`);
+    if (esc.cueRest){
+        lines.push(`The cue ball should settle around ${zoneLabel(esc.cueRest)}` +
+                   (esc.objRest ? ` and the ${id} around ${zoneLabel(esc.objRest)}.` : '.'));
+    }
+    lines.push('Making contact is the whole job here — miss it and it is a foul with ball in hand against you.');
     return {
-        kind: 'kick', shot: kick,
-        confidence: 'risky',
-        headline: `Snookered — kick off the cushion onto the ${kick.ball.id}.`,
-        detail: `Every straight line to a legal ball is blocked. Bank the cue ball off the ` +
-                `cushion at ~${powerPct(kick.impulse)}% power to reach the ${kick.ball.id}: ` +
-                'aim at the mirror image of the ball behind the rail. Making contact is the ' +
-                'whole job here — miss it and it is a foul with ball in hand against you.',
-        aimDir: kick.dir,
-        spinY: 0,
-        power: kick.impulse / MAX_IMPULSE,
-        cuePath: kick.cuePath,
+        kind: 'escape', shot: esc,
+        confidence: esc.chance >= 0.9 ? 'good' : esc.chance >= 0.6 ? 'fair' : 'risky',
+        headline: `Snookered — ${escapeRoute(esc)}.`,
+        detail: lines.join(' '),
+        aimDir: esc.dir,
+        spinY: esc.y,
+        power: esc.power,
+        cuePath: esc.cuePath,
         objectPath: null,
-        ghost: null,
-        cueRest: null,
+        ghost: esc.contact,
+        cueRest: esc.cueRest,
+        objRest: esc.objRest,
     };
 }
 

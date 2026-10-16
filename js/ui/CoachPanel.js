@@ -1,5 +1,6 @@
 import { LAG_PERCENT } from '../match/Lag.js';
-import { advise, spinLabel } from '../assist/CoachAdvice.js';
+import { advise, adviseEscape, spinLabel } from '../assist/CoachAdvice.js';
+import { EscapeSearch } from '../assist/EscapeSearch.js';
 
 const lagAdvice = () => [
     'Lag: this one is all pace.',
@@ -11,8 +12,9 @@ const lagAdvice = () => [
 const CONFIDENCE = { good: 'high percentage', fair: 'makeable', risky: 'risky' };
 
 /**
- * The Coach panel: what a pro would do from here (pot, position or safety),
- * in words and drawn on the cloth. Advice only; it never moves the aim.
+ * The Coach panel: what a pro would do from here (pot, position, safety or
+ * the way out of a snooker), in words and drawn on the cloth. Advice only;
+ * it never moves the aim.
  */
 class CoachPanel {
     constructor(gameState){
@@ -22,6 +24,9 @@ class CoachPanel {
         this.headline = document.getElementById('coachHeadline');
         this.detail = document.getElementById('coachDetail');
         this.meta = document.getElementById('coachMeta');
+        // The escape search in progress, and the context it was asked in.
+        this.escape = null;
+        this.escapeCtx = null;
     }
 
     toggle(){
@@ -46,16 +51,50 @@ class CoachPanel {
             return;
         }
 
-        const advice = advise(gs.advisor, gs.adviceContext());
+        const ctx = gs.adviceContext();
+        const advice = advise(gs.advisor, ctx);
+        if (advice.kind === 'escape'){
+            // Snookered: the answer comes from the search, a frame at a time.
+            this.escape = new EscapeSearch(gs.game, advice.targets, {
+                legal: ctx.targets, rules: ctx.rules, opponents: ctx.opponents,
+                userElev: gs.cueStick.enabled ? gs.cueStick.userElev : null,
+            });
+            this.escapeCtx = ctx;
+            this.showText(advice.headline, advice.detail);
+            return;
+        }
+        this.render(advice);
+    }
+
+    /** Show `advice`: words, chips, and the plan drawn on the cloth. */
+    render(advice){
+        const gs = this.gs;
         this.reveal(advice.headline, advice.detail);
         if (advice.confidence) this.chip(CONFIDENCE[advice.confidence], advice.confidence);
         if (advice.power !== undefined) this.chip(`power ~${Math.round(advice.power * 100)}%`);
         if (advice.spinY) this.chip(spinLabel(advice.spinY));
 
-        // Pots are described, not drawn (that's the A key). Safeties and kicks
-        // are about where the balls finish, so those are drawn.
+        // Pots are described, not drawn (that's the A key). Safeties and
+        // escapes are about where the balls finish, so those are drawn.
         if (advice.kind === 'pot') gs.shotLines.clear();
         else gs.shotLines.drawAdvice(advice);
+    }
+
+    /** One step of the escape search per frame. The table moving drops it
+        and closes the panel. */
+    update(){
+        const s = this.escape;
+        if (!s) return;
+        if (!this.gs.canShoot){
+            this.hide();
+            return;
+        }
+        if (!s.done){
+            s.step();
+            return;
+        }
+        this.escape = null;
+        this.render(adviseEscape(this.gs.advisor, s, this.escapeCtx));
     }
 
     /** The panel with a plain headline and detail and nothing drawn. */
@@ -81,6 +120,7 @@ class CoachPanel {
     }
 
     hide(){
+        this.escape = null;
         if (!this.open) return;
         this.open = false;
         this.button.classList.remove('active');

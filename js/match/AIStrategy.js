@@ -3,6 +3,7 @@ import { MAX_IMPULSE, RAIL_Z } from '../physics/tuning.js';
 import { Table } from '../physics/Table.js';
 import { playableStroke } from '../physics/CueReach.js';
 import { LEAVE_JUDGE, potChance, leaveValue, shotValue } from '../assist/ShotOdds.js';
+import { isSnookered } from '../assist/EscapeSearch.js';
 
 // What potting the game ball is worth to a brain, against any leave.
 const WIN_VALUE = 3;
@@ -54,8 +55,10 @@ class AIStrategy {
     }
 
     /** Nothing pottable: break an open rack, else play safe or spray by level.
-        With every line blocked, kick off a cushion; only with no kick either
-        does it accept the foul. The brain never blasts while a kick is on. */
+        Snookered on every legal ball, it escapes: an 'escape' plan whose
+        `targets` AIPlayer hands to the escape search, with the foul (a hit
+        through whatever is in the way) as the plan until it answers. A level
+        that doesn't see the way out (escape.chance) just plays the foul. */
     planNoPot(targets, opponents, tableOpen, rules = null){
         const advisor = this.advisor;
 
@@ -65,24 +68,26 @@ class AIStrategy {
             if (b) return b;
         }
 
+        if (targets.length && targets.every(b => isSnookered(this.game, b))){
+            const foul = advisor.planSpray(targets, false);
+            const { chance } = this.profile.escape;
+            if (!foul || (chance < 1 && Math.random() >= chance)) return foul;
+            return { ...foul, kind: 'escape', targets };
+        }
+
         if (this.profile.brain){
             if (!this.profile.sprayChance || Math.random() >= this.profile.sprayChance){
                 const safe = this.brainSafety(targets, opponents, rules);
                 if (safe) return safe.plan;
-                return advisor.planKick(targets) || advisor.planSpray(targets)
-                    || advisor.planSpray(targets, false);
             }
-            return advisor.planSpray(targets) || advisor.planKick(targets)
-                || advisor.planSpray(targets, false);
+            return advisor.planSpray(targets) || advisor.planSpray(targets, false);
         }
 
         if (Math.random() >= this.profile.sprayChance){
             const s = this.pickSafety(targets, opponents, rules);
             if (s) return s;
         }
-        return advisor.planSpray(targets)
-            || advisor.planKick(targets)
-            || advisor.planSpray(targets, false);
+        return advisor.planSpray(targets) || advisor.planSpray(targets, false);
     }
 
     /** Shot choice by pot chance (pro fully, hard as a weaker version).

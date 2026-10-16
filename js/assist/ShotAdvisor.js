@@ -2,19 +2,18 @@ import { Ball } from '../physics/Ball.js';
 import { Table } from '../physics/Table.js';
 import { MAX_IMPULSE, BREAK_SCALE, RAIL_X, RAIL_Z } from '../physics/tuning.js';
 import { ballCollision } from '../physics/Cloth.js';
-import { cueAt, strengthFor, spinVector, rest as clothRest, bankOut, rollSpeedFor } from '../physics/ClothPath.js';
+import { cueAt, strengthFor, spinVector, rest as clothRest } from '../physics/ClothPath.js';
 import { playableStroke, strokeComfort } from '../physics/CueReach.js';
 import { leaveValue, potChance, shotValue } from './ShotOdds.js';
-import { solveBank } from './BankShots.js';
 
 const D = Ball.RADIUS * 2;
 const STILL = { x: 0, y: 0, z: 0 };
 
 /**
  * The shot brain shared by the AI and the coach, always at full strength: it
- * generates and ranks pots (via AimAssist), safeties, kicks, sprays and
- * breaks, and predicts roughly where the balls stop. The AI adds its
- * level's errors; CoachAdvice picks a plan and explains it.
+ * generates and ranks pots (via AimAssist), safeties, sprays and breaks, and
+ * predicts roughly where the balls stop (snooker escapes are EscapeSearch's).
+ * The AI adds its level's errors; CoachAdvice picks a plan and explains it.
  *
  * Rest predictions are closed form (ClothPath: the table's own slide, roll
  * and cushion model, other balls ignored), good enough to rank leaves.
@@ -214,71 +213,6 @@ class ShotAdvisor {
             cuePath: [Q, { x: ball.mesh.position.x - dir.x * D,
                            z: ball.mesh.position.z - dir.z * D }],
         };
-    }
-
-    /** One-cushion kick: off each cushion, the hit point whose rebound (by
-        the cushion model) runs the rolling cue ball through a legal ball's
-        centre. Both legs must be clear; the shortest route wins. Paced to
-        arrive softly; the larger errMult is the kick's own difficulty. */
-    planKick(targets){
-        const assist = this.assist;
-        const cue = this.game.cueball;
-        const Q = { x: cue.mesh.position.x, z: cue.mesh.position.z };
-
-        let best = null;
-        for (const ball of targets){
-            if (ball.fallen) continue;
-            const C = { x: ball.mesh.position.x, z: ball.mesh.position.z };
-            for (const cushion of assist.cushions){
-                const { kick, impulse } = this.solveKick(Q, C, cushion);
-                if (!kick) continue;
-                const { H, u, out, tC, leg } = kick;
-
-                // On the rail rather than in a pocket mouth.
-                if (tC <= 0.05 || leg < D) continue;
-                if (cushion.axis === 'z' &&
-                    (Math.abs(H.x) > Table.LENGTH / 2 - 0.1 || Math.abs(H.x) < 0.12)) continue;
-                if (cushion.axis === 'x' && Math.abs(H.z) > Table.WIDTH / 2 - 0.1) continue;
-
-                if (assist.sweepBlocked(Q, u, tC, [cue, ball])) continue;
-                if (assist.sweepBlocked(kick.from, out, leg - D, [cue, ball])) continue;
-
-                const score = 1 / (1 + tC + leg);
-                if (!best || score > best.score){
-                    best = {
-                        kind: 'kick', ball, cushion: H,
-                        dir: u, impulse, errMult: 1.6, score,
-                        cuePath: [Q, H, C],
-                    };
-                }
-            }
-        }
-        return best;
-    }
-
-    /** A kick off `cushion` from Q through C: the cue ball leaves centre-ball
-        (sliding), may still slide into the rubber, and curves off it, so line
-        and stroke are solved together. Paced to arrive at ~0.5 m/s. Returns
-        { kick, impulse }, kick null if there's no line. */
-    solveKick(Q, C, cushion){
-        const assist = this.assist;
-        const n = cushion.n;
-        let kick = null, impulse = 0.5 * MAX_IMPULSE;
-        for (let pass = 0; pass < 3; pass++){
-            const at = cueAt(impulse, { x: 0, y: 0 }, 0);
-            kick = solveBank(Q, C, cushion, at.v, at.wR);
-            if (!kick) return { kick: null, impulse };
-            const need = Math.hypot(0.5, rollSpeedFor(Math.max(0, kick.leg - D)));
-            let lo = 0.02, hi = MAX_IMPULSE;
-            for (let i = 0; i < 30; i++){
-                const mid = (lo + hi) / 2;
-                const s = cueAt(mid, { x: 0, y: 0 }, 0);
-                const reb = bankOut(kick.u, s.v, s.wR, kick.tC, n);
-                if (!reb || reb.speed < need) lo = mid; else hi = mid;
-            }
-            impulse = hi;
-        }
-        return { kick, impulse };
     }
 
     /** Positional safeties, best first: try full straight hits on each

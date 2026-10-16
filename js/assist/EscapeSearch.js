@@ -11,7 +11,7 @@ const D = Ball.RADIUS * 2;
 const STILL = { x: 0, y: 0, z: 0 };
 
 // The sweep: every aim round the cue ball at this step (radians), at each
-// power (share of full), through up to MAX_RAILS cushions.
+// power (share of full), through up to MAX_RAILS cushions (fewer if asked).
 const SWEEP_STEP = 0.25 * Math.PI / 180;
 const POWERS = [0.25, 0.4, 0.55, 0.75];
 const MAX_RAILS = 3;
@@ -45,6 +45,12 @@ const NORMALS = (() => {
     }
     return out;
 })();
+
+/** Only a game with a ball you must hit can snooker you: a match, or
+    practice 9-ball (in free practice any ball will do). */
+export function canBeSnookered(matchPlay, rules){
+    return matchPlay || !!(rules && rules.id === '9ball');
+}
 
 /** Is `ball` snookered from where the cue ball sits: its full-ball line
     blocked, or less than VISIBLE_MIN of it open to a straight hit? */
@@ -86,8 +92,8 @@ export function isSnookered(game, ball){
  *   1. Sweep: every aim round the cue ball at each of a few powers, the cue
  *      ball traced off up to three cushions (ClothPath.traceToBall, the
  *      table's own slide, roll and cushion model) to the first ball it
- *      meets. Runs of aims that reach the wanted ball first are the routes,
- *      their edges found by bisection.
+ *      meets. Runs of aims that reach a wanted ball first, off the same
+ *      cushions count, are the routes, their edges found by bisection.
  *   2. Each route's chance: its middle line played TRIALS times with a
  *      club player's aim and pace error, a hit counting only if it is
  *      legal: no scratch, and in 9-ball a cushion after contact (the
@@ -99,13 +105,17 @@ export function isSnookered(game, ball){
  * One power or one simulation per step(), so the game keeps rendering.
  */
 class EscapeSearch {
-    /** `ball`: the ball to reach. `legal`: every ball a legal first contact
-        may be (the shooter's targets). `rules` for the cushion-after-contact
-        rule and the 8; `opponents` (match play) to judge what a legal
-        escape leaves them. `userElev` as for PositionSearch. */
-    constructor(game, ball, { legal = [ball], rules = null, opponents = [], userElev = null } = {}){
+    /** `balls`: the balls to reach (the A key's one, or every legal ball).
+        `legal`: every ball a legal first contact may be (the shooter's
+        targets). `rules` for the cushion-after-contact rule and the 8;
+        `opponents` (match play) to judge what a legal escape leaves them.
+        `userElev` as for PositionSearch; `maxRails` the most cushions a
+        route may use. */
+    constructor(game, balls, { legal = balls, rules = null, opponents = [], userElev = null,
+                               maxRails = MAX_RAILS } = {}){
         this.game = game;
-        this.ball = ball;
+        this.balls = balls;
+        this.maxRails = maxRails;
         this.legalIds = legal.map(b => b.id);
         this.railRule = !!(rules && rules.requiresRailAfterContact);
         this.eightBall = !!(rules && rules.id === '8ball');
@@ -157,42 +167,42 @@ class EscapeSearch {
     trace(theta, power){
         const st = this.stroke(theta);
         const s = strike(st.dir, power * MAX_IMPULSE, st.x, st.y, st.elev);
-        return traceToBall(this.cueFrom, s.v, s.w, this.others, this.mouths, MAX_RAILS);
+        return traceToBall(this.cueFrom, s.v, s.w, this.others, this.mouths, this.maxRails);
     }
 
-    /** Whether the trace along `theta` reaches the ball off `rails` cushions. */
-    reaches(theta, power, rails){
+    /** Which route the trace along `theta` takes: the wanted ball it reaches
+        first and off how many cushions, as one number, or -1. */
+    route(theta, power){
         const tr = this.trace(theta, power);
-        return tr.end === 'ball' && tr.hit.ball === this.ball && tr.rails === rails;
+        if (tr.end !== 'ball' || !this.balls.includes(tr.hit.ball)) return -1;
+        return tr.hit.ball.id * 10 + tr.rails;
     }
 
-    /** Every aim at `power`; runs that reach the ball off the same number of
-        cushions become windows, their edges refined by bisection. */
+    /** Every aim at `power`; runs that take the same route become windows,
+        their edges refined by bisection. */
     sweep(power){
         const n = Math.round(2 * Math.PI / SWEEP_STEP);
-        const rails = new Array(n);
-        for (let i = 0; i < n; i++){
-            const tr = this.trace(i * SWEEP_STEP, power);
-            rails[i] = tr.end === 'ball' && tr.hit.ball === this.ball ? tr.rails : -1;
-        }
+        const keys = new Array(n);
+        for (let i = 0; i < n; i++) keys[i] = this.route(i * SWEEP_STEP, power);
         // Start the scan where no route runs, so none wraps past zero.
-        const start = rails.findIndex(r => r < 0);
-        if (start < 0) return; // every aim reaches it; not a snooker
-        const edge = (inside, outside, r) => {
+        const start = keys.findIndex(r => r < 0);
+        if (start < 0) return; // every aim reaches one; not a snooker
+        const edge = (inside, outside, key) => {
             for (let k = 0; k < 8; k++){
                 const mid = (inside + outside) / 2;
-                if (this.reaches(mid, power, r)) inside = mid; else outside = mid;
+                if (this.route(mid, power) === key) inside = mid; else outside = mid;
             }
             return inside;
         };
         for (let k = 1; k <= n; k++){
-            const i = (start + k) % n, r = rails[i];
-            if (r < 0 || rails[(i - 1 + n) % n] === r) continue;
+            const i = (start + k) % n, key = keys[i];
+            if (key < 0 || keys[(i - 1 + n) % n] === key) continue;
             let j = k;
-            while (j + 1 < n && rails[(start + j + 1) % n] === r) j++;
-            const lo = edge((start + k) * SWEEP_STEP, (start + k - 1) * SWEEP_STEP, r);
-            const hi = edge((start + j) * SWEEP_STEP, (start + j + 1) * SWEEP_STEP, r);
-            this.windows.push({ power, rails: r, lo, hi, theta: (lo + hi) / 2 });
+            while (j + 1 < n && keys[(start + j + 1) % n] === key) j++;
+            const lo = edge((start + k) * SWEEP_STEP, (start + k - 1) * SWEEP_STEP, key);
+            const hi = edge((start + j) * SWEEP_STEP, (start + j + 1) * SWEEP_STEP, key);
+            const ball = this.balls.find(b => b.id === Math.floor(key / 10));
+            this.windows.push({ power, ball, rails: key % 10, lo, hi, theta: (lo + hi) / 2 });
             k = j;
         }
     }
@@ -230,7 +240,8 @@ class EscapeSearch {
         for (const w of order){
             if (w.chance <= 0 || this.routes.length >= FINALISTS) break;
             // The same route at another power is no new choice.
-            if (this.routes.some(r => r.rails === w.rails && w.lo <= r.hi && w.hi >= r.lo)) continue;
+            if (this.routes.some(r => r.ball === w.ball && r.rails === w.rails &&
+                                      w.lo <= r.hi && w.hi >= r.lo)) continue;
             this.routes.push({ ...w, runs: [] });
         }
         const pace = OFF * KICK_JUDGE.powerErr;
@@ -247,7 +258,8 @@ class EscapeSearch {
     /** Is simulateShot result `r` a legal shot for the shooter? */
     legalResult(r){
         if (r.scratch || !this.legalIds.includes(r.firstContact)) return false;
-        if (this.eightBall && this.ball.id !== 8 && r.potted.includes(8)) return false;
+        // The 8 down before it is the shooter's ball loses the game.
+        if (this.eightBall && !this.legalIds.includes(8) && r.potted.includes(8)) return false;
         return !this.railRule || r.railAfter || r.potted.length > 0;
     }
 
@@ -291,7 +303,7 @@ class EscapeSearch {
         const st = this.stroke(top.theta);
         const tr = this.trace(top.theta, top.power);
         this.best = {
-            ball: this.ball,
+            ball: top.ball,
             dir: st.dir, x: st.x, y: st.y, elev: st.elev,
             power: top.power,
             rails: top.rails,
@@ -300,7 +312,7 @@ class EscapeSearch {
             cuePath: tr.path,
             contact: tr.at,
             cueRest: top.sim.cueRest,
-            objRest: top.sim.objRest.get(this.ball.id) || null,
+            objRest: top.sim.objRest.get(top.ball.id) || null,
         };
         return false;
     }
