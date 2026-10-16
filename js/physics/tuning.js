@@ -80,3 +80,8 @@ export const WALL_Z = RAIL_Z;
 // past the cushion noses all round (the GLB's Base).
 export const RAIL_HEIGHT = 0.0444;
 export const BODY_OUT = 0.1593;
+// The cushion's top across the rail, measured off the same mesh: height over
+// the bed at each distance back from the cushion nose. The rubber nose sits
+// 36.5 mm up and rises to the rail's flat top 28.5 mm further back.
+export const CUSHION_TOP = [[0, 0.0365], [0.005, 0.0388], [0.010, 0.0407], [0.015, 0.0422],
+                            [0.020, 0.0434], [0.025, 0.0442], [0.0285, RAIL_HEIGHT]];

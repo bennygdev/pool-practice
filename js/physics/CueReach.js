@@ -1,7 +1,7 @@
 import { Ball } from './Ball.js';
 import { Table } from './Table.js';
 import { overOpening } from './Pockets.js';
-import { MAX_TIP, WALL_X, WALL_Z, RAIL_HEIGHT, BODY_OUT, TABLE_LENGTH, TABLE_WIDTH } from './tuning.js';
+import { MAX_TIP, RAIL_HEIGHT, CUSHION_TOP, BODY_OUT, TABLE_LENGTH, TABLE_WIDTH } from './tuning.js';
 
 const DEG = Math.PI / 180;
 
@@ -13,25 +13,28 @@ export const MAX_PULL = 0.34;   // full-power backswing
 
 // Clearance scan for the minimum cue elevation. The stick is a straight rod
 // from the contact point backwards, so anything under that line (a ball
-// sitting behind the cue ball, or the wooden rail when shooting away from a
-// cushion) forces the butt up.
-// Ball-centre lines past which the stick is over the rail (WALL_X / WALL_Z
-// plus a margin), and the body's outer edge, past which it is over nothing.
-const CUSHION_X = WALL_X + 0.0175;
-const CUSHION_Z = WALL_Z + 0.0175;
-const EDGE_X = TABLE_LENGTH / 2 + BODY_OUT;
-const EDGE_Z = TABLE_WIDTH / 2 + BODY_OUT;
+// sitting behind the cue ball, or the cushion and rail when shooting away
+// from one) forces the butt up.
+// The cushion noses (where a ball touches them), and the body's outer edge,
+// past which the stick is over nothing.
+const NOSE_X = TABLE_LENGTH / 2;
+const NOSE_Z = TABLE_WIDTH / 2;
+const EDGE_X = NOSE_X + BODY_OUT;
+const EDGE_Z = NOSE_Z + BODY_OUT;
+const RAIL_TOP_BACK = CUSHION_TOP[CUSHION_TOP.length - 1][0];
 const REACH = STICK_LEN + MAX_PULL;  // the whole stick, at the end of its backswing
-const GAP_STEP = 0.005;     // stepping through a pocket's opening
+const GAP_STEP = 0.005;     // stepping back over the cushion and pocket openings
+const SIDES = [-1, -0.8, -0.5, 0, 0.5, 0.8, 1];  // points across the stick, in radii
 // Lift applied automatically per obstruction type. Needing more blocks the
 // low contact points instead, until the player raises the elevation slider.
 // With the rail close behind, the bridge hand sits on it and the cue lies
 // almost flat (hitting high), so the rail lift ramps from RAIL_BRIDGE_CAP up
-// to RAIL_ELEV_CAP between RAIL_NEAR and RAIL_FAR behind the ball.
+// to RAIL_ELEV_CAP between RAIL_NEAR and RAIL_FAR behind the ball (to where
+// the stick first meets the cushion: a ball 8 cm off it is at RAIL_NEAR).
 const RAIL_BRIDGE_CAP = 5 * DEG;
 const RAIL_ELEV_CAP = 15 * DEG;
-const RAIL_NEAR = 0.10;
-const RAIL_FAR = 0.30;
+const RAIL_NEAR = 0.11;
+const RAIL_FAR = 0.31;
 const BALL_ELEV_CAP = 30 * DEG;
 export const MAX_ELEV = 72 * DEG;
 
@@ -46,28 +49,73 @@ function railCap(s) {
     return RAIL_BRIDGE_CAP + (RAIL_ELEV_CAP - RAIL_BRIDGE_CAP) * t;
 }
 
+/** Height of the cushion or rail top at (x, z): nothing over the cloth, the
+    rubber's slope just past a nose, the rail's flat top beyond. */
+function cushionTopAt(x, z) {
+    const back = Math.max(Math.abs(x) - NOSE_X, Math.abs(z) - NOSE_Z);
+    if (back < 0) return 0;
+    if (back >= RAIL_TOP_BACK) return RAIL_HEIGHT;
+    let i = 1;
+    while (CUSHION_TOP[i][0] < back) i++;
+    const [b0, h0] = CUSHION_TOP[i - 1], [b1, h1] = CUSHION_TOP[i];
+    return h0 + (h1 - h0) * (back - b0) / (b1 - b0);
+}
+
+/** How high the stick's axis must be at s behind the ball to clear the
+    cushion under it, sampled across the stick's width, and whether all of
+    it is over the rail's flat top. */
+function cushionClearance(ball, bx, bz, s) {
+    const r = stickRadiusAt(s);
+    const x = ball.x + bx * s, z = ball.z + bz * s;
+    let H = 0, flat = true;
+    for (const k of SIDES) {
+        const y = k * r;
+        const top = cushionTopAt(x - bz * y, z + bx * y);
+        if (top < RAIL_HEIGHT) flat = false;
+        if (top > 0) H = Math.max(H, top + Math.sqrt(r * r - y * y));
+    }
+    return { H, flat };
+}
+
 /** Everything under the stick line behind the cue ball, as height-at-
     distance constraints: the stick from a contact height cy at angle ε
     clears constraint {s, H} iff cy + s·tan(ε) ≥ H. */
 export function gatherStickConstraints(game, bx, bz, ball) {
     const constraints = [];
 
-    // The first point where the stick line is over a rail: the nearest
-    // crossing needs the steepest angle. Over a pocket's mouth or hole there
-    // is nothing under the stick, so it goes on to the rail behind the hole,
-    // or off the edge of the table.
-    const tx = bx > 0 ? (CUSHION_X - ball.x) / bx : bx < 0 ? (-CUSHION_X - ball.x) / bx : Infinity;
-    const tz = bz > 0 ? (CUSHION_Z - ball.z) / bz : bz < 0 ? (-CUSHION_Z - ball.z) / bz : Infinity;
+    // Walking back from where the stick's edge reaches a cushion nose: the
+    // rubber's slope, then the rail's flat top, where the walk stops (the
+    // first point of it needs the steepest angle, found exactly). Over a
+    // pocket's mouth or hole there is nothing under the stick, so it goes on
+    // to the rail behind the hole, or off the edge of the table. The
+    // automatic lift is set by where the stick first meets the cushion.
+    const tx = bx > 0 ? (NOSE_X - BUTT_R - ball.x) / bx : bx < 0 ? (-NOSE_X + BUTT_R - ball.x) / bx : Infinity;
+    const tz = bz > 0 ? (NOSE_Z - BUTT_R - ball.z) / bz : bz < 0 ? (-NOSE_Z + BUTT_R - ball.z) / bz : Infinity;
     const pockets = Table.layout(game.mode).pockets;
-    for (let s = Math.max(0.04, Math.min(tx, tz)); s <= REACH; s += GAP_STEP) {
+    // Where between two steps the stick meets the cushion, or the rail top
+    // starts.
+    const edge = (lo, hi, past) => {
+        for (let i = 0; i < 5; i++) {
+            const mid = (lo + hi) / 2;
+            if (past(cushionClearance(ball, bx, bz, mid))) hi = mid; else lo = mid;
+        }
+        return hi;
+    };
+    let first = null, prev = null;
+    for (let s = Math.max(0.02, Math.min(tx, tz)); s <= REACH; s += GAP_STEP) {
         const p = { x: ball.x + bx * s, z: ball.z + bz * s };
         if (Math.abs(p.x) > EDGE_X || Math.abs(p.z) > EDGE_Z) break;
-        if (pockets.some(k => overOpening(k, p))) continue;
-        constraints.push({
-            s, H: RAIL_HEIGHT + stickRadiusAt(s),
-            cap: railCap(s), type: 'over the rail'
-        });
-        break;
+        if (pockets.some(k => overOpening(k, p))) { prev = null; continue; }
+        let { H, flat } = cushionClearance(ball, bx, bz, s);
+        if (H === 0) { prev = s; continue; }
+        if (first === null) first = prev === null ? s : edge(prev, s, c => c.H > 0);
+        if (flat && prev !== null) {
+            s = edge(prev, s, c => c.flat);
+            H = RAIL_HEIGHT + stickRadiusAt(s);
+        }
+        constraints.push({ s, H, cap: railCap(first), type: 'over the rail' });
+        if (flat) break;
+        prev = s;
     }
 
     // Balls under or beside the stick line behind the cue ball. The stick
