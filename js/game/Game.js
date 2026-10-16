@@ -250,7 +250,7 @@ class Game {
         this.lagBall = new Ball(this, 0, 0, -1);
         this.lagBall.removeFromTable();
 
-        this.rack(new EightBallRules().layout(Ball.RADIUS, Table.LENGTH / 4));
+        this.rack(new EightBallRules().layout(Ball.RADIUS, Table.LENGTH / 4, this.mode === 'snooker'));
     }
 
     /** Take every ball off the table. */

@@ -11,8 +11,9 @@ Play it at https://pool.outerpixel.com
   a miss.
 - **Match vs AI**: 8-ball or 9-ball at four difficulty levels, with an
   optional lag for the break and ball in hand after fouls.
-- **Aiming aids**: shot recommendation, ghost ball, parallel aim, target
-  lines and a coach that suggests a pot, position or safety.
+- **Aiming aids**: shot recommendation (with the way out of a snooker),
+  ghost ball, parallel aim, target lines and a coach that suggests a pot,
+  position or safety.
 - **Cue control**: spin pad, draggable cue stick with elevation, and a timed
   break.
 - **Physics**: balls slide, then roll, on the cloth. The tip's contact point
@@ -47,7 +48,7 @@ node --test test/rules.test.mjs
 | `js/game` | game loop, state, input, cameras, aiming, the A and G keys, ball setup, lesson mode |
 | `js/scene` | the table as you see it: lamps, table model, playing surfaces, potted balls in the pockets |
 | `js/physics` | balls, cue strike and spin, cue reach (what the stick can hit past rails and balls), cloth, ball-on-ball and cushion models, table, shadow simulation, tuning constants |
-| `js/assist` | aim assist, bank shots, shot lines, shot advisor, coach advice, position search, shot odds (pot chances for the AI and the A key), ghost ball, parallel aim |
+| `js/assist` | aim assist, bank shots, shot lines, shot advisor, coach advice, position search, snooker escape, shot odds (pot chances for the AI and the A key), ghost ball, parallel aim |
 | `js/match` | match flow, the lag, rules, AI levels, AI strategy, AI player |
 | `js/ui` | HUD, match panels, power bar, spin pad, cue stick, free camera, templates |
 | `js/audio` | sound |

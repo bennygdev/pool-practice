@@ -1,6 +1,6 @@
 import { Ball } from '../physics/Ball.js';
 import { MAX_IMPULSE } from '../physics/tuning.js';
-import { simulateShot } from '../physics/ShadowSim.js';
+import { simulateShot, withResult } from '../physics/ShadowSim.js';
 import { strengthFor } from '../physics/ClothPath.js';
 import { playableStroke, strokeComfort } from '../physics/CueReach.js';
 import { leaveValue } from './ShotOdds.js';
@@ -210,7 +210,7 @@ class PositionSearch {
         const assist = this.game.gameState.aimAssist;
         let reply = null, worth = 0;
         if (this.next.length){
-            ({ reply, worth } = this.withTable(r, () => this.leave(r)));
+            ({ reply, worth } = withResult(this.game, r, () => this.leave(r)));
         }
         let score = (reply ? worth : (this.next.length ? -0.2 : 0))
                   - 0.02 * c.pi - 0.02 * Math.abs(c.x) - 0.02 * Math.abs(c.y);
@@ -222,7 +222,7 @@ class PositionSearch {
 
     /** The best shot on the next ball from the simulated rest, and its worth:
         its pot score, less for a cue ball on a cushion or behind a ball (with
-        a judge: the pot chances the leave offers). Call inside withTable. */
+        a judge: the pot chances the leave offers). Call inside withResult. */
     leave(r){
         if (this.judge){
             const left = leaveValue(this.game, this.next, r.cueRest, this.judge);
@@ -231,21 +231,6 @@ class PositionSearch {
         const reply = this.game.gameState.aimAssist.findBest(this.next);
         if (!reply) return { reply: null, worth: 0 };
         return { reply, worth: reply.score * strokeComfort(this.game, r.cueRest, reply.aimDir) };
-    }
-
-    /** Run `fn` with every ball's mesh where the simulation left it and the
-        potted ones marked fallen, then put the meshes back. AimAssist reads
-        mesh positions, so this is how it sees the leave. */
-    withTable(r, fn){
-        const saved = this.game.balls.map(b => ({ b, p: b.mesh.position.clone(), fallen: b.fallen }));
-        for (const b of this.game.balls){
-            if (b.id === 0){ b.mesh.position.set(r.cueRest.x, Ball.RADIUS, r.cueRest.z); continue; }
-            if (r.potted.includes(b.id)){ b.fallen = true; continue; }
-            const o = r.objRest.get(b.id);
-            if (o) b.mesh.position.set(o.x, Ball.RADIUS, o.z);
-        }
-        try { return fn(); }
-        finally { for (const s of saved){ s.b.mesh.position.copy(s.p); s.b.fallen = s.fallen; } }
     }
 
     /** Side english for the best few centre-ball candidates, starting from the
@@ -291,7 +276,7 @@ class PositionSearch {
         const potted = this.pottedInPocket(r) && !r.scratch;
         let leave = MISS_SCORE;
         if (potted){
-            const left = this.next.length ? this.withTable(r, () => this.leave(r)) : null;
+            const left = this.next.length ? withResult(this.game, r, () => this.leave(r)) : null;
             leave = left && left.reply ? left.worth : (this.next.length ? MISS_SCORE : 0);
         }
         f[c.side] = leave;

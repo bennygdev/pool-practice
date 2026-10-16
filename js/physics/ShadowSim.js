@@ -178,3 +178,18 @@ export function simulateShot(game, shot, opts = {}){
     }
     return result;
 }
+
+/** Run `fn` with every ball's mesh where simulateShot result `r` left it and
+    the potted ones marked fallen, then put the meshes back. The aim assist
+    reads mesh positions, so this is how it sees the leave. */
+export function withResult(game, r, fn){
+    const saved = game.balls.map(b => ({ b, p: b.mesh.position.clone(), fallen: b.fallen }));
+    for (const b of game.balls){
+        if (b.id === 0){ b.mesh.position.set(r.cueRest.x, Ball.RADIUS, r.cueRest.z); continue; }
+        if (r.potted.includes(b.id)){ b.fallen = true; continue; }
+        const o = r.objRest.get(b.id);
+        if (o) b.mesh.position.set(o.x, Ball.RADIUS, o.z);
+    }
+    try { return fn(); }
+    finally { for (const s of saved){ s.b.mesh.position.copy(s.p); s.b.fallen = s.fallen; } }
+}

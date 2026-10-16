@@ -199,6 +199,148 @@ export function rest(p, v, w, mouths = null, maxRails = 6){
              pocketed: false, rails };
 }
 
+// A sliding leg is followed in steps this long (s), so each chord stays
+// within a tenth of a millimetre of the curve.
+const TRACE_STEP = 0.02;
+
+/** The first of `others` ({ x, z }) that a ball centre moving from P0 to P1
+    comes within a diameter of: { other, s }, s along the chord, or null. A
+    ball already touching counts only when moving into it. */
+function firstContact(P0, P1, others){
+    let dx = P1.x - P0.x, dz = P1.z - P0.z;
+    const L = Math.hypot(dx, dz);
+    if (L < 1e-12) return null;
+    dx /= L; dz /= L;
+    const DD = 4 * R * R;
+    let best = null;
+    for (const o of others){
+        const wx = o.x - P0.x, wz = o.z - P0.z;
+        const proj = wx * dx + wz * dz;
+        if (proj <= 0) continue;
+        const perpSq = wx * wx + wz * wz - proj * proj;
+        if (perpSq >= DD) continue;
+        const s = Math.max(0, proj - Math.sqrt(DD - perpSq));
+        if (s <= L && (!best || s < best.s)) best = { other: o, s };
+    }
+    return best;
+}
+
+/** Follow one ball from `p` with velocity `v` and spin `w`, as rest() does
+    (slide, roll, cushions), until its centre comes within a diameter of one
+    of `others` ({ x, z }, still). Stops in a pocket mouth (with `mouths`),
+    before a cushion past `maxRails`, or where it stops. Returns { hit (the
+    one it meets, or null), end ('ball', 'pocket', 'rails' or 'stop'), at
+    (its centre there), v and w (its velocity and spin there), rails,
+    cushions (where it met each), path (points along the way, ending at
+    `at`) }. */
+export function traceToBall(p, v, w, others, mouths = null, maxRails = 3){
+    let x = p.x, z = p.z;
+    let vx = v.x, vz = v.z, wx = w.x, wy = w.y, wz = w.z;
+    let rails = 0;
+    const path = [{ x, z }], cushions = [];
+    const decaySpin = (t) => {
+        const drop = CLOTH_SPIN_DECEL * t;
+        wy = Math.abs(wy) <= drop ? 0 : wy - Math.sign(wy) * drop;
+    };
+    const bounce = (alongX) => {
+        if (mouths && inMouth(x, z, alongX, mouths)) return false;
+        const n = alongX ? { x: -Math.sign(x), z: 0 } : { x: 0, z: -Math.sign(z) };
+        if (alongX) x = Math.sign(x) * RAIL_X; else z = Math.sign(z) * RAIL_Z;
+        cushions.push({ x, z });
+        const out = cushionBounce({ x: vx, y: 0, z: vz }, { x: wx, y: wy, z: wz }, n);
+        rails++;
+        if (!out) return true;
+        vx = out.v.x; vz = out.v.z; wx = out.w.x; wy = out.w.y; wz = out.w.z;
+        return true;
+    };
+    const done = (end, hit = null) => {
+        const last = path[path.length - 1];
+        if (Math.hypot(last.x - x, last.z - z) > 1e-9) path.push({ x, z });
+        return { hit, end, at: { x, z }, v: { x: vx, y: 0, z: vz }, w: { x: wx, y: wy, z: wz },
+                 rails, cushions, path };
+    };
+
+    for (let leg = 0; leg < 4 * maxRails + 4; leg++){
+        const ux = vx + R * wz, uz = vz - R * wx;
+        const u = Math.hypot(ux, uz);
+        if (u > 1e-6){
+            const ex = ux / u, ez = uz / u;
+            const ax = -AS * ex, az = -AS * ez;
+            const T = u / (3.5 * AS);
+            const tx = railTime(x, vx, ax, RAIL_X, T), tz = railTime(z, vz, az, RAIL_Z, T);
+            const t = Math.min(T, tx, tz);
+            // Along the curve chord by chord, looking for a ball.
+            const n = Math.max(1, Math.ceil(t / TRACE_STEP));
+            let t0 = 0, P0 = { x, z };
+            for (let i = 1; i <= n; i++){
+                const t1 = t * i / n;
+                const P1 = { x: x + vx * t1 + 0.5 * ax * t1 * t1, z: z + vz * t1 + 0.5 * az * t1 * t1 };
+                const c = firstContact(P0, P1, others);
+                if (c){
+                    const f = c.s / Math.hypot(P1.x - P0.x, P1.z - P0.z);
+                    const tc = t0 + (t1 - t0) * f;
+                    x = P0.x + (P1.x - P0.x) * f;
+                    z = P0.z + (P1.z - P0.z) * f;
+                    vx += ax * tc; vz += az * tc;
+                    const k = 2.5 * AS * tc / R;
+                    wx += k * ez; wz -= k * ex;
+                    decaySpin(tc);
+                    return done('ball', c.other);
+                }
+                if (i < n) path.push(P1);
+                t0 = t1; P0 = P1;
+            }
+            x += vx * t + 0.5 * ax * t * t;
+            z += vz * t + 0.5 * az * t * t;
+            path.push({ x, z });
+            vx += ax * t; vz += az * t;
+            const k = 2.5 * AS * t / R;
+            wx += k * ez; wz -= k * ex;
+            decaySpin(t);
+            if (t === T && tx > T && tz > T){
+                wx = vz / R; wz = -vx / R;    // rolling now
+                continue;
+            }
+            if (rails >= maxRails) return done('rails');
+            if (!bounce(tx <= tz)) return done('pocket');
+            continue;
+        }
+        // Rolling: a straight line, so the contact is exact.
+        const s = Math.hypot(vx, vz);
+        if (s < 1e-5) return done('stop');
+        const dx = vx / s, dz = vz / s;
+        const run = s * s / (2 * AR);
+        const ttx = dx > 0 ? (RAIL_X - x) / dx : dx < 0 ? (-RAIL_X - x) / dx : Infinity;
+        const ttz = dz > 0 ? (RAIL_Z - z) / dz : dz < 0 ? (-RAIL_Z - z) / dz : Infinity;
+        const t = Math.max(0, Math.min(ttx, ttz));
+        const reach = Math.min(run, t);
+        const c = firstContact({ x, z }, { x: x + dx * reach, z: z + dz * reach }, others);
+        if (c){
+            const s2 = Math.sqrt(Math.max(0, s * s - 2 * AR * c.s));
+            decaySpin((s - s2) / AR);
+            x += dx * c.s; z += dz * c.s;
+            vx = dx * s2; vz = dz * s2;
+            wx = vz / R; wz = -vx / R;
+            return done('ball', c.other);
+        }
+        if (run <= t){
+            decaySpin(s / AR);
+            x += dx * run; z += dz * run;
+            vx = 0; vz = 0; wx = 0; wz = 0;
+            return done('stop');
+        }
+        const s2 = Math.sqrt(s * s - 2 * AR * t);
+        decaySpin((s - s2) / AR);
+        x += dx * t; z += dz * t;
+        path.push({ x, z });
+        vx = dx * s2; vz = dz * s2;
+        wx = vz / R; wz = -vx / R;
+        if (rails >= maxRails) return done('rails');
+        if (!bounce(ttx < ttz)) return done('pocket');
+    }
+    return done('stop');
+}
+
 /** A bank or kick: a ball leaving along unit `u` at `v` with topspin `wR`
     meets the cushion (inward normal `n`) after `tC` metres, comes off
     sliding, and grips into a straight roll. Returns the roll's direction and

@@ -62,6 +62,57 @@ export function rackRows(rows, radius, footX){
     return spots;
 }
 
+// An 8-ball rack's rows, apex first. Slots run apex first, then each row
+// from -z to +z: the 8 sits in slot 4 (middle of the row of three), the back
+// corners are slots 10 and 14.
+const EIGHT_ROWS = [1, 2, 3, 4, 5];
+const EIGHT_SLOT = 4, BACK_CORNERS = [10, 14];
+
+let separatedPatterns = null;
+
+/** The 8-ball rack patterns that keep solids and stripes furthest apart, as
+    Heyball's rules ask ("other solid and stripe balls should be separated as
+    far as possible"): of every legal split, those with the fewest touching
+    pairs from the same group, then the fewest side by side in a row. Sixteen
+    tie: every row alternates, and the back row breaks once, since its
+    corners must differ. Each is a list of 'solid' | 'stripe' | 'eight' by
+    slot. Worked out once. */
+function mostSeparated(){
+    if (separatedPatterns) return separatedPatterns;
+    const slots = [];
+    EIGHT_ROWS.forEach((n, row) => { for (let i = 0; i < n; i++) slots.push([row, i]); });
+    const slotAt = (row, i) => slots.findIndex(([r, k]) => r === row && k === i);
+    // Each touching pair once: the neighbour to the right, and the two behind.
+    const touching = [];
+    slots.forEach(([row, i], a) => {
+        for (const [r, k] of [[row, i + 1], [row + 1, i], [row + 1, i + 1]]){
+            const b = slotAt(r, k);
+            if (b >= 0 && a !== EIGHT_SLOT && b !== EIGHT_SLOT) touching.push({ a, b, sameRow: r === row });
+        }
+    });
+    const open = slots.map((_, k) => k).filter(k => k !== EIGHT_SLOT);
+    let best = null, found = [];
+    for (let mask = 0; mask < 1 << open.length; mask++){
+        const pattern = slots.map(() => 'stripe');
+        pattern[EIGHT_SLOT] = 'eight';
+        let solids = 0;
+        open.forEach((k, bit) => { if (mask & (1 << bit)){ pattern[k] = 'solid'; solids++; } });
+        if (solids !== SOLIDS.length) continue;
+        if (pattern[BACK_CORNERS[0]] === pattern[BACK_CORNERS[1]]) continue;
+        let same = 0, sameInRow = 0;
+        for (const { a, b, sameRow } of touching){
+            if (pattern[a] !== pattern[b]) continue;
+            same++;
+            if (sameRow) sameInRow++;
+        }
+        const score = same * 100 + sameInRow;
+        if (best === null || score < best){ best = score; found = [pattern]; }
+        else if (score === best) found.push(pattern);
+    }
+    separatedPatterns = found;
+    return found;
+}
+
 /** An empty verdict. `foul` is a reason or null; `end` is null or
     { winner: 'shooter' | 'opponent', detail }; `respot` lists ids to put
     back on the foot spot; `log` is already worded for the game log. */
@@ -187,16 +238,25 @@ export class EightBallRules {
 
     /** A legal WPA rack: the 8 in the middle of the third row, a solid and a
         stripe in the back corners, the rest random. Slots are apex first, so
-        the row of three is 3-5 and the back row 10-14. */
-    layout(radius, footX){
-        const spots = rackRows([1, 2, 3, 4, 5], radius, footX);
+        the row of three is 3-5 and the back row 10-14. A Heyball rack also
+        keeps solids and stripes as far apart as they go (mostSeparated), one
+        of those patterns at random with the numbers shuffled. */
+    layout(radius, footX, heyball = false){
+        const spots = rackRows(EIGHT_ROWS, radius, footX);
+        if (heyball){
+            const patterns = mostSeparated();
+            const pattern = patterns[(Math.random() * patterns.length) | 0];
+            const solids = shuffle([...SOLIDS]), stripes = shuffle([...STRIPES]);
+            const ids = pattern.map(g => g === 'eight' ? 8 : g === 'solid' ? solids.pop() : stripes.pop());
+            return { spots, ids };
+        }
         const solids = shuffle([...SOLIDS]);
         const stripes = shuffle([...STRIPES]);
         const ids = new Array(15);
-        ids[4] = 8;                              // middle of the third row
+        ids[EIGHT_SLOT] = 8;
         const solidLeft = Math.random() < 0.5;   // which corner each group takes
-        ids[10] = solidLeft ? solids.pop() : stripes.pop();
-        ids[14] = solidLeft ? stripes.pop() : solids.pop();
+        ids[BACK_CORNERS[0]] = solidLeft ? solids.pop() : stripes.pop();
+        ids[BACK_CORNERS[1]] = solidLeft ? stripes.pop() : solids.pop();
         const rest = shuffle([...solids, ...stripes]);
         for (let i = 0; i < 15; i++) if (ids[i] === undefined) ids[i] = rest.pop();
         return { spots, ids };

@@ -3,8 +3,8 @@ import { Ball } from '../physics/Ball.js';
 
 /**
  * Lines on the cloth: the A key's shot (cue-ball path, object-ball path and
- * ghost ball) and the coach's plan, with soft zones where the balls should
- * come to rest.
+ * ghost ball) or snooker escape, and the coach's plan, with soft zones where
+ * the balls should come to rest.
  */
 class ShotLines {
     constructor(game){
@@ -19,6 +19,17 @@ class ShotLines {
         this.addLine(shot.cuePath, 0xffffff);
         this.addLine(shot.objectPath, 0x00ff88);
         this.addGhost(shot.cuePath[1], 0x00ff88);
+        this.group.visible = this.game.cueball.showTargetLine;
+    }
+
+    /** Draw a snooker escape (EscapeSearch): the cue ball's route off the
+        cushions, the ghost ball where it meets the ball, and where both
+        should stop. Shown only with the aiming lines on (T). */
+    drawEscape(escape){
+        this.addLine(escape.cuePath, 0xffffff);
+        this.addGhost(escape.contact, 0x00ff88);
+        if (escape.cueRest) this.addZone(escape.cueRest, 0xffcc33);
+        if (escape.objRest) this.addZone(escape.objRest, 0x00ff88);
         this.group.visible = this.game.cueball.showTargetLine;
     }
 

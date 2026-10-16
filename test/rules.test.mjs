@@ -129,6 +129,25 @@ test('8-ball racks a triangle with the 8 in the middle and mixed back corners', 
   assert.ok(near(spots[14].x, FOOT + 4 * ROW) && near(spots[14].z, 2 * S));
 });
 
+test('Heyball racks solids and stripes apart: every row alternates, the back row breaks once', () => {
+  const rules = new EightBallRules();
+  const group = id => id === 8 ? 'eight' : id < 8 ? 'solid' : 'stripe';
+  const rows = [[0], [1, 2], [3, 4, 5], [6, 7, 8, 9], [10, 11, 12, 13, 14]];
+  const patterns = new Set();
+  for (let n = 0; n < 400; n++){
+    const { spots, ids } = rules.layout(R, FOOT, true);
+    assert.equal(spots.length, 15);
+    assert.deepEqual([...ids].sort((a, b) => a - b), FIFTEEN);
+    assert.equal(ids[4], 8);
+    assert.notEqual(group(ids[10]), group(ids[14]));            // mixed back corners
+    const g = ids.map(group);
+    const sameInRow = rows.map(r => r.slice(1).filter((k, i) => g[k] !== 'eight' && g[k] === g[r[i]]).length);
+    assert.deepEqual(sameInRow, [0, 0, 0, 0, 1]);
+    patterns.add(g.join(','));
+  }
+  assert.equal(patterns.size, 16);                              // every tied pattern turns up
+});
+
 test('8-ball targets: open table, then the group, then the 8', () => {
   const rules = new EightBallRules();
   assert.deepEqual(rules.targets('player', table(FIFTEEN, FIFTEEN)), FIFTEEN.filter(id => id !== 8));

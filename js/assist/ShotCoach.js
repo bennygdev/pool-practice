@@ -1,6 +1,7 @@
 /**
  * After a missed pot, says whether it was pace or angle. Only speaks when the
- * first object ball moved was clearly heading for a pocket.
+ * first object ball moved was clearly heading for a pocket, and not after a
+ * kick (the cue ball turned by a cushion before it met a ball).
  */
 class ShotCoach {
     constructor(game, aimAssist, ui){
@@ -12,7 +13,7 @@ class ShotCoach {
 
     /** A shot has just been struck: watch it. */
     watch(){
-        this.watching = { firstBall: null, minDist: Infinity };
+        this.watching = { firstBall: null, minDist: Infinity, cueDir: null, kicked: false };
     }
 
     reset(){
@@ -23,6 +24,18 @@ class ShotCoach {
         const c = this.watching;
         if (!c) return;
         const balls = this.game.balls;
+
+        // Only a cushion turns the cue ball this sharply in one frame.
+        const cue = this.game.cueball;
+        if (cue.firstContactId === null){
+            const v = cue.rigidBody.velocity;
+            const sp = Math.hypot(v.x, v.z);
+            if (sp > 0.05){
+                const dir = { x: v.x / sp, z: v.z / sp };
+                if (c.cueDir && dir.x * c.cueDir.x + dir.z * c.cueDir.z < 0.95) c.kicked = true;
+                c.cueDir = dir;
+            }
+        }
 
         if (!c.firstBall){
             for (const ball of balls){
@@ -46,7 +59,7 @@ class ShotCoach {
                         target = { pocket, T, ang, dist, px, pz };
                     }
                 }
-                if (!target){ this.watching = null; return; }
+                if (!target || c.kicked){ this.watching = null; return; }
                 c.firstBall = ball;
                 c.start = start;
                 c.dir = dir;

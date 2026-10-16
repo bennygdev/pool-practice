@@ -238,7 +238,7 @@ class GameState {
             this.ballsOnTable = [];
         } else {
             this.rules = rules || new EightBallRules();
-            this.game.rack(this.rules.layout(Ball.RADIUS, Table.LENGTH / 4));
+            this.game.rack(this.rules.layout(Ball.RADIUS, Table.LENGTH / 4, this.game.mode === 'snooker'));
             this.ballsOnTable = this.rules.ids.slice();
         }
         this.refreshStrip();

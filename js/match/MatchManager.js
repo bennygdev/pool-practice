@@ -112,7 +112,7 @@ class MatchManager {
         this.phase = 'play';
         this.isBreak = true;
         this.shotActive = false;
-        this.game.rack(this.rules.layout(Ball.RADIUS, Table.LENGTH / 4));
+        this.game.rack(this.rules.layout(Ball.RADIUS, Table.LENGTH / 4, this.game.mode === 'snooker'));
         this.setTurn(who, true);
         if (who === 'player'){
             this.ui.log(this.gameState.timedBreak
