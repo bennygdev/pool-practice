@@ -76,3 +76,7 @@ export const RAIL_Z = TABLE_WIDTH / 2 - BALL_RADIUS;
 // Placement bounds: a ball pressed flat against the walls.
 export const WALL_X = RAIL_X - 0.0025;
 export const WALL_Z = RAIL_Z;
+// The wooden rail's flat top over the bed, and how far the body reaches out
+// past the cushion noses all round (the GLB's Base).
+export const RAIL_HEIGHT = 0.0444;
+export const BODY_OUT = 0.1593;

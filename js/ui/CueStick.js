@@ -1,7 +1,7 @@
 import * as THREE from '../../libs/three137/three.module.js';
 import { Ball } from '../physics/Ball.js';
 import { MAX_IMPULSE, MAX_TIP } from '../physics/tuning.js';
-import { STICK_LEN, TIP_R, BUTT_R, MAX_ELEV, gatherStickConstraints, reachableYMin,
+import { STICK_LEN, TIP_R, BUTT_R, MAX_ELEV, MAX_PULL, gatherStickConstraints, reachableYMin,
          elevationFor } from '../physics/CueReach.js';
 
 const DEG = Math.PI / 180;
@@ -9,7 +9,6 @@ const DEG = Math.PI / 180;
 const TIP_GAP = 0.012;      // default resting gap between tip and ball surface
 const MIN_GAP = 0.01;       // closest the tip can address the ball (slider min)
 const MAX_GAP = 0.30;       // farthest address distance (slider max)
-const MAX_PULL = 0.34;      // full-power backswing
 // A release fires unless the grab never became a drag: the pull must clear a
 // ±2 mm dead band and the pointer must actually have moved.
 const MIN_FIRE_PULL = 0.002;

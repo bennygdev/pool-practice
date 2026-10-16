@@ -1,5 +1,7 @@
 import { Ball } from './Ball.js';
-import { MAX_TIP, WALL_X, WALL_Z } from './tuning.js';
+import { Table } from './Table.js';
+import { overOpening } from './Pockets.js';
+import { MAX_TIP, WALL_X, WALL_Z, RAIL_HEIGHT, BODY_OUT, TABLE_LENGTH, TABLE_WIDTH } from './tuning.js';
 
 const DEG = Math.PI / 180;
 
@@ -7,18 +9,20 @@ const DEG = Math.PI / 180;
 export const STICK_LEN = 1.45;
 export const TIP_R = 0.0065;
 export const BUTT_R = 0.0145;
+export const MAX_PULL = 0.34;   // full-power backswing
 
 // Clearance scan for the minimum cue elevation. The stick is a straight rod
 // from the contact point backwards, so anything under that line (a ball
 // sitting behind the cue ball, or the wooden rail when shooting away from a
 // cushion) forces the butt up.
-const RAIL_TOP = 0.042;     // rail height above the bed the stick must clear
 // Ball-centre lines past which the stick is over the rail (WALL_X / WALL_Z
-// plus a margin).
+// plus a margin), and the body's outer edge, past which it is over nothing.
 const CUSHION_X = WALL_X + 0.0175;
 const CUSHION_Z = WALL_Z + 0.0175;
-const SCAN_MAX = 0.9;       // how far behind the ball obstructions matter
-const CLEAR = 0.008;        // clearance margin over an obstructing ball
+const EDGE_X = TABLE_LENGTH / 2 + BODY_OUT;
+const EDGE_Z = TABLE_WIDTH / 2 + BODY_OUT;
+const REACH = STICK_LEN + MAX_PULL;  // the whole stick, at the end of its backswing
+const GAP_STEP = 0.005;     // stepping through a pocket's opening
 // Lift applied automatically per obstruction type. Needing more blocks the
 // low contact points instead, until the player raises the elevation slider.
 // With the rail close behind, the bridge hand sits on it and the cue lies
@@ -49,35 +53,44 @@ export function gatherStickConstraints(game, bx, bz, ball) {
     const constraints = [];
 
     // The first point where the stick line is over a rail: the nearest
-    // crossing needs the steepest angle.
-    for (let s = 0.04; s <= SCAN_MAX; s += 0.03) {
-        const px = ball.x + bx * s, pz = ball.z + bz * s;
-        if (Math.abs(px) > CUSHION_X || Math.abs(pz) > CUSHION_Z) {
-            constraints.push({
-                s, H: RAIL_TOP + stickRadiusAt(s),
-                cap: railCap(s), type: 'over the rail'
-            });
-            break;
-        }
+    // crossing needs the steepest angle. Over a pocket's mouth or hole there
+    // is nothing under the stick, so it goes on to the rail behind the hole,
+    // or off the edge of the table.
+    const tx = bx > 0 ? (CUSHION_X - ball.x) / bx : bx < 0 ? (-CUSHION_X - ball.x) / bx : Infinity;
+    const tz = bz > 0 ? (CUSHION_Z - ball.z) / bz : bz < 0 ? (-CUSHION_Z - ball.z) / bz : Infinity;
+    const pockets = Table.layout(game.mode).pockets;
+    for (let s = Math.max(0.04, Math.min(tx, tz)); s <= REACH; s += GAP_STEP) {
+        const p = { x: ball.x + bx * s, z: ball.z + bz * s };
+        if (Math.abs(p.x) > EDGE_X || Math.abs(p.z) > EDGE_Z) break;
+        if (pockets.some(k => overOpening(k, p))) continue;
+        constraints.push({
+            s, H: RAIL_HEIGHT + stickRadiusAt(s),
+            cap: railCap(s), type: 'over the rail'
+        });
+        break;
     }
 
-    // Balls sitting under the stick line behind the cue ball: the stick
-    // must clear both the ball's crown and its near shoulder.
+    // Balls under or beside the stick line behind the cue ball. The stick
+    // (radius r there) passing `perp` from a ball's centre must keep R + r
+    // from it, so its axis must clear R + √((R + r)² − perp²) over the ball,
+    // and a little less over the ball's near shoulder.
     for (const b of game.balls) {
         if (b === game.cueball || b.fallen) continue;
         const wx = b.mesh.position.x - ball.x;
         const wz = b.mesh.position.z - ball.z;
         const proj = wx * bx + wz * bz;
-        if (proj < 0.02 || proj > SCAN_MAX) continue;
+        if (proj < 0.02 || proj > REACH) continue;
         const perp = Math.hypot(wx - bx * proj, wz - bz * proj);
-        if (perp > Ball.RADIUS + 0.015) continue;
+        const reach = Ball.RADIUS + stickRadiusAt(proj);
+        if (perp >= reach) continue;
+        const rise = Math.sqrt(reach * reach - perp * perp);
         constraints.push({
-            s: proj, H: 2 * Ball.RADIUS + CLEAR,
+            s: proj, H: Ball.RADIUS + rise,
             cap: BALL_ELEV_CAP, type: 'ball behind'
         });
         constraints.push({
-            s: Math.max(0.02, proj - 0.6 * Ball.RADIUS),
-            H: 1.8 * Ball.RADIUS + CLEAR,
+            s: Math.max(0.02, proj - 0.6 * rise),
+            H: Ball.RADIUS + 0.8 * rise,
             cap: BALL_ELEV_CAP, type: 'ball behind'
         });
     }

@@ -145,6 +145,41 @@ function buildPocket(frame, spec){
     };
 }
 
+/** Whether p (in the table plane) is over a pocket's opening, where there is
+    neither cushion nor rail top under a cue: the hole, or the throat in
+    front of the jaws' noses (their rails, fillets and facings). */
+export function overOpening(pocket, p){
+    const K = pocket.holeCentre;
+    if (Math.hypot(p.x - K.x, p.z - K.z) < pocket.holeRadius) return true;
+    if (Math.hypot(p.x - K.x, p.z - K.z) > pocket.holeRadius + 0.3) return false;
+    return insidePolygon(throatOf(pocket), p);
+}
+
+const throats = new WeakMap();
+
+/** A pocket's throat as a polygon: from the bed in front of jaw 0's rail,
+    round its fillet and down its facing to where the hole meets it, across
+    to jaw 1's and back out the same way. */
+function throatOf(pocket){
+    let poly = throats.get(pocket);
+    if (!poly){
+        const side = jw => [add(jw.T, jw.n, -0.05), ...jawArc(jw, 8), jw.fallEnd];
+        poly = [...side(pocket.jaws[0]), ...side(pocket.jaws[1]).reverse()];
+        throats.set(pocket, poly);
+    }
+    return poly;
+}
+
+/** Even-odd point-in-polygon. */
+function insidePolygon(poly, p){
+    let inside = false;
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++){
+        const a = poly[i], b = poly[j];
+        if ((a.z > p.z) !== (b.z > p.z) && p.x < a.x + (b.x - a.x) * (p.z - a.z) / (b.z - a.z)) inside = !inside;
+    }
+    return inside;
+}
+
 /** The hole's circle as two arcs: `front`, the fall, from jaw 0's facing
     round to jaw 1's, and `back`, the rest, from jaw 1's facing round to jaw
     0's. Arcs get `n` segments per radian. */
