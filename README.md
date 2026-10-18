@@ -161,3 +161,11 @@ pull request.
   [cannon-es](https://github.com/pmndrs/cannon-es), both MIT licensed,
   are bundled in `libs/`.
 - Font: [Rubik](https://fonts.google.com/specimen/Rubik) from Google Fonts.
+
+## License
+Copyright (C) 2026 bennygdev
+
+Pool Practice is licensed under the Apache License, Version 2.0. You can
+use, change and share it, including in other projects, as long as you keep
+the copyright and licence notices and say which files you changed. See
+[LICENSE](LICENSE) for the full text. It comes with no warranty.
