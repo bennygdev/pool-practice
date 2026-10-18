@@ -1,5 +1,7 @@
 # Pool Practice
 
+![A match against the computer on the blue Billiards table](docs/screenshot.png)
+
 A 3D pool game for practising on your own or playing against the computer.
 It runs in the browser on desktop, tablet and phone. Aiming aids and a coach
 help you learn the angles, and the ball physics is built on real-table
