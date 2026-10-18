@@ -92,7 +92,7 @@ export const TEMPLATES = [
     {
         id: 'safety',
         name: 'Safety play',
-        desc: 'Graze the red and roll the cue behind the black — practise leaving your opponent nothing.',
+        desc: 'Graze the yellow and roll the cue behind the black — practise leaving your opponent nothing.',
         cue: { x: -0.88, z: 0.05 },
         balls: [
             { id: 1, x: 0.51, z: 0.0 },   // the object ball to clip

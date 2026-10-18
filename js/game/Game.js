@@ -6,7 +6,7 @@ import { Ball } from '../physics/Ball.js';
 import { WhiteBall } from '../physics/WhiteBall.js';
 import { Table } from '../physics/Table.js';
 import { BallContacts } from '../physics/BallContacts.js';
-import { WALL_X, WALL_Z } from '../physics/tuning.js';
+import { WALL_X, WALL_Z, GRAVITY } from '../physics/tuning.js';
 import { TableScene } from '../scene/TableScene.js';
 import { PottedBalls } from '../scene/PottedBalls.js';
 import { GameState } from './GameState.js';
@@ -167,7 +167,7 @@ class Game {
 
     initWorld() {
         const w = new CANNON.World();
-        w.gravity.set(0, -9.82, 0); // m/s²
+        w.gravity.set(0, -GRAVITY, 0);
 
         w.solver.iterations = 10;
         w.solver.tolerance = 0; // always run every iteration

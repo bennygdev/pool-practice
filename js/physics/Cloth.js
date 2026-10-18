@@ -1,7 +1,7 @@
 import {
     CLOTH_MU_S, CLOTH_MU_R, CLOTH_SPIN_DECEL, BALL_E, BALL_MU_A, BALL_MU_B, BALL_MU_C,
     MAX_TIP, TIP_ETA, CUE_MASS_RATIO, END_MASS_RATIO, STROKE_K, STROKE_GAIN, STROKE_SOFT, STROKE_SOFT_P,
-    MAX_IMPULSE, BALL_RADIUS,
+    MAX_IMPULSE, BALL_RADIUS, GRAVITY,
 } from './tuning.js';
 
 /**
@@ -12,7 +12,6 @@ import {
  */
 
 const R = BALL_RADIUS;
-const G = 9.81;
 
 /** One substep of cloth friction on a ball touching the bed, exact for any
     dt: the contact point slides against the cloth at μs·g (path bends, spin
@@ -27,7 +26,7 @@ export function clothStep(v, w, dt){
     const u = Math.hypot(ux, uz);
     let t = dt;
     if (u > 1e-6){
-        const a = CLOTH_MU_S * G;
+        const a = CLOTH_MU_S * GRAVITY;
         const slide = u / (3.5 * a);      // the slip shrinks at 7/2·μs·g
         const ts = Math.min(t, slide);
         const ex = ux / u, ez = uz / u;
@@ -43,7 +42,7 @@ export function clothStep(v, w, dt){
     // Rolling: constant resistance, spin locked to the speed.
     const s = Math.hypot(v.x, v.z);
     if (s > 0){
-        const f = Math.max(0, s - CLOTH_MU_R * G * t) / s;
+        const f = Math.max(0, s - CLOTH_MU_R * GRAVITY * t) / s;
         v.x *= f;
         v.z *= f;
     }

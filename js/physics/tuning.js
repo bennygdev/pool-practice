@@ -6,6 +6,9 @@
 // A pool ball: 57.15 mm across, 170 g.
 export const BALL_RADIUS = 0.05715 / 2;
 export const BALL_MASS = 0.17;
+// Gravity (m/s²) for the physics engine, the cloth model and the potted
+// balls' drop alike.
+export const GRAVITY = 9.81;
 
 /* ---------- Stroke ---------- */
 
