@@ -1,8 +1,8 @@
-// Usage ping to the site's analytics endpoint. Fire-and-forget: a failure
-// never affects the game. The payload is the event, path and referrer.
 const CMS_URL = 'https://hello.outerpixel.com';
+const LIVE_HOST = 'pool.outerpixel.com';
 
 function send(event){
+    if (window.location.hostname !== LIVE_HOST) return;
     fetch(`${CMS_URL}/api/pool`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },

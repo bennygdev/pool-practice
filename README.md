@@ -140,10 +140,11 @@ measurements:
 - WPA rules and equipment specs for the pockets, cushions, rack and the lag
 
 ## Privacy
-The game sends a small usage ping to the author's site when the page opens
-and when a practice or match starts. It holds the event name, the page path
-and the referring site, nothing else. To turn it off in your own copy,
-remove the `trackVisit` and `trackAction` calls (see `js/tracker.js`).
+The live site at pool.outerpixel.com sends a small usage ping to the
+author's analytics when the page opens and when a practice or match starts.
+It holds the event name, the page path and the referring site, nothing else.
+Copies running anywhere else, your own included, send nothing (see
+`js/tracker.js`).
 
 ## Contributing
 Bug reports and ideas are welcome as GitHub issues. If you want to change
