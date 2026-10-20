@@ -1,6 +1,9 @@
 import { Table } from '../physics/Table.js';
 import { MAX_IMPULSE, RAIL_X, RAIL_Z } from '../physics/tuning.js';
+import { playableStroke } from '../physics/CueReach.js';
+import { PROFILES } from '../match/AILevels.js';
 import { isSnookered, canBeSnookered } from './EscapeSearch.js';
+import { potChance } from './ShotOdds.js';
 
 /**
  * The coach's advice: what to play from here (pot, position, safety, escape,
@@ -18,6 +21,12 @@ import { isSnookered, canBeSnookered } from './EscapeSearch.js';
 // not good advice.
 const POT_SOLID = 0.12, POT_RISKY = 0.045;
 const POSITION_OK = 0.08, SAFETY_WORTH = -0.15;
+
+// A pot's margin is the shot's own; its chance is quoted for an experienced
+// player (the hard AI's accuracy, 2 to 5 years in). The chip goes green
+// from CHANCE_GOOD and amber from CHANCE_FAIR.
+const EXPERIENCED = PROFILES.hard;
+const CHANCE_GOOD = 0.7, CHANCE_FAIR = 0.4;
 
 /**
  * The full recommendation for whoever is at the table, from `advisor`'s
@@ -63,7 +72,8 @@ export function advise(advisor, ctx){
             || !safety                                           // nothing better on offer
             || (pot.score >= POT_RISKY && potNext >= POSITION_OK) // risky, but it leaves you in line
             || safety.score < SAFETY_WORTH;                       // the "safety" gifts the table anyway
-        if (shoot) return describePot(pot, position, potNext, safety, matchPlay);
+        if (shoot) return describePot(pot, position, potNext, safety, matchPlay,
+                                      potOdds(advisor.game, pot, position));
         return describeSafety(safety, pot);
     }
 
@@ -92,6 +102,16 @@ function lastResort(advisor, targets){
     if (desperate) return describeSpray(desperate, true);
     return { kind: 'none', headline: 'No legal shot found.',
              detail: 'Nothing reachable — hit the safest ball you can and accept the foul.' };
+}
+
+/** `shot` played the way the coach says (the position's pace and tip, from
+    the lowest cue the rails allow): an experienced player's chance of
+    potting it and its margin (ShotOdds.potChance). */
+function potOdds(game, shot, position){
+    const st = playableStroke(game, game.cueball.mesh.position, shot.aimDir,
+                              position ? position.x : 0, position ? position.y : 0, 0);
+    return potChance(shot, EXPERIENCED, { pace: position ? position.power : shot.power,
+                                          x: st.x, y: st.y, elev: st.elev, mode: game.mode });
 }
 
 /* ---------- Plain-English description ---------- */
@@ -146,6 +166,7 @@ export function escapeRoute(esc){
 /** A chance (0-1) as "nearly every time" or "about 7 times in 10". */
 export function timesInTen(p){
     const tens = Math.round(p * 10);
+    if (tens <= 0) return 'hardly ever';
     return tens >= 10 ? 'nearly every time' : `about ${tens} times in 10`;
 }
 
@@ -170,7 +191,8 @@ function powerPct(impulse){
     return Math.round((impulse / MAX_IMPULSE) * 100);
 }
 
-function describePot(shot, position, potNext, safety, matchPlay){
+function describePot(shot, position, potNext, safety, matchPlay, odds){
+    const chance = odds.p;
     const pocket = pocketLabel(shot.pocket);
     const side = cutSide(shot);
     const cut = shot.cutDeg;
@@ -206,6 +228,14 @@ function describePot(shot, position, potNext, safety, matchPlay){
         }
     }
 
+    if (odds.margin !== null){
+        const mm = Math.round(odds.margin * 1000);
+        const deg = odds.marginDeg >= 1 ? odds.marginDeg.toFixed(1) : odds.marginDeg.toFixed(2);
+        lines.push(mm < 1 ? 'There is almost no margin for error.'
+                          : `Aim margin: ${deg}° either way, ${mm} mm at the ghost ball.`);
+    }
+    lines.push(`An experienced player pots it ${timesInTen(chance)}.`);
+
     if (matchPlay && shot.score < POT_SOLID){
         lines.push(safety
             ? 'Not a gimme, but it beats what a safety would leave you.'
@@ -213,9 +243,9 @@ function describePot(shot, position, potNext, safety, matchPlay){
     }
 
     return {
-        kind: 'pot', shot, position,
-        confidence: shot.score >= POT_SOLID ? 'good'
-                  : shot.score >= POT_RISKY ? 'fair' : 'risky',
+        kind: 'pot', shot, position, potChance: chance,
+        confidence: chance >= CHANCE_GOOD ? 'good'
+                  : chance >= CHANCE_FAIR ? 'fair' : 'risky',
         headline,
         detail: lines.join(' '),
         aimDir: shot.aimDir,

@@ -20,7 +20,9 @@ measurements, so what you practise here carries over to a real table.
   When you are snookered in a match or in 9-ball practice, the suggestion
   finds the way out off one, two or three cushions.
 - **Coach**: says what a strong player would do from here: pot, position,
-  play safe or escape a snooker. Advice only, it never moves your aim.
+  play safe or escape a snooker. For a pot it gives the aim margin (how far
+  off you can be and still pot it) and the pot chance for an experienced
+  player. Advice only, it never moves your aim.
 - **Cue control**: spin pad, a cue stick you pull back and push through,
   cue elevation, a fine-touch mode for soft shots and a timed break meter.
   The stick only lifts as far as it needs to clear a rail or a ball, so it

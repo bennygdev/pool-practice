@@ -10,6 +10,8 @@ const lagAdvice = () => [
     'off the side cushions.',
 ];
 const CONFIDENCE = { good: 'high percentage', fair: 'makeable', risky: 'risky' };
+// A pot chance to the nearest 5%, never shown as 0 or 100.
+const potPercent = p => `~${Math.min(99, Math.max(1, Math.round(p * 20) * 5))}%`;
 
 /**
  * The Coach panel: what a pro would do from here (pot, position, safety or
@@ -70,7 +72,8 @@ class CoachPanel {
     render(advice){
         const gs = this.gs;
         this.reveal(advice.headline, advice.detail);
-        if (advice.confidence) this.chip(CONFIDENCE[advice.confidence], advice.confidence);
+        if (advice.kind === 'pot') this.chip(`pot chance ${potPercent(advice.potChance)}`, advice.confidence);
+        else if (advice.confidence) this.chip(CONFIDENCE[advice.confidence], advice.confidence);
         if (advice.power !== undefined) this.chip(`power ~${Math.round(advice.power * 100)}%`);
         if (advice.spinY) this.chip(spinLabel(advice.spinY));
 

@@ -164,7 +164,10 @@ function objectPace(vC, cutDeg, run){
  * AimAssist shot) played at `pace` (0-1) with tip (x, y) on a cue raised
  * `elev`; `searched` when the shadow search will refine its line. Returns
  * { p, pLine (goes in if it gets there), pReach, sigmaDeg (σ of the object
- * ball's line), vArr }.
+ * ball's line), vArr, margin, marginDeg }. The margin is the shot's own
+ * tolerance, the same for any shooter: how far (metres) the cue ball can
+ * arrive off the ghost ball and still pot it, and the aim error (°) that
+ * puts it there (null for banks).
  */
 export function potChance(shot, profile, { pace = shot.power || 0.3, x = 0, y = 0, elev = 0,
                                             mode = 'billiards', errMult = 1, searched = false,
@@ -203,7 +206,12 @@ export function potChance(shot, profile, { pace = shot.power || 0.3, x = 0, y = 
     const sigma = Math.hypot(sigmaOb * run, bank ? cushionDeg * DEG * leg : 0);
     const pLine = sigma < 1e-9 ? (w.hi > 0 && w.lo < 0 ? 1 : 0) : phi(w.hi / sigma) - phi(w.lo / sigma);
     const p = Math.max(0, Math.min(1, pLine)) * pReach * (bank ? reliability : 1);
-    return { p, pLine, pReach, sigmaDeg: sigmaOb / DEG, vArr };
+    // A cue ball arriving e off the ghost ball turns the object ball's line
+    // by (e / d)(1 + d / (2R·cos cut)), so the window's nearer edge allows:
+    const margin = bank ? null
+        : Math.max(0, Math.min(-w.lo, w.hi)) / run * d / (1 + d / (2 * R * cosCut));
+    return { p, pLine, pReach, sigmaDeg: sigmaOb / DEG, vArr, margin,
+             marginDeg: margin === null ? null : margin / d / DEG };
 }
 
 /** The error a leave is judged with: a solid player's, not the shooter's
