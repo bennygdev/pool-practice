@@ -268,3 +268,21 @@ const LEAVE_WEIGHT = 1;
 export function shotValue(p, leave){
     return p * (1 + LEAVE_WEIGHT * leave);
 }
+
+// What potting the game ball is worth, against any leave.
+export const WIN_VALUE = 3;
+
+/** What `safety` (a ShotAdvisor safety) leaves the opponent: their best pot
+    chance on `opponents`, judged with `judge`, with both balls where the
+    safety sends them (put back afterwards). Returns { p, shot }. */
+export function safetyLeft(game, safety, opponents, judge = LEAVE_JUDGE){
+    const cue = game.cueball;
+    const savedCue = cue.mesh.position.clone();
+    const savedBall = safety.ball.mesh.position.clone();
+    cue.mesh.position.set(safety.cueRest.x, Ball.RADIUS, safety.cueRest.z);
+    safety.ball.mesh.position.set(safety.objRest.x, Ball.RADIUS, safety.objRest.z);
+    const left = leaveValue(game, opponents, safety.cueRest, judge);
+    cue.mesh.position.copy(savedCue);
+    safety.ball.mesh.position.copy(savedBall);
+    return left.best ? { p: left.best.p, shot: left.best.shot } : { p: 0, shot: null };
+}

@@ -3,7 +3,7 @@ import { MAX_IMPULSE, RAIL_X, RAIL_Z } from '../physics/tuning.js';
 import { playableStroke } from '../physics/CueReach.js';
 import { PROFILES } from '../match/AILevels.js';
 import { isSnookered, canBeSnookered } from './EscapeSearch.js';
-import { potChance } from './ShotOdds.js';
+import { potChance, shotValue, safetyLeft, WIN_VALUE } from './ShotOdds.js';
 
 /**
  * The coach's advice: what to play from here (pot, position, safety, escape,
@@ -11,20 +11,13 @@ import { potChance } from './ShotOdds.js';
  * English, with what to draw on the cloth.
  */
 
-// When to shoot and when to play safe. Pot scores run ~0.02 (long, thin or a
-// bank) to ~0.7 (short and straight):
-//   POT_SOLID     above this, just shoot it.
-//   POT_RISKY     below this, a safety is usually better.
-//   POSITION_OK   a middling pot is worth it if it leaves this good a shot.
-//   SAFETY_WORTH  a safety scoring below this gives the table away anyway.
-// Separate from the AI's minPotScore: pro backs itself on anything, which is
-// not good advice.
-const POT_SOLID = 0.12, POT_RISKY = 0.045;
-const POSITION_OK = 0.08, SAFETY_WORTH = -0.15;
-
-// A pot's margin is the shot's own; its chance is quoted for an experienced
-// player (the hard AI's accuracy, 2 to 5 years in). The chip goes green
-// from CHANCE_GOOD and amber from CHANCE_FAIR.
+// Everything is judged for an experienced player: the hard AI's accuracy
+// (2 to 5 years in) and its brain's bars for when to shoot (shootP) and
+// what a safety must hold the opponent to (safeGood). Unlike the hard AI,
+// which only trusts a safety that leaves less than its own pot chance
+// (overconfident on purpose), the coach plays safe whenever one is that
+// good. A pot's margin is the shot's own. The chip goes green from
+// CHANCE_GOOD and amber from CHANCE_FAIR.
 const EXPERIENCED = PROFILES.hard;
 const CHANCE_GOOD = 0.7, CHANCE_FAIR = 0.4;
 
@@ -50,31 +43,18 @@ export function advise(advisor, ctx){
         if (brk) return describeBreak(brk, rules);
     }
 
-    const pots = advisor.potCandidates(targets);
-    const pot = pots[0] || null;
-    const position = pot
-        ? advisor.choosePosition(pot, targets, 'full', nextFor ? nextFor(pot.ball) : null)
-        : null;
-    const potNext = position && position.next ? position.next.score : 0;
+    const rule = shootRule(advisor.game.mode);
+    const pot = bestPot(advisor, targets, nextFor, rule.shots);
 
-    // Safeties are costly, so only work them out when they could matter.
-    const wantSafety = matchPlay &&
-        (!pot || pot.score < POT_SOLID);
-    let safeties = wantSafety ? advisor.safetyCandidates(targets, opponents) : [];
-    // 9-ball: a safety that leaves both balls short of a cushion is a foul.
-    if (rules && rules.requiresRailAfterContact) safeties = safeties.filter(s => s.railOk);
-    const safety = safeties[0] || null;
+    // A pot below the bar gives way to a safety that holds the opponent
+    // under safeGood. Safeties are costly, so only work them out when they
+    // could matter.
+    const safety = matchPlay && (!pot || pot.odds.p < rule.shootP)
+        ? safestSafety(advisor, targets, opponents, rules, rule.safeties) : null;
 
     if (pot){
-        const shoot =
-               pot.score >= POT_SOLID                            // simply makeable
-            || !matchPlay                                        // no one to defend against
-            || !safety                                           // nothing better on offer
-            || (pot.score >= POT_RISKY && potNext >= POSITION_OK) // risky, but it leaves you in line
-            || safety.score < SAFETY_WORTH;                       // the "safety" gifts the table anyway
-        if (shoot) return describePot(pot, position, potNext, safety, matchPlay,
-                                      potOdds(advisor.game, pot, position));
-        return describeSafety(safety, pot);
+        if (safety && safety.left.p < rule.safeGood) return describeSafety(safety, pot);
+        return describePot(pot, safety, matchPlay, rule);
     }
 
     // No pot: a safety beats an escape whenever there is one.
@@ -102,6 +82,51 @@ function lastResort(advisor, targets){
     if (desperate) return describeSpray(desperate, true);
     return { kind: 'none', headline: 'No legal shot found.',
              detail: 'Nothing reachable — hit the safest ball you can and accept the foul.' };
+}
+
+/** The hard AI's rule for when to shoot (AILevels brain), with its Heyball
+    bar on the tight-pocketed table. */
+function shootRule(mode){
+    const brain = EXPERIENCED.brain;
+    return mode === 'snooker' && brain.heyball ? { ...brain, ...brain.heyball } : brain;
+}
+
+/** The pot to play, as the AI's brain picks one: every pot on the table,
+    banks too, by an experienced player's chance; the likeliest `count`
+    played out for position; each worth its chance times the ball plus its
+    leave (the game ball outweighs any leave). Returns { shot, position,
+    odds } or null. */
+function bestPot(advisor, targets, nextFor, count){
+    const game = advisor.game, mode = game.mode;
+    const likeliest = advisor.assist.candidates(targets, true)
+        .map(shot => ({ shot, p: potChance(shot, EXPERIENCED, { pace: shot.power, mode }).p }))
+        .sort((a, b) => b.p - a.p)
+        .slice(0, count);
+    let best = null;
+    for (const { shot } of likeliest){
+        const nextBalls = nextFor ? nextFor(shot.ball) : advisor.nextAfter(shot, targets, null);
+        const position = advisor.choosePosition(shot, targets, 'full', nextBalls, EXPERIENCED);
+        const odds = potOdds(game, shot, position);
+        const value = nextBalls.some(b => b !== shot.ball && !b.fallen)
+            ? shotValue(odds.p, position.leave || 0) : odds.p * WIN_VALUE;
+        if (!best || value > best.value) best = { shot, position, odds, value };
+    }
+    return best;
+}
+
+/** Of the advisor's best `count` safeties, the one that leaves the opponent
+    the lowest pot chance for an experienced player, with what it leaves
+    ({ p, shot }) as `left`. 9-ball: a safety that leaves both balls short
+    of a cushion is a foul. */
+function safestSafety(advisor, targets, opponents, rules, count){
+    let list = advisor.safetyCandidates(targets, opponents);
+    if (rules && rules.requiresRailAfterContact) list = list.filter(s => s.railOk);
+    let best = null;
+    for (const s of list.slice(0, count)){
+        const left = safetyLeft(advisor.game, s, opponents, EXPERIENCED);
+        if (!best || left.p < best.left.p) best = { ...s, left };
+    }
+    return best;
 }
 
 /** `shot` played the way the coach says (the position's pace and tip, from
@@ -191,7 +216,7 @@ function powerPct(impulse){
     return Math.round((impulse / MAX_IMPULSE) * 100);
 }
 
-function describePot(shot, position, potNext, safety, matchPlay, odds){
+function describePot({ shot, position, odds }, safety, matchPlay, rule){
     const chance = odds.p;
     const pocket = pocketLabel(shot.pocket);
     const side = cutSide(shot);
@@ -236,7 +261,7 @@ function describePot(shot, position, potNext, safety, matchPlay, odds){
     }
     lines.push(`An experienced player pots it ${timesInTen(chance)}.`);
 
-    if (matchPlay && shot.score < POT_SOLID){
+    if (matchPlay && chance < rule.shootP){
         lines.push(safety
             ? 'Not a gimme, but it beats what a safety would leave you.'
             : 'Not a gimme, but there is no safety worth playing instead.');
@@ -264,20 +289,22 @@ function describeSafety(safety, pot){
                'straight hit, no pot attempt.');
     lines.push(`The cue ball should settle around ${zoneLabel(safety.cueRest)} ` +
                `and the ${safety.ball.id} around ${zoneLabel(safety.objRest)}.`);
-    if (safety.reply){
-        lines.push(`Best they'd have left is the ${safety.reply.ball.id} into the ` +
-                   `${pocketLabel(safety.reply.pocket)} — a ${safety.reply.cutDeg}° cut, so not free.`);
+    const left = safety.left;
+    if (left.shot){
+        lines.push(`Best they'd have left is the ${left.shot.ball.id} into the ` +
+                   `${pocketLabel(left.shot.pocket)}, a ${left.shot.cutDeg}° cut an experienced ` +
+                   `player makes ${timesInTen(left.p)}.`);
     } else {
         lines.push('That leaves them nothing on — they have to kick or foul.');
     }
     if (pot){
-        lines.push(`You could take the ${pot.ball.id} instead, but at ${pot.cutDeg}° ` +
-                   'it is a gamble that hands over the table when it misses.');
+        lines.push(`You could take the ${pot.shot.ball.id} instead, but an experienced player ` +
+                   `pots it only ${timesInTen(pot.odds.p)}, and a miss hands over the table.`);
     }
 
     return {
-        kind: 'safety', shot: safety,
-        confidence: safety.reply ? 'fair' : 'good',
+        kind: 'safety', shot: safety, leftChance: left.p,
+        confidence: left.p < 0.2 ? 'good' : 'fair',
         headline: pot ? 'Play safe — the pot is not worth the risk.'
                       : 'No pot on. Play safe.',
         detail: lines.join(' '),

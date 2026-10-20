@@ -73,6 +73,7 @@ class CoachPanel {
         const gs = this.gs;
         this.reveal(advice.headline, advice.detail);
         if (advice.kind === 'pot') this.chip(`pot chance ${potPercent(advice.potChance)}`, advice.confidence);
+        else if (advice.kind === 'safety') this.chip(`leaves them ${potPercent(advice.leftChance)}`, advice.confidence);
         else if (advice.confidence) this.chip(CONFIDENCE[advice.confidence], advice.confidence);
         if (advice.power !== undefined) this.chip(`power ~${Math.round(advice.power * 100)}%`);
         if (advice.spinY) this.chip(spinLabel(advice.spinY));

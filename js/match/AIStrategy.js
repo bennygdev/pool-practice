@@ -1,12 +1,8 @@
-import { Ball } from '../physics/Ball.js';
 import { MAX_IMPULSE, RAIL_Z } from '../physics/tuning.js';
 import { Table } from '../physics/Table.js';
 import { playableStroke } from '../physics/CueReach.js';
-import { LEAVE_JUDGE, potChance, leaveValue, shotValue } from '../assist/ShotOdds.js';
+import { LEAVE_JUDGE, potChance, shotValue, safetyLeft, WIN_VALUE } from '../assist/ShotOdds.js';
 import { isSnookered } from '../assist/EscapeSearch.js';
-
-// What potting the game ball is worth to a brain, against any leave.
-const WIN_VALUE = 3;
 
 /**
  * What the AI plays, by its level (AILevels): which pot and how to play it
@@ -152,17 +148,10 @@ class AIStrategy {
     brainSafety(targets, opponents, rules = null){
         let candidates = this.advisor.safetyCandidates(targets, opponents);
         if (rules && rules.requiresRailAfterContact) candidates = candidates.filter(c => c.railOk);
-        const cue = this.game.cueball;
         const ranked = [];
         for (const c of candidates.slice(0, this.brain.safeties)){
-            const savedCue = cue.mesh.position.clone();
-            const savedBall = c.ball.mesh.position.clone();
-            cue.mesh.position.set(c.cueRest.x, Ball.RADIUS, c.cueRest.z);
-            c.ball.mesh.position.set(c.objRest.x, Ball.RADIUS, c.objRest.z);
-            const left = leaveValue(this.game, opponents, c.cueRest, LEAVE_JUDGE);
-            cue.mesh.position.copy(savedCue);
-            c.ball.mesh.position.copy(savedBall);
-            ranked.push({ plan: { ...c, errMult: this.profile.safetyErrMult }, oppP: left.best ? left.best.p : 0 });
+            const oppP = safetyLeft(this.game, c, opponents, LEAVE_JUDGE).p;
+            ranked.push({ plan: { ...c, errMult: this.profile.safetyErrMult }, oppP });
         }
         if (!ranked.length) return null;
         ranked.sort((a, b) => a.oppP - b.oppP);
