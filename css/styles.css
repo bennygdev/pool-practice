@@ -72,6 +72,8 @@ body{
 #lessonBtn.active{ background-color: #e0ad2a; }
 #timedBtn{ background-color: #a8324a; }
 #timedBtn.active{ background-color: #d94b67; }
+#rackBtn{ background-color: #546170; }
+#rackBtn.active{ background-color: #7f93a8; }
 #modeBtn{ background-color: #0a7d4f; }
 #cueBtn{ background-color: #b5541b; }
 #cueBtn.active{ background-color: #e07a2a; }
@@ -246,6 +248,29 @@ body{
   line-height: 1.5;
   color: #cfcfcf;
 }
+
+#coachDetail p{ margin: 0; }
+#coachDetail p + p{ margin-top: 6px; }
+
+#coachSummary{
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+#coachTipCanvas{
+  width: 48px;
+  height: 48px;
+  flex: none;
+}
+
+#coachTipLabel{
+  font-size: 12px;
+  font-weight: 600;
+  color: #eaeaea;
+}
+
+#coachTipLabel:empty{ display: none; }
 
 #coachMeta{
   display: flex;

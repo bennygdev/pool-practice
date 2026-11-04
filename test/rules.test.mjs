@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { NineBallRules, EightBallRules, lowestOnTable, tableView, rackSpacing } from '../js/match/Rules.js';
+import { NineBallRules, EightBallRules, lowestOnTable, tableView, rackSpacing, looseSpots } from '../js/match/Rules.js';
 
 const R = 0.05715 / 2;
 const FOOT = 2.7432 / 4;
@@ -146,6 +146,24 @@ test('Heyball racks solids and stripes apart: every row alternates, the back row
     patterns.add(g.join(','));
   }
   assert.equal(patterns.size, 16);                              // every tied pattern turns up
+});
+
+test('A random rack moves each ball microns off its spot and never overlaps two', () => {
+  const { spots } = new EightBallRules().layout(R, FOOT);
+  const moved = new Set();
+  for (let n = 0; n < 200; n++){
+    const loose = looseSpots(spots, R);
+    assert.equal(loose.length, 15);
+    loose.forEach((p, i) => {
+      const off = Math.hypot(p.x - spots[i].x, p.z - spots[i].z);
+      assert.ok(off <= 0.4 * (S - 2 * R) + 1e-12);              // a few microns at most
+      moved.add(p.x.toFixed(9) + ',' + p.z.toFixed(9));
+      for (let j = 0; j < i; j++){
+        assert.ok(Math.hypot(p.x - loose[j].x, p.z - loose[j].z) > 2 * R);
+      }
+    });
+  }
+  assert.equal(moved.size, 200 * 15);                           // a different rack every time
 });
 
 test('8-ball targets: open table, then the group, then the 8', () => {

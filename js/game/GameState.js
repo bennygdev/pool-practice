@@ -130,6 +130,17 @@ class GameState {
         }
     }
 
+    /** Perfect or random rack (Game.rack). Takes effect on the next rack. */
+    toggleRandomRack(){
+        const random = this.game.randomRack = !this.game.randomRack;
+        const btn = document.getElementById('rackBtn');
+        btn.classList.toggle('active', random);
+        btn.textContent = random ? 'Random Rack' : 'Perfect Rack';
+        this.ui.log(random
+            ? 'Random rack from the next rack — each ball a hair off its spot, so no two breaks spread alike'
+            : 'Perfect rack from the next rack — every ball exactly on its spot');
+    }
+
     /* ---------- Toggles ---------- */
 
     /** Cue-stick mode: drag the stick back and release to shoot. */

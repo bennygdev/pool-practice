@@ -59,8 +59,11 @@ class PositionSearch {
     /** `userElev` is the elevation the stick is raised to (the AI never
         raises it); null means no stick, so any tip on a level cue. With a
         `judge` (an error profile, ShotOdds.leaveValue) a leave is worth the
-        pot chances it offers rather than the best pot's score. */
-    constructor(game, shot, nextBalls, rules, profile = FULL, userElev = 0, judge = null){
+        pot chances it offers rather than the best pot's score. With `ahead`
+        (the coach's ThinkAhead), a stroke is worth its own pot chance and
+        what its leave offers over the next few balls:
+        ahead(cueRest, stroke) → { reply, worth, plan, p (the stroke's) }. */
+    constructor(game, shot, nextBalls, rules, profile = FULL, userElev = 0, judge = null, ahead = null){
         this.game = game;
         this.shot = shot;
         this.next = (nextBalls || []).filter(b => !b.fallen);
@@ -68,10 +71,14 @@ class PositionSearch {
         this.profile = profile;
         this.userElev = userElev;
         this.judge = judge;
+        this.ahead = ahead;
         const q = game.cueball.mesh.position;
         this.cueFrom = { x: q.x, z: q.z };
         this.queue = [];
         this.results = [];
+        // Every stroke simulated and what it did, potted or not, so a
+        // choice can be explained against the strokes it beat.
+        this.tried = [];
         this.simulated = 0;
         this.phase = 'centre';
         this.done = false;
@@ -148,6 +155,8 @@ class PositionSearch {
         this.simulated++;
 
         const potted = this.pottedInPocket(r);
+        this.tried.push({ x: c.x, y: c.y, power: c.power, pi: c.pi, potted, scratch: r.scratch,
+                          scratchAt: r.scratch ? r.dropAt.get(0) || null : null, rest: r.cueRest });
         if (!potted && !r.scratch && !c.corrected){
             const fix = this.correction(r);
             if (fix){
@@ -204,26 +213,31 @@ class PositionSearch {
 
     /** Score a potting candidate by the shot it leaves on the next ball from
         the simulated rest, with the table as the simulation left it, less
-        when that shot is awkward to cue. Softer, plainer strokes win ties; a
-        rest by a pocket mouth is punished. */
+        when that shot is awkward to cue. Softer, plainer strokes win ties
+        (a profile's `plain` and `plainSide` set the cost of each unit of
+        height and side); a rest by a pocket mouth is punished. */
     score(c, r){
         const assist = this.game.gameState.aimAssist;
-        let reply = null, worth = 0;
+        let reply = null, worth = 0, plan = null, p = null;
         if (this.next.length){
-            ({ reply, worth } = withResult(this.game, r, () => this.leave(r)));
+            ({ reply, worth, plan = null, p = null } = withResult(this.game, r, () => this.leave(r, c)));
         }
+        const { plain = 0.02, plainSide = plain } = this.profile;
         let score = (reply ? worth : (this.next.length ? -0.2 : 0))
-                  - 0.02 * c.pi - 0.02 * Math.abs(c.x) - 0.02 * Math.abs(c.y);
+                  - 0.02 * c.pi - plainSide * Math.abs(c.x) - plain * Math.abs(c.y);
         for (const p of assist.pockets){
             if (Math.hypot(r.cueRest.x - p.x, r.cueRest.z - p.z) < POCKET_ZONE) score -= 0.5;
         }
-        return { score, reply };
+        return { score, reply, plan, worth, p };
     }
 
     /** The best shot on the next ball from the simulated rest, and its worth:
         its pot score, less for a cue ball on a cushion or behind a ball (with
-        a judge: the pot chances the leave offers). Call inside withResult. */
-    leave(r){
+        a judge: the pot chances the leave offers; with `ahead`, stroke `c`'s
+        chance and what it offers over the next few balls). Call inside
+        withResult. */
+    leave(r, c){
+        if (this.ahead) return this.ahead(r.cueRest, c);
         if (this.judge){
             const left = leaveValue(this.game, this.next, r.cueRest, this.judge);
             return { reply: left.best && left.best.shot, worth: left.value };
@@ -276,7 +290,7 @@ class PositionSearch {
         const potted = this.pottedInPocket(r) && !r.scratch;
         let leave = MISS_SCORE;
         if (potted){
-            const left = this.next.length ? withResult(this.game, r, () => this.leave(r)) : null;
+            const left = this.next.length ? withResult(this.game, r, () => this.leave(r, f)) : null;
             leave = left && left.reply ? left.worth : (this.next.length ? MISS_SCORE : 0);
         }
         f[c.side] = leave;
@@ -303,9 +317,9 @@ class PositionSearch {
             for (const c of this.results) if (!top || c.score > top.score) top = c;
         }
         this.best = top ? {
-            x: top.x, y: top.y, elev: top.elev, power: top.power, aimDir: top.aimDir, rest: top.rest,
+            x: top.x, y: top.y, elev: top.elev, power: top.power, pi: top.pi, aimDir: top.aimDir, rest: top.rest,
             next: top.reply, cutDeg: this.shot.cutDeg, label: this.shot.label, shot: this.shot,
-            soft: top.soft, hard: top.hard,
+            soft: top.soft, hard: top.hard, plan: top.plan, worth: top.worth,
         } : null;
         return false;
     }

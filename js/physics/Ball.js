@@ -207,13 +207,15 @@ class Ball {
         seen, i.e. on where in a substep it arrived, which flipped retention
         between ~50% and ~90% for near-identical shots. The engine's answer is
         kept when another ball shares the contact (a ball frozen to the rail
-        being struck) or the ball is off the bed. */
+        being struck) or the ball is off the bed. A ball that a cluster burst
+        played this step has already met the cushion there (BallContacts). */
     resolveCushion(dt){
         const hits = this.cushionHits;
         this.cushionHits = [];
         if (this.fallen) return;
         const first = hits[0];
         if (Math.abs(first.p.y - Ball.RADIUS) > 0.002 || this.touchingBall()) return;
+        if (this.game.contacts.burstBodies?.has(this.rigidBody)) return;
 
         // Deepest first; in a jaw the ball can meet two cushions at once.
         hits.sort((a, b) => b.depth - a.depth);

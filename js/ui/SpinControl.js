@@ -81,57 +81,64 @@ class SpinControl {
     }
 
     draw() {
-        const { ctx, size: s, cx, cy, r } = this;
-        ctx.clearRect(0, 0, s, s);
-
-        // The ball
-        const grad = ctx.createRadialGradient(cx - r * 0.35, cy - r * 0.35, r * 0.15, cx, cy, r);
-        grad.addColorStop(0, '#ffffff');
-        grad.addColorStop(1, '#cfcfcf');
-        ctx.beginPath();
-        ctx.arc(cx, cy, r, 0, Math.PI * 2);
-        ctx.fillStyle = grad;
-        ctx.fill();
-        ctx.lineWidth = 2;
-        ctx.strokeStyle = 'rgba(0,0,0,0.45)';
-        ctx.stroke();
-
-        // Cross-hair through the centre
-        ctx.strokeStyle = 'rgba(0,0,0,0.15)';
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        ctx.moveTo(cx - r, cy); ctx.lineTo(cx + r, cy);
-        ctx.moveTo(cx, cy - r); ctx.lineTo(cx, cy + r);
-        ctx.stroke();
-
-        // Shade the unreachable zone below yMin.
-        if (this.yMin > -0.999) {
-            ctx.save();
-            ctx.beginPath();
-            ctx.arc(cx, cy, r, 0, Math.PI * 2);
-            ctx.clip();
-            const lineY = cy - this.yMin * r;
-            ctx.fillStyle = 'rgba(190, 40, 40, 0.28)';
-            ctx.fillRect(cx - r, lineY, 2 * r, cy + r - lineY);
-            ctx.strokeStyle = 'rgba(190, 40, 40, 0.7)';
-            ctx.beginPath();
-            ctx.moveTo(cx - r, lineY);
-            ctx.lineTo(cx + r, lineY);
-            ctx.stroke();
-            ctx.restore();
-        }
-
-        // The red contact mark
-        const dx = cx + this.spin.x * r;
-        const dy = cy - this.spin.y * r;
-        ctx.beginPath();
-        ctx.arc(dx, dy, 7, 0, Math.PI * 2);
-        ctx.fillStyle = '#e11d1d';
-        ctx.fill();
-        ctx.lineWidth = 1.5;
-        ctx.strokeStyle = '#fff';
-        ctx.stroke();
+        drawSpinPad(this.ctx, this.size, this.spin.x, this.spin.y, this.yMin);
     }
 }
 
-export { SpinControl };
+/** The cue ball as the pad shows it, on a square canvas `size` px across,
+    with the red mark (`dot` px) at tip (x, y) (-1..1, up = follow) and the
+    zone below `yMin` shaded. The coach panel shows its tip with it too. */
+function drawSpinPad(ctx, size, x, y, yMin = -1, dot = 7) {
+    const s = size, cx = size / 2, cy = size / 2, r = size / 2 - 9 * size / 120;
+    ctx.clearRect(0, 0, s, s);
+
+    // The ball
+    const grad = ctx.createRadialGradient(cx - r * 0.35, cy - r * 0.35, r * 0.15, cx, cy, r);
+    grad.addColorStop(0, '#ffffff');
+    grad.addColorStop(1, '#cfcfcf');
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.fillStyle = grad;
+    ctx.fill();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = 'rgba(0,0,0,0.45)';
+    ctx.stroke();
+
+    // Cross-hair through the centre
+    ctx.strokeStyle = 'rgba(0,0,0,0.15)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(cx - r, cy); ctx.lineTo(cx + r, cy);
+    ctx.moveTo(cx, cy - r); ctx.lineTo(cx, cy + r);
+    ctx.stroke();
+
+    // Shade the unreachable zone below yMin.
+    if (yMin > -0.999) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(cx, cy, r, 0, Math.PI * 2);
+        ctx.clip();
+        const lineY = cy - yMin * r;
+        ctx.fillStyle = 'rgba(190, 40, 40, 0.28)';
+        ctx.fillRect(cx - r, lineY, 2 * r, cy + r - lineY);
+        ctx.strokeStyle = 'rgba(190, 40, 40, 0.7)';
+        ctx.beginPath();
+        ctx.moveTo(cx - r, lineY);
+        ctx.lineTo(cx + r, lineY);
+        ctx.stroke();
+        ctx.restore();
+    }
+
+    // The red contact mark
+    const dx = cx + x * r;
+    const dy = cy - y * r;
+    ctx.beginPath();
+    ctx.arc(dx, dy, dot, 0, Math.PI * 2);
+    ctx.fillStyle = '#e11d1d';
+    ctx.fill();
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = '#fff';
+    ctx.stroke();
+}
+
+export { SpinControl, drawSpinPad };

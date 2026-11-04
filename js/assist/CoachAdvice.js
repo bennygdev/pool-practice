@@ -1,14 +1,18 @@
 import { Table } from '../physics/Table.js';
 import { MAX_IMPULSE, RAIL_X, RAIL_Z } from '../physics/tuning.js';
 import { playableStroke } from '../physics/CueReach.js';
+import { cueAt } from '../physics/ClothPath.js';
 import { PROFILES } from '../match/AILevels.js';
 import { isSnookered, canBeSnookered } from './EscapeSearch.js';
-import { potChance, shotValue, safetyLeft, WIN_VALUE } from './ShotOdds.js';
+import { potChance, safetyLeft } from './ShotOdds.js';
+import { ThinkAhead } from './ThinkAhead.js';
 
 /**
  * The coach's advice: what to play from here (pot, position, safety, escape,
  * spray or break), picked from ShotAdvisor's plans and explained in plain
- * English, with what to draw on the cloth.
+ * English, with what to draw on the cloth. A pot is planned three balls
+ * ahead (ThinkAhead): the tip and pace for this ball, why that tip, and the
+ * balls after it.
  */
 
 // Everything is judged for an experienced player: the hard AI's accuracy
@@ -25,13 +29,15 @@ const CHANCE_GOOD = 0.7, CHANCE_FAIR = 0.4;
  * The full recommendation for whoever is at the table, from `advisor`'s
  * plans. `ctx` is { targets, opponents, matchPlay, tableOpen, nextFor,
  * rules }, with the legal balls for each side. With `matchPlay` false (free
- * practice) it always takes the best shot. Snookered on every legal ball, it
- * returns { kind: 'escape', targets, headline } for the caller to run the
- * escape search (EscapeSearch) and finish with adviseEscape.
+ * practice) it always takes a pot when there is one. A pot returns
+ * { kind: 'think', headline } for the caller to run the plan (thinkAhead)
+ * and finish with advisePlan. Snookered on every legal ball, it returns
+ * { kind: 'escape', targets, headline } for the caller to run the escape
+ * search (EscapeSearch) and finish with adviseEscape.
  */
 export function advise(advisor, ctx){
     const { targets, opponents = [], matchPlay = false, tableOpen = false,
-            nextFor = null, rules = null } = ctx;
+            rules = null } = ctx;
 
     if (!targets.length){
         return { kind: 'none', headline: 'Nothing legal to shoot at.', detail: '' };
@@ -44,17 +50,19 @@ export function advise(advisor, ctx){
     }
 
     const rule = shootRule(advisor.game.mode);
-    const pot = bestPot(advisor, targets, nextFor, rule.shots);
+    const easiest = easiestPot(advisor, targets);
 
-    // A pot below the bar gives way to a safety that holds the opponent
-    // under safeGood. Safeties are costly, so only work them out when they
-    // could matter.
-    const safety = matchPlay && (!pot || pot.odds.p < rule.shootP)
+    // With no pot up to the bar, a safety that holds the opponent under
+    // safeGood is the play. Safeties are costly, so only work them out when
+    // they could matter. The bar is for the easiest pot, not the one the
+    // plan takes: a harder pot for position is the plan's call.
+    const safety = matchPlay && (!easiest || easiest.p < rule.shootP)
         ? safestSafety(advisor, targets, opponents, rules, rule.safeties) : null;
 
-    if (pot){
-        if (safety && safety.left.p < rule.safeGood) return describeSafety(safety, pot);
-        return describePot(pot, safety, matchPlay, rule);
+    if (easiest){
+        if (safety && safety.left.p < rule.safeGood) return describeSafety(safety, easiest);
+        return { kind: 'think', safety, easiest, headline: 'Thinking three balls ahead…',
+                 detail: 'Playing out the strokes on this ball and the next two.' };
     }
 
     // No pot: a safety beats an escape whenever there is one.
@@ -76,6 +84,35 @@ export function adviseEscape(advisor, search, ctx){
     return lastResort(advisor, ctx.targets);
 }
 
+/** The plan for advise's 'think' result: the run from here, judged for an
+    experienced player, the stick raised `userElev` (null: no stick). Step
+    it until done, then advisePlan. */
+export function thinkAhead(advisor, ctx, userElev = null){
+    const rule = shootRule(advisor.game.mode);
+    return new ThinkAhead(advisor, ctx, { judge: EXPERIENCED, shots: rule.shots,
+                                          minP: ctx.matchPlay ? rule.shootP : 0, userElev });
+}
+
+/** The coach's answer once `plan` (thinkAhead, for `advice`) is done: the
+    pot it starts with, the tip and pace and why, and the balls after it.
+    In a match, a pot that can't be played over the bar gives way to a
+    safety that holds the opponent under it. */
+export function advisePlan(advisor, plan, advice, ctx){
+    const { targets, opponents = [], matchPlay = false, rules = null } = ctx;
+    const rule = shootRule(advisor.game.mode);
+    let safety = advice.safety;
+    const best = plan.best;
+    if (!best) return safety ? describeSafety(safety, null) : lastResort(advisor, targets);
+    const position = { ...best, next: best.plan.length ? best.plan[0].shot : null };
+    const odds = potOdds(advisor.game, best.shot, position);
+    if (matchPlay && odds.p < rule.shootP){
+        if (!safety) safety = safestSafety(advisor, targets, opponents, rules, rule.safeties);
+        if (safety && safety.left.p < rule.safeGood) return describeSafety(safety, { shot: best.shot, p: odds.p });
+    }
+    return describePot({ shot: best.shot, position, odds, plan, easiest: advice.easiest },
+                       safety, matchPlay, rule, advisor);
+}
+
 /** Nothing reachable: hit a legal ball through whatever is in the way. */
 function lastResort(advisor, targets){
     const desperate = advisor.planSpray(targets, false);
@@ -91,25 +128,14 @@ function shootRule(mode){
     return mode === 'snooker' && brain.heyball ? { ...brain, ...brain.heyball } : brain;
 }
 
-/** The pot to play, as the AI's brain picks one: every pot on the table,
-    banks too, by an experienced player's chance; the likeliest `count`
-    played out for position; each worth its chance times the ball plus its
-    leave (the game ball outweighs any leave). Returns { shot, position,
-    odds } or null. */
-function bestPot(advisor, targets, nextFor, count){
-    const game = advisor.game, mode = game.mode;
-    const likeliest = advisor.assist.candidates(targets, true)
-        .map(shot => ({ shot, p: potChance(shot, EXPERIENCED, { pace: shot.power, mode }).p }))
-        .sort((a, b) => b.p - a.p)
-        .slice(0, count);
+/** The likeliest pot on the table, banks too, by an experienced player's
+    chance at its natural pace: { shot, p }, or null with nothing on. */
+function easiestPot(advisor, targets){
+    const mode = advisor.game.mode;
     let best = null;
-    for (const { shot } of likeliest){
-        const nextBalls = nextFor ? nextFor(shot.ball) : advisor.nextAfter(shot, targets, null);
-        const position = advisor.choosePosition(shot, targets, 'full', nextBalls, EXPERIENCED);
-        const odds = potOdds(game, shot, position);
-        const value = nextBalls.some(b => b !== shot.ball && !b.fallen)
-            ? shotValue(odds.p, position.leave || 0) : odds.p * WIN_VALUE;
-        if (!best || value > best.value) best = { shot, position, odds, value };
+    for (const shot of advisor.assist.candidates(targets, true)){
+        const p = potChance(shot, EXPERIENCED, { pace: shot.power, mode }).p;
+        if (!best || p > best.p) best = { shot, p };
     }
     return best;
 }
@@ -192,6 +218,7 @@ export function escapeRoute(esc){
 export function timesInTen(p){
     const tens = Math.round(p * 10);
     if (tens <= 0) return 'hardly ever';
+    if (tens === 1) return 'about once in 10';
     return tens >= 10 ? 'nearly every time' : `about ${tens} times in 10`;
 }
 
@@ -216,7 +243,194 @@ function powerPct(impulse){
     return Math.round((impulse / MAX_IMPULSE) * 100);
 }
 
-function describePot({ shot, position, odds }, safety, matchPlay, rule){
+/** "a 15° cut", "an 18° cut". */
+function aCut(deg){
+    const an = deg === 8 || deg === 11 || deg === 18 || (deg >= 80 && deg < 90);
+    return `${an ? 'an' : 'a'} ${deg}° cut`;
+}
+
+/** A pot in a few words: "a 15° cut on the 5 into the right middle pocket"
+    (without the pocket when `pocket` is false). */
+function potPhrase(shot, pocket = true){
+    const id = shot.ball.id, into = pocket ? ` into the ${pocketLabel(shot.pocket)}` : '';
+    if (shot.bank) return `a bank on the ${id}${into}`;
+    if (shot.rail) return `the ${id} along the rail${into}`;
+    if (shot.cutDeg <= 4) return `the ${id} dead straight${into}`;
+    return `${aCut(shot.cutDeg)} on the ${id}${into}`;
+}
+
+/** The balls in a row an experienced player pots on average, from the
+    chance of the first (`p`) and the planned ones after it (`steps`). */
+function ballsInRow(p, steps){
+    let all = p, sum = p;
+    for (const s of steps){ all *= s.p; sum += all; }
+    return sum;
+}
+
+/** What the cue ball is doing as it reaches the object ball, for the
+    stroke `position` plays: still spinning back, sliding with next to no
+    spin (a stun), or rolling forward. */
+function contactSpin(shot, position){
+    const q = shot.cuePath[0], g = shot.cuePath[1];
+    const at = cueAt(position.power * MAX_IMPULSE, { x: position.x, y: position.y, elev: position.elev || 0 },
+                     Math.hypot(g.x - q.x, g.z - q.z));
+    if (!at || at.v < 1e-3) return 'stun';
+    const k = at.wR / at.v;
+    return k < -0.3 ? 'back' : k > 0.3 ? 'roll' : 'stun';
+}
+
+/** How the cue ball comes off the object ball for its spin at contact. A
+    stunned cue ball leaves square to the object ball's path (the 90° rule);
+    topspin bends it forward of that line, backspin behind it. */
+function departureLine(spin, id, cutDeg){
+    if (cutDeg <= 4){
+        if (spin === 'back') return `The cue ball still has backspin when it meets the ${id}, so it comes back toward you.`;
+        if (spin === 'roll') return `The cue ball is rolling when it meets the ${id}, so it follows on through.`;
+        return `The cue ball meets the ${id} sliding, with next to no spin, so it stops about where it hits (a stop shot).`;
+    }
+    if (spin === 'back') return `The cue ball still has backspin when it meets the ${id}, so it comes off ` +
+                                `behind the 90° line (square to the ${id}'s path), back toward you.`;
+    if (spin === 'roll') return `The cue ball is rolling when it meets the ${id}, so it bends forward of the ` +
+                                `90° line (square to the ${id}'s path).`;
+    return `The cue ball meets the ${id} sliding, with next to no spin (a stun), so it leaves along the 90° line, ` +
+           `square to the ${id}'s path.`;
+}
+
+/** What the tip (shown on the panel's pad) does to the cue ball, and where
+    it should stop. */
+function tipParagraph(shot, position){
+    const id = shot.ball.id;
+    const lines = [];
+    if (position.pi > 0) lines.push('Hit it firmer than the pot alone needs, to carry the cue ball there.');
+    lines.push(departureLine(contactSpin(shot, position), id, shot.cutDeg));
+    const next = position.plan[0];
+    lines.push(`It should stop in the yellow ring, around ${zoneLabel(position.rest)}` +
+               (next ? `, leaving ${potPhrase(next.shot)} (${timesInTen(next.p)}).` : '.'));
+    if (Math.abs(position.x) >= 0.2) lines.push('Side pushes the cue ball a little off your line (squirt), so allow for it.');
+    return lines.join(' ');
+}
+
+/** Why this tip and not the plain one: what the shadow search saw centre
+    ball (and, for side english, the same stroke without the side) do at the
+    same pace. The next ball usually shows the difference; when it doesn't,
+    the ball after it does (balls in a row on average), or the pace
+    tolerance (the finalists' re-runs a tenth soft and hard). `chance` is
+    the chosen stroke's pot chance. Null when the plan wasn't simulated. */
+function whyParagraph(advisor, shot, position, search, chance){
+    if (!search || !position.searched) return null;
+    const id = shot.ball.id;
+    const same = (a, b) => a.x === b.x && a.y === b.y && a.power === b.power;
+    const resultOf = t => search.results.find(r => same(r, t)) || null;
+    const chosen = resultOf(position);
+    const chosenRow = ballsInRow(chance, position.plan);
+    // The last run of a stroke is its aim-corrected one when it got one.
+    const ran = filter => search.tried.filter(filter).pop() || null;
+
+    // What stroke `t` would do instead, in words, or null when it would do
+    // about as well.
+    const outcome = t => {
+        if (t.scratch){
+            const at = t.scratchAt || t.rest;
+            let pocket = null, d = Infinity;
+            for (const p of advisor.assist.pockets){
+                const e = Math.hypot(p.x - at.x, p.z - at.z);
+                if (e < d){ d = e; pocket = p; }
+            }
+            return `the cue ball would go in the ${pocketLabel(pocket)}`;
+        }
+        if (!t.potted) return `the ${id} would not drop`;
+        const r = resultOf(t);
+        const where = `the cue ball would stop around ${zoneLabel(t.rest)}`;
+        const next = r && r.plan && r.plan[0];
+        if (!next) return `${where}, with no clear shot on the next ball`;
+        const leave = `${potPhrase(next.shot, false)} (${timesInTen(next.p)})`;
+        const mine = position.plan[0];
+        if (!mine || next.p < mine.p - 0.1) return `${where}, leaving ${leave}`;
+        const row = typeof r.p === 'number' ? ballsInRow(r.p, r.plan) : null;
+        if (row !== null && row < chosenRow - 0.15){
+            const after = r.plan[1] ? `the ${r.plan[1].shot.ball.id}` : 'the ball after';
+            return `${where}: ${leave}, but from there ${after} is harder (about ${row.toFixed(1)} balls ` +
+                   `in a row on average, instead of ${chosenRow.toFixed(1)})`;
+        }
+        return null;
+    };
+    // As good on the leave: the chosen stroke won on pace tolerance, or by
+    // a hair.
+    const sturdier = t => {
+        const r = resultOf(t);
+        return !!r && !!chosen && typeof r.soft === 'number' && typeof chosen.soft === 'number'
+               && search.robustScore(r) < search.robustScore(chosen) - 0.01;
+    };
+
+    const reasons = [], plainer = [];
+    let paceWins = false;
+    const plainHeight = Math.abs(position.y) < 0.2;
+    // Centre ball: the tip-0 stroke (raised only where the stick can't
+    // reach), centre-line, at the chosen pace.
+    const centre = ran(t => t.x === 0 && t.pi === position.pi && Math.abs(t.y) === Math.min(
+        ...search.tried.filter(u => u.x === 0 && u.pi === position.pi).map(u => Math.abs(u.y))));
+    if (!plainHeight && centre && !same(centre, position)){
+        const instead = outcome(centre);
+        if (instead) reasons.push(`Why ${position.y < 0 ? 'the draw' : 'the follow'}: with centre ball, ${instead}.`);
+        else { plainer.push('centre ball'); paceWins = paceWins || sturdier(centre); }
+    }
+    const side = Math.abs(position.x) >= 0.2;
+    if (side){
+        const twin = search.tried.filter(t => t.x === 0 && t.pi === position.pi && t.potted && !t.scratch)
+            .sort((a, b) => Math.abs(a.y - position.y) - Math.abs(b.y - position.y))[0];
+        const instead = twin && outcome(twin);
+        if (instead) reasons.push(`Why the side: without it, ${instead}.`);
+        else if (twin){ plainer.push('no side'); paceWins = paceWins || sturdier(twin); }
+    }
+    if (plainer.length){
+        const which = plainer.length > 1 ? 'Centre ball or no side' : plainer[0] === 'no side' ? 'The same stroke without side'
+                                                                  : 'Centre ball';
+        reasons.push(`${which} would do nearly as well` +
+                     (paceWins ? ', but this stroke still leaves a shot if the pace is a little off.' : '.'));
+    }
+    if (side) reasons.push('Side mostly works off a cushion: it changes the angle the cue ball comes off it.');
+    if (!reasons.length && plainHeight){
+        reasons.push('Centre ball is the plainest stroke, and here it already gets there.');
+    }
+    return reasons.join(' ');
+}
+
+/** The run: this ball and the ones after it, with the chance an
+    experienced player pots them all, and an easier first pot passed up. */
+function runParagraph(shot, chance, position, easiest){
+    const steps = position.plan;
+    if (!steps.length) return null;
+    const parts = [`the ${shot.ball.id} now`];
+    steps.forEach((s, i) => {
+        let part = `then the ${s.shot.ball.id} into the ${pocketLabel(s.shot.pocket)}`;
+        if (i === 0 && s.rest && steps.length > 1) part += ` with ${tipLabel(0, s.y)} to the faint ring`;
+        if (s.last) part += ' to finish';
+        parts.push(part);
+    });
+    let all = chance;
+    for (const s of steps) all *= s.p;
+    const count = ['both', 'all three', 'all four'][steps.length - 1] || `all ${steps.length + 1}`;
+    const lines = [`Thinking ahead: ${parts.join(', ')}. An experienced player pots ${count} ${timesInTen(all)} ` +
+                   `(about ${ballsInRow(chance, steps).toFixed(1)} balls in a row on average).`];
+    // The easiest pot (at its natural pace) when it beats this one: another
+    // ball, another pocket, or this very pot played plainly.
+    if (easiest && easiest.p > chance + 0.05){
+        const e = easiest.shot;
+        if (e.ball !== shot.ball){
+            lines.push(`The ${e.ball.id} is an easier pot (${timesInTen(easiest.p)}), but starting with the ` +
+                       `${shot.ball.id} sets up the next balls better.`);
+        } else if (e.pocket !== shot.pocket || !!e.bank !== !!shot.bank){
+            lines.push(`The ${pocketLabel(e.pocket)} is the easier pocket (${timesInTen(easiest.p)}), but ` +
+                       'this one sets up the next balls better.');
+        } else {
+            lines.push(`Played plainly, the ${shot.ball.id} goes ${timesInTen(easiest.p)}; this stroke costs ` +
+                       'a little of that, but it sets up the next balls.');
+        }
+    }
+    return lines.join(' ');
+}
+
+function describePot({ shot, position, odds, plan = null, easiest = null }, safety, matchPlay, rule, advisor = null){
     const chance = odds.p;
     const pocket = pocketLabel(shot.pocket);
     const side = cutSide(shot);
@@ -243,43 +457,49 @@ function describePot({ shot, position, odds }, safety, matchPlay, rule){
         lines.push('Hugging the cushion: aim it along the rail into the jaw, not at the hole.');
     }
 
-    if (position){
-        const spin = spinLabel(position.y);
-        if (position.next){
-            lines.push(`Use ${spin} — that should leave the cue ball around ` +
-                       `${zoneLabel(position.rest)}, on the ${position.next.ball.id}.`);
-        } else if (position.rest){
-            lines.push(`Use ${spin} — the cue ball should finish around ${zoneLabel(position.rest)}.`);
-        }
-    }
-
     if (odds.margin !== null){
+        // The angle is what the player controls; the millimetres at the
+        // ghost ball are small whenever the cue ball is close.
         const mm = Math.round(odds.margin * 1000);
         const deg = odds.marginDeg >= 1 ? odds.marginDeg.toFixed(1) : odds.marginDeg.toFixed(2);
-        lines.push(mm < 1 ? 'There is almost no margin for error.'
-                          : `Aim margin: ${deg}° either way, ${mm} mm at the ghost ball.`);
+        lines.push(odds.marginDeg < 0.05 ? 'There is almost no margin for error.'
+                   : `Aim margin: ${deg}° either way, ${mm < 1 ? 'under 1' : mm} mm at the ghost ball.`);
     }
     lines.push(`An experienced player pots it ${timesInTen(chance)}.`);
 
+    // Below the bar: the safety was weighed and lost.
     if (matchPlay && chance < rule.shootP){
         lines.push(safety
             ? 'Not a gimme, but it beats what a safety would leave you.'
             : 'Not a gimme, but there is no safety worth playing instead.');
     }
 
+    const paragraphs = [lines.join(' ')];
+    const steps = position && position.plan ? position.plan : [];
+    if (position && position.rest){
+        paragraphs.push(tipParagraph(shot, { ...position, plan: steps }));
+        const why = advisor && whyParagraph(advisor, shot, { ...position, plan: steps }, plan && plan.search, chance);
+        if (why) paragraphs.push(why);
+    }
+    const run = runParagraph(shot, chance, { ...position, plan: steps }, easiest);
+    if (run) paragraphs.push(run);
+
     return {
         kind: 'pot', shot, position, potChance: chance,
         confidence: chance >= CHANCE_GOOD ? 'good'
                   : chance >= CHANCE_FAIR ? 'fair' : 'risky',
         headline,
-        detail: lines.join(' '),
+        detail: paragraphs.join('\n'),
         aimDir: shot.aimDir,
+        spinX: position ? position.x : 0,
         spinY: position ? position.y : 0,
         power: position ? position.power : shot.power,
         cuePath: shot.cuePath,
         objectPath: shot.objectPath,
         ghost: shot.cuePath[1],
         cueRest: position ? position.rest : null,
+        // Where the cue ball should go after the next ball, for the one after.
+        laterRests: steps.length > 1 && steps[0].rest ? [steps[0].rest] : [],
     };
 }
 
@@ -292,14 +512,14 @@ function describeSafety(safety, pot){
     const left = safety.left;
     if (left.shot){
         lines.push(`Best they'd have left is the ${left.shot.ball.id} into the ` +
-                   `${pocketLabel(left.shot.pocket)}, a ${left.shot.cutDeg}° cut an experienced ` +
+                   `${pocketLabel(left.shot.pocket)}, ${aCut(left.shot.cutDeg)} an experienced ` +
                    `player makes ${timesInTen(left.p)}.`);
     } else {
         lines.push('That leaves them nothing on — they have to kick or foul.');
     }
     if (pot){
         lines.push(`You could take the ${pot.shot.ball.id} instead, but an experienced player ` +
-                   `pots it only ${timesInTen(pot.odds.p)}, and a miss hands over the table.`);
+                   `pots it only ${timesInTen(pot.p)}, and a miss hands over the table.`);
     }
 
     return {
@@ -342,6 +562,7 @@ function describeEscape(esc, rules = null){
         headline: `Snookered — ${escapeRoute(esc)}.`,
         detail: lines.join(' '),
         aimDir: esc.dir,
+        spinX: esc.x,
         spinY: esc.y,
         power: esc.power,
         cuePath: esc.cuePath,

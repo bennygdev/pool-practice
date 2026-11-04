@@ -11,7 +11,7 @@ import { TableScene } from '../scene/TableScene.js';
 import { PottedBalls } from '../scene/PottedBalls.js';
 import { GameState } from './GameState.js';
 import { SoundManager } from '../audio/SoundManager.js';
-import { EightBallRules } from '../match/Rules.js';
+import { EightBallRules, looseSpots } from '../match/Rules.js';
 
 /**
  * The app: renderer, camera and scene, the physics world with the table and
@@ -20,6 +20,8 @@ import { EightBallRules } from '../match/Rules.js';
 class Game {
     constructor() {
         this.mode = 'snooker';
+        // Random rack: every rack a hair off perfect (looseSpots).
+        this.randomRack = false;
 
         // Before the balls, which play their sounds through it.
         this.sound = new SoundManager();
@@ -87,10 +89,11 @@ class Game {
         `layout.spots[i]`, which becomes that ball's reset position. Balls not
         in the layout come off the table; the cue ball goes to the head spot. */
     rack(layout) {
+        const spots = this.randomRack ? looseSpots(layout.spots, Ball.RADIUS) : layout.spots;
         const placed = new Set(layout.ids);
         layout.ids.forEach((id, i) => {
             const ball = this.balls.find(b => b.id === id);
-            ball.startPosition.set(layout.spots[i].x, Ball.RADIUS, layout.spots[i].z);
+            ball.startPosition.set(spots[i].x, Ball.RADIUS, spots[i].z);
             ball.reset();
         });
         for (const ball of this.balls) {

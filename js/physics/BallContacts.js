@@ -1,5 +1,4 @@
 import { Ball } from './Ball.js';
-import { RAIL_X, RAIL_Z } from './tuning.js';
 import { ballCollision } from './Cloth.js';
 import { burst } from './Cluster.js';
 
@@ -10,12 +9,37 @@ import { burst } from './Cluster.js';
  * played through Cluster.burst. Hooks the world's solver and its preStep;
  * Game calls resolvePairs() after each substep.
  */
+/** A cushion's outline (nose(p) → { dist, n }) for a burst near `p`: where
+    everything within `reach` of p faces the same straight stretch, that
+    line, which gives the same answer for a fraction of the work in each
+    microstep; near a jaw, the whole outline. */
+function outlineNear(wall, p, reach){
+    const R = Ball.RADIUS;
+    const c = wall.nose(p), n = c.n;
+    const ox = p.x - n.x * c.dist, oz = p.z - n.z * c.dist;   // on the nose
+    const along = reach + R;
+    for (const side of [-1, 1]){
+        const q = { x: p.x - n.z * along * side, z: p.z + n.x * along * side };
+        const e = wall.nose(q);
+        if (Math.abs(e.n.x - n.x) > 1e-9 || Math.abs(e.n.z - n.z) > 1e-9) return wall.nose;
+        if (Math.abs(e.dist - ((q.x - ox) * n.x + (q.z - oz) * n.z)) > 1e-9) return wall.nose;
+    }
+    return q => ({ dist: (q.x - ox) * n.x + (q.z - oz) * n.z, n });
+}
+
 class BallContacts {
     constructor(game){
         this.game = game;
         this.hits = [];
         this.preSolve = null;
         this.burstBodies = null;
+        // Squeeze each pair was left with by the last step's burst (an impact
+        // still under way), by body id pair: only that much overlap carries
+        // into the next burst as stored spring. Likewise each ball on a
+        // cushion (by body id and cushion), with the contact's damping, rub
+        // and whether it has pushed yet (Cluster.burst).
+        this.squeezed = new Map();
+        this.pressed = new Map();
         // Every ball's state as the engine starts its solve (contacts found,
         // nothing applied yet), for resolveClusters to replay from.
         const solver = game.world.solver;
@@ -45,6 +69,8 @@ class BallContacts {
     /** Forget contacts recorded during a shadow simulation. */
     clear(){
         this.hits = [];
+        this.squeezed = new Map();
+        this.pressed = new Map();
     }
 
     /** After each substep: two balls that met this step get the measured
@@ -110,13 +136,17 @@ class BallContacts {
         together) play the whole step out through Cluster.burst from their
         state before the solve, in place of the engine's single rigid solve.
         Caught a step ahead, so the contacts start inside the microsteps
-        rather than from an overlap the engine already let happen. A group
-        touching a cushion or off the bed keeps the engine's answer; two balls
-        on their own are resolvePairs'. */
+        rather than from an overlap the engine already let happen. Cushions
+        a member could reach go in with them (balls frozen on a rail, a
+        cluster driven into one). A group off the bed keeps the engine's
+        answer; two balls on their own are resolvePairs'. */
     resolveClusters(){
         this.burstBodies = null;
         const pre = this.preSolve;
         this.preSolve = null;
+        const squeezed = this.squeezed, pressed = this.pressed;
+        this.squeezed = new Map();
+        this.pressed = new Map();
         if (!pre) return;
 
         const dt = this.game.world.dt;
@@ -151,19 +181,49 @@ class BallContacts {
                 }
             }
             if (group.length < 3) continue;
-            const off = group.some(b => {
-                const s = pre.get(b);
-                return Math.abs(s.p.y - R) > 0.002 ||
-                       Math.abs(s.p.x) > RAIL_X - 0.002 || Math.abs(s.p.z) > RAIL_Z - 0.002;
-            });
-            if (off) continue;
+            if (group.some(b => Math.abs(pre.get(b).p.y - R) > 0.002)) continue;
 
             const states = group.map(b => {
                 const s = pre.get(b);
                 return { p: { x: s.p.x, z: s.p.z }, v: { ...s.v }, w: { ...s.w } };
             });
-            const began = burst(states, dt);
-            this.reportContacts(group, began);
+            const reach = 2 * vmax * dt + 0.0005;
+            const walls = this.game.table.walls;
+            const cushions = [];
+            states.forEach((s, i) => walls.forEach((wall, k) => {
+                const dist = wall.nose(s.p).dist;
+                if (dist >= R + reach) return;
+                const key = `${group[i].id}:${k}`, held = pressed.get(key);
+                const give = Math.max(0, R - dist - (held ? held.squeeze : 0));
+                cushions.push({ i, wall, nose: outlineNear(wall, s.p, reach), key, give: give > 1e-7 ? give : 0,
+                                eta: held ? held.eta : null, rub: held ? held.rub : null,
+                                pushed: held ? held.pushed : false });
+            }));
+            // Overlap beyond what the last burst left squeezed was let in by
+            // the engine (a group on a cushion, a pair placed by
+            // resolvePairs): played as a spring it would fire the balls
+            // apart at up to hundreds of m/s, so the burst lets it be.
+            const pairKey = (i, j) => group[i].id < group[j].id ? `${group[i].id}-${group[j].id}` : `${group[j].id}-${group[i].id}`;
+            const overlap = (i, j) => 2 * R - Math.hypot(states[j].p.x - states[i].p.x, states[j].p.z - states[i].p.z);
+            const slack = new Map();
+            for (let i = 0; i < group.length; i++){
+                for (let j = i + 1; j < group.length; j++){
+                    const give = overlap(i, j) - (squeezed.get(pairKey(i, j)) || 0);
+                    if (give > 1e-7) slack.set(i * 64 + j, give);
+                }
+            }
+            const began = burst(states, dt, slack, cushions);
+            for (let i = 0; i < group.length; i++){
+                for (let j = i + 1; j < group.length; j++){
+                    const held = overlap(i, j) - (slack.get(i * 64 + j) || 0);
+                    if (held > 0) this.squeezed.set(pairKey(i, j), held);
+                }
+            }
+            for (const c of cushions){
+                const squeeze = Math.max(0, R - c.wall.nose(states[c.i].p).dist - c.give);
+                if (c.touching) this.pressed.set(c.key, { squeeze, eta: c.eta, rub: c.rub, pushed: c.pushed });
+            }
+            this.reportContacts(group, began, cushions);
             this.burstBodies = this.burstBodies || new Set();
             group.forEach((body, i) => {
                 const s = states[i];
@@ -179,16 +239,22 @@ class BallContacts {
         }
     }
 
-    /** Ball contacts that began inside a cluster burst never reach the
-        engine's collide events, so pass them on here: the cue ball's first
-        contact for the referee, and the click of each impact. */
-    reportContacts(group, began){
+    /** Contacts that began inside a cluster burst never reach the engine's
+        collide events, so pass them on here: the cue ball's first contact
+        and each cushion touched, for the referee, and the click of each
+        impact. */
+    reportContacts(group, began, cushions){
         if (!began.length) return;
         const game = this.game;
         const ballOf = body => game.balls.find(b => b.rigidBody === body) ||
                                (game.lagBall.rigidBody === body ? game.lagBall : null);
         const cue = game.cueball;
-        for (const { i, j, speed } of began){
+        for (const { i, j, cushion, speed } of began){
+            if (cushion !== undefined){
+                const ball = ballOf(group[i]);
+                if (ball) this.reportCushion(ball, cushions[cushion].wall.rail, speed);
+                continue;
+            }
             const a = ballOf(group[i]), b = ballOf(group[j]);
             if (!a || !b) continue;
             if (cue.firstContactId === null && (a === cue || b === cue)){
@@ -198,6 +264,21 @@ class BallContacts {
             const ka = group[i].id, kb = group[j].id;
             game.sound.collision('ball', speed, ka < kb ? `${ka}-${kb}` : `${kb}-${ka}`);
         }
+    }
+
+    /** A cushion contact made inside a burst, told the way Game.onBallCollide
+        tells the engine's: the rail rule (or a shadow simulation's record of
+        it) and the thud. */
+    reportCushion(ball, rail, speed){
+        const game = this.game;
+        if (game.simEvents){
+            game.simEvents.push({ event: 'rail', id: ball.id, after: game.cueball.firstContactId !== null });
+            return;
+        }
+        if (game.gameState && game.gameState.matchManager.active){
+            game.gameState.matchManager.onRailContact(ball, rail);
+        }
+        if (game.sound) game.sound.collision('cushion', speed);
     }
 }
 

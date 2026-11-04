@@ -22,7 +22,11 @@ measurements, so what you practise here carries over to a real table.
 - **Coach**: says what a strong player would do from here: pot, position,
   play safe or escape a snooker. For a pot it gives the aim margin (how far
   off you can be and still pot it) and the pot chance for an experienced
-  player. Advice only, it never moves your aim.
+  player. It thinks three balls ahead, like a good player: it shows where to
+  strike the cue ball on a small spin pad (draw, stop, follow, side), says
+  why that tip beats the plain one, marks where the cue ball should stop,
+  and gives the order for the next balls. Advice only, it never moves your
+  aim or your spin.
 - **Cue control**: spin pad, a cue stick you pull back and push through,
   cue elevation, a fine-touch mode for soft shots and a timed break meter.
   The stick only lifts as far as it needs to clear a rail or a ball, so it
@@ -125,7 +129,7 @@ Checks the 8-ball and 9-ball rules and the rack layouts.
 | `js/game` | game loop, state, input, cameras, aiming, the A and G keys, ball setup, lesson mode |
 | `js/scene` | the table as you see it: lamps, table model, playing surfaces, potted balls in the pockets |
 | `js/physics` | balls, cue strike and spin, cue reach (what the stick can hit past rails and balls), cloth, ball-on-ball and cushion models, pockets, table, shadow simulation, tuning constants |
-| `js/assist` | aim assist, bank shots, shot lines, shot advisor, coach advice, position search, snooker escape, shot odds (pot chances for the AI and the A key), ghost ball, parallel aim |
+| `js/assist` | aim assist, bank shots, shot lines, shot advisor, coach advice, thinking ahead (the coach's plan for the next balls), position search, snooker escape, shot odds (pot chances for the AI and the A key), ghost ball, parallel aim |
 | `js/match` | match flow, the lag, rules, AI levels, AI strategy, AI player |
 | `js/ui` | HUD, match panels, coach panel, power bar, spin pad, cue stick, free camera, templates |
 | `js/audio` | sound |

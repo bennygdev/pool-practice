@@ -61,22 +61,66 @@ class ShotAdvisor {
         if (style === 'full') style = 'analytic'; // what CoachAdvice asks for
         const none = { x: 0, y: 0, power: shot.power, rest: null, next: null };
         if (style === 'none') return none;
-        const q = shot.cuePath[0], g = shot.cuePath[1];
-        const dCue = Math.hypot(g.x - q.x, g.z - q.z);
-        if (dCue < 1e-3 || !shot.vContact) return none;
-        const dir = { x: (g.x - q.x) / dCue, z: (g.z - q.z) / dCue };
-        const C = { x: shot.ball.mesh.position.x, z: shot.ball.mesh.position.z };
         const next = this.nextAfter(shot, targets, nextBalls);
 
         const assist = this.assist;
         const cue = this.game.cueball;
-        const mouths = Table.mouths(this.game.mode);
         const tips = style === 'safe' ? [0, -0.5, -1] : [-1, -0.5, 0, 0.5, 1];
         const mults = style === 'analytic' ? [1, 1.4, 1.9] : [1];
         let best = { ...none, score: -Infinity };
+        for (const { y, strength, pi, rest, pocketed } of this.positionStrokes(shot, tips, mults)){
+            const { x: rx, z: rz } = rest;
+
+            // Prefer the natural stroke and the softer pace on ties.
+            let score = -0.05 * Math.abs(y) - 0.03 * pi;
+            // Never send the cue into a pocket on the way, or let it
+            // finish by a pocket mouth.
+            if (pocketed) score -= 5;
+            for (const p of assist.pockets){
+                if (Math.hypot(rx - p.x, rz - p.z) < 0.16) score -= 5;
+            }
+            let reply = null, leave = 0;
+            if (style === 'analytic' && next.length){
+                const saved = cue.mesh.position.clone();
+                const wasFallen = shot.ball.fallen;
+                cue.mesh.position.set(rx, Ball.RADIUS, rz);
+                shot.ball.fallen = true; // it will be in the pocket
+                if (judge){
+                    const left = leaveValue(this.game, next, { x: rx, z: rz }, judge);
+                    reply = left.best && left.best.shot;
+                    leave = left.value;
+                    score += 3 * leave;
+                } else {
+                    reply = assist.findBest(next);
+                    const comfort = reply ? strokeComfort(this.game, { x: rx, z: rz }, reply.aimDir) : 1;
+                    if (reply) score += 3 * reply.score * comfort;
+                }
+                shot.ball.fallen = wasFallen;
+                cue.mesh.position.copy(saved);
+            }
+            if (score > best.score){
+                best = { x: 0, y, power: strength / MAX_IMPULSE, rest: { x: rx, z: rz }, next: reply, leave, score };
+            }
+        }
+        return best.score === -Infinity ? none : best;
+    }
+
+    /** The centre-line strokes for a pot: each tip height in `tips` the
+        stick can reach from here (a rail or ball behind lifts the tip and
+        the cue), at `mults` times the stroke that gives the pot its contact
+        pace, and where each leaves the cue ball (the game's own impact, then
+        its slide, roll and cushions on an empty table). Returns
+        [{ y, elev, strength, pi (which of `mults`), rest, pocketed }]. */
+    positionStrokes(shot, tips, mults){
+        const q = shot.cuePath[0], g = shot.cuePath[1];
+        const dCue = Math.hypot(g.x - q.x, g.z - q.z);
+        if (dCue < 1e-3 || !shot.vContact) return [];
+        const dir = { x: (g.x - q.x) / dCue, z: (g.z - q.z) / dCue };
+        const C = { x: shot.ball.mesh.position.x, z: shot.ball.mesh.position.z };
+        const mouths = Table.mouths(this.game.mode);
+        const strokes = [];
         const heights = [];
         for (const tip of tips){
-            // A rail or ball behind lifts the tip and the cue.
             const { y, elev } = playableStroke(this.game, q, dir, 0, tip);
             if (heights.includes(y)) continue;
             heights.push(y);
@@ -93,41 +137,11 @@ class ShotAdvisor {
                 const hit = ballCollision(g, { x: dir.x * at.v, y: 0, z: dir.z * at.v },
                                           spinVector(dir.x, dir.z, at.wR), C, STILL, STILL);
                 if (!hit) return;
-                const { x: rx, z: rz, pocketed } = clothRest(g, hit.v1, hit.w1, mouths);
-
-                // Prefer the natural stroke and the softer pace on ties.
-                let score = -0.05 * Math.abs(y) - 0.03 * pi;
-                // Never send the cue into a pocket on the way, or let it
-                // finish by a pocket mouth.
-                if (pocketed) score -= 5;
-                for (const p of assist.pockets){
-                    if (Math.hypot(rx - p.x, rz - p.z) < 0.16) score -= 5;
-                }
-                let reply = null, leave = 0;
-                if (style === 'analytic' && next.length){
-                    const saved = cue.mesh.position.clone();
-                    const wasFallen = shot.ball.fallen;
-                    cue.mesh.position.set(rx, Ball.RADIUS, rz);
-                    shot.ball.fallen = true; // it will be in the pocket
-                    if (judge){
-                        const left = leaveValue(this.game, next, { x: rx, z: rz }, judge);
-                        reply = left.best && left.best.shot;
-                        leave = left.value;
-                        score += 3 * leave;
-                    } else {
-                        reply = assist.findBest(next);
-                        const comfort = reply ? strokeComfort(this.game, { x: rx, z: rz }, reply.aimDir) : 1;
-                        if (reply) score += 3 * reply.score * comfort;
-                    }
-                    shot.ball.fallen = wasFallen;
-                    cue.mesh.position.copy(saved);
-                }
-                if (score > best.score){
-                    best = { x: 0, y, power: strength / MAX_IMPULSE, rest: { x: rx, z: rz }, next: reply, leave, score };
-                }
+                const { x, z, pocketed } = clothRest(g, hit.v1, hit.w1, mouths);
+                strokes.push({ y, elev, strength, pi, rest: { x, z }, pocketed });
             });
         }
-        return best.score === -Infinity ? none : best;
+        return strokes;
     }
 
     /** What's left to shoot at after `shot`'s ball drops: `nextBalls` if

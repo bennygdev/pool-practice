@@ -49,6 +49,7 @@ class Input {
         on('templatesClose', () => gs.ballSetup.closeTemplates());
         on('lessonBtn', () => gs.lesson.toggle());
         on('timedBtn', () => gs.toggleTimedBreak());
+        on('rackBtn', () => gs.toggleRandomRack());
         on('modeBtn', () => gs.toggleMode());
         on('cueBtn', () => gs.toggleCueMode());
         on('freecamBtn', () => gs.cameras.toggleFreeCam());

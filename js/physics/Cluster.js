@@ -1,4 +1,6 @@
-import { BALL_E, BALL_MU_A, BALL_MU_B, BALL_MU_C, BALL_CONTACT_TIME, BALL_RADIUS, BALL_MASS } from './tuning.js';
+import { BALL_E, BALL_MU_A, BALL_MU_B, BALL_MU_C, BALL_CONTACT_TIME, BALL_RADIUS, BALL_MASS,
+         CUSHION_MU } from './tuning.js';
+import { cushionE, noseImpulse, SIN_T, COS_T } from './Cushion.js';
 
 /**
  * Balls packed together (a rack, a frozen cluster) are played through in
@@ -8,7 +10,8 @@ import { BALL_E, BALL_MU_A, BALL_MU_B, BALL_MU_C, BALL_CONTACT_TIME, BALL_RADIUS
  * (Tsuji: η·δ^¼·δ̇, restitution the same at any speed, and no memory of how
  * a contact began, so frozen balls behave) set to BALL_E, and ball-ball
  * friction on Alciatore's curve. The force runs through the pack at a
- * finite speed, the way a real break spreads.
+ * finite speed, the way a real break spreads. A cushion a ball meets
+ * meanwhile is the same kind of spring, set to give Cushion.js's bounce.
  */
 
 const R = BALL_RADIUS;
@@ -45,12 +48,58 @@ const ETA = (() => {
     return (lo + hi) / 2 * Math.sqrt(MS * K);
 })();
 
+// Restitution depends on the damping factor alone (not on mass, stiffness or
+// speed), so one table of it serves the cushions too.
+const ALPHA_STEP = 0.01;
+const E_OF_ALPHA = Array.from({ length: 101 }, (_, k) => restitution(k * ALPHA_STEP));
+
+/** Damping for a cushion contact that begins at `closing` m/s. Cushion.js
+    rebounds along the line from the nose (above the centre) to the centre
+    with cushionE; across the bed that leaves (1 + e)·cos² − 1 of the
+    approach speed, and the table takes the rest. */
+function cushionDamping(closing){
+    const e = (1 + cushionE(Math.max(0, closing) * COS_T)) * COS_T * COS_T - 1;
+    let k = 1;
+    while (k < E_OF_ALPHA.length - 1 && E_OF_ALPHA[k] > e) k++;
+    const e0 = E_OF_ALPHA[k - 1], e1 = E_OF_ALPHA[k];
+    const alpha = (k - 1 + Math.min(1, (e0 - e) / (e0 - e1))) * ALPHA_STEP;
+    return alpha * Math.sqrt(M * K);
+}
+
+/** How a ball arriving at a cushion rubs it, as Cushion.js's single
+    impulse: its direction (table frame, y up), its size per unit of push
+    along the line to the centre, and the whole of it (N·s), to be spent in
+    step with the push; `held` gathers its part straight off the cushion
+    until the ball leaves. Null if it doesn't rub. */
+function impactRub(v, w, n){
+    const f = noseImpulse(v, w, n);
+    if (!f) return null;
+    const size = Math.hypot(f.fx, f.fy);
+    if (size < 1e-9) return null;
+    const PX = -f.fx * SIN_T, PY = f.fy, PZ = f.fx * COS_T;
+    return {
+        x: (PX * f.Xx + PY * f.Yx) / size, y: PZ / size, z: (PX * f.Xz + PY * f.Yz) / size,
+        share: size / f.pn, left: M * size, held: 0,
+    };
+}
+
 /** Advance `balls` ([{ p:{x,z}, v:{x,z}, w:{x,y,z} }], mutated) by `dt`
     seconds of contact dynamics on the table plane. Cloth friction is left
     to the caller (it is tiny over a few milliseconds). Returns the contacts
     that began during the step, in order: [{ i, j, t, speed }] (indices into
-    `balls`, time into the step, closing speed), for the referee and sound. */
-export function burst(balls, dt){
+    `balls`, time into the step, closing speed), for the referee and sound.
+    `slack` (Map by i * 64 + j, metres, mutated): overlap a pair starts with
+    that no impact squeezed in (the engine let the balls sink together). The
+    spring only pushes on squeeze beyond it, so an overlap never fires the
+    balls apart, and it shrinks as the pair parts.
+    `cushions` ([{ i, nose, give, eta, rub }], mutated): a cushion ball i may
+    meet, as its outline (nose(p) → { dist, n }, Pockets.noseContact), the
+    overlap it starts with that no impact squeezed in (as `slack`), and the
+    damping and rub of a contact already under way (null: set when it
+    begins), and whether it has pushed yet. A cushion contact that starts
+    pushing (a ball arriving, or one frozen there being pressed in) comes
+    back as { i, cushion: index, t, speed }. */
+export function burst(balls, dt, slack = new Map(), cushions = []){
     const n = balls.length;
     const steps = Math.max(1, Math.ceil(dt / MICRO));
     const h = dt / steps;
@@ -64,6 +113,13 @@ export function burst(balls, dt){
             if (dx * dx + dz * dz < D2) touching.add(i * 64 + j);
         }
     }
+    // A ball within FROZEN of a cushion is on it, and has to leave by more
+    // before pushing on it again counts as a new hit.
+    const FROZEN = 1e-4;
+    for (const c of cushions){
+        c.touching = c.nose(balls[c.i].p).dist < R + FROZEN;
+        c.pushed = !!c.pushed && c.touching;
+    }
 
     for (let s = 0; s < steps; s++){
         fx.fill(0); fz.fill(0); tx.fill(0); ty.fill(0); tz.fill(0);
@@ -74,14 +130,19 @@ export function burst(balls, dt){
                 const dx = b.p.x - a.p.x, dz = b.p.z - a.p.z;
                 const d2 = dx * dx + dz * dz;
                 const key = i * 64 + j;
-                if (d2 >= D2){ touching.delete(key); continue; }
+                if (d2 >= D2){ touching.delete(key); slack.delete(key); continue; }
                 const d = Math.sqrt(d2);
                 const nx = dx / d, nz = dz / d;
-                const delta = 2 * R - d;
+                let delta = 2 * R - d;
                 const closing = (a.v.x - b.v.x) * nx + (a.v.z - b.v.z) * nz;
                 if (!touching.has(key)){
                     touching.add(key);
                     began.push({ i, j, t: s * h, speed: Math.max(0, closing) });
+                }
+                const give = slack.size ? slack.get(key) : undefined;
+                if (give !== undefined){
+                    if (give >= delta){ slack.set(key, delta); continue; }
+                    delta -= give;
                 }
                 const fn = K * delta * Math.sqrt(delta) + ETA * Math.sqrt(Math.sqrt(delta)) * closing;
                 if (fn <= 0) continue;
@@ -110,6 +171,81 @@ export function burst(balls, dt){
                 }
             }
         }
+        cushions.forEach((c, k) => {
+            const b = balls[c.i];
+            const q = c.nose(b.p);
+            let delta = R - q.dist;
+            if (delta <= 0){
+                if (delta < -FROZEN) c.touching = c.pushed = false;
+                c.give = 0;
+                if (c.rub && c.rub.held){
+                    b.v.x += c.rub.held / M * q.n.x; b.v.z += c.rub.held / M * q.n.z;
+                    c.rub.held = 0;
+                }
+                return;
+            }
+            const nx = q.n.x, nz = q.n.z;              // out of the cushion
+            const closing = -(b.v.x * nx + b.v.z * nz);
+            if (!c.touching){
+                c.touching = true;
+                c.eta = null;
+            }
+            if (c.eta === null){
+                c.eta = cushionDamping(closing);
+                // An impact rubs as Cushion.js's impulse does; a ball only
+                // pressed or eased on rubs as it slips (below).
+                c.rub = closing >= 0.02 ? impactRub(b.v, b.w, q.n) : null;
+            }
+            if (c.give > 0){
+                if (c.give >= delta){ c.give = delta; return; }
+                delta -= c.give;
+            }
+            // Across the bed; along the line from the nose it is fn / COS_T.
+            const fn = K * delta * Math.sqrt(delta) + c.eta * Math.sqrt(Math.sqrt(delta)) * closing;
+            if (fn <= 0) return;
+            if (!c.pushed){
+                c.pushed = true;
+                began.push({ i: c.i, cushion: k, t: s * h, speed: Math.max(0, closing) });
+            }
+            fx[c.i] += fn * nx; fz[c.i] += fn * nz;
+            // Friction at the nose, r from the centre to the touch point.
+            const rx = -nx * R * COS_T, ry = R * SIN_T, rz = -nz * R * COS_T;
+            let Fx, Fy, Fz;
+            const rub = c.rub;
+            if (rub && rub.left > 0){
+                const take = Math.min(rub.share * fn / COS_T * h, rub.left);
+                rub.left -= take;
+                Fx = rub.x * take / h; Fy = rub.y * take / h; Fz = rub.z * take / h;
+                // Its push straight off (or into) the cushion waits for the
+                // ball to leave: in Cushion.js it adds to the rebound, where
+                // here the spring would soak part of it up.
+                const out = Fx * nx + Fz * nz;
+                rub.held += out * h;
+                fx[c.i] -= out * nx; fz[c.i] -= out * nz;
+            } else {
+                // The ball surface's slip at the nose, less its part along
+                // the line to the centre.
+                const w = b.w;
+                let sx = b.v.x + w.y * rz - w.z * ry;
+                let sy = w.z * rx - w.x * rz;
+                let sz = b.v.z + w.x * ry - w.y * rx;
+                const ux = nx * COS_T, uy = -SIN_T, uz = nz * COS_T;
+                const su = sx * ux + sy * uy + sz * uz;
+                sx -= su * ux; sy -= su * uy; sz -= su * uz;
+                const sm = Math.hypot(sx, sy, sz);
+                if (sm < 1e-9) return;
+                // Coulomb, but never more than would stop the slip this
+                // microstep (a ball rubbing a cushion slips 3.5/m per unit of
+                // impulse).
+                const ft = Math.min(CUSHION_MU * fn / COS_T, M * sm / (3.5 * h)) / sm;
+                Fx = -ft * sx; Fy = -ft * sy; Fz = -ft * sz;
+            }
+            // The bed takes the vertical push; the spin takes all of it.
+            fx[c.i] += Fx; fz[c.i] += Fz;
+            tx[c.i] += ry * Fz - rz * Fy;
+            ty[c.i] += rz * Fx - rx * Fz;
+            tz[c.i] += rx * Fy - ry * Fx;
+        });
         for (let i = 0; i < n; i++){
             const b = balls[i];
             b.v.x += fx[i] / M * h; b.v.z += fz[i] / M * h;

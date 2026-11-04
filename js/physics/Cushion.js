@@ -1,8 +1,8 @@
 import { CUSHION_E0, CUSHION_E1, CUSHION_E_SPEED, CUSHION_MU, CUSHION_NOSE, BALL_RADIUS } from './tuning.js';
 
 const R = BALL_RADIUS;
-const SIN_T = CUSHION_NOSE - 1;            // nose height above the centre, over R
-const COS_T = Math.sqrt(1 - SIN_T * SIN_T);
+export const SIN_T = CUSHION_NOSE - 1;     // nose height above the centre, over R
+export const COS_T = Math.sqrt(1 - SIN_T * SIN_T);
 
 /** Cushion restitution at a normal approach speed `c` (m/s): a slow ball
     sinks into the rubber and dies more, rising toward CUSHION_E1 at pace. */
@@ -22,28 +22,9 @@ export function cushionE(c){
  * outgoing { v, w }, or null if it isn't approaching.
  */
 export function cushionBounce(v, w, n){
-    // Cushion frame: X into the cushion, Z up, Y = Z × X along the rail.
-    const Xx = -n.x, Xz = -n.z;
-    const Yx = Xz, Yz = -Xx;
-
-    const vx = v.x * Xx + v.z * Xz;
-    if (vx <= 0) return null;
-    const vy = v.x * Yx + v.z * Yz;
-    const wx = w.x * Xx + w.z * Xz;
-    const wy = w.x * Yx + w.z * Yz;
-    const wz = w.y;
-
-    // Slip of the ball's surface over the nose, and the normal approach speed.
-    const sx = vx * SIN_T + R * wy;
-    const sy = -vy - R * wz * COS_T + R * wx * SIN_T;
-    const c = vx * COS_T;
-
-    // Impulses per unit mass.
-    const pn = (1 + cushionE(c)) * c;
-    const slip = Math.hypot(sx, sy);
-    const stick = (2 / 7) * slip <= CUSHION_MU * pn;
-    const fx = stick ? (2 / 7) * sx : (slip > 0 ? CUSHION_MU * pn * sx / slip : 0);
-    const fy = stick ? (2 / 7) * sy : (slip > 0 ? CUSHION_MU * pn * sy / slip : 0);
+    const imp = noseImpulse(v, w, n);
+    if (!imp) return null;
+    const { Xx, Xz, Yx, Yz, pn, fx, fy } = imp;
     const PX = -fx * SIN_T - pn * COS_T;
     const PY = fy;
     const PZ = fx * COS_T - pn * SIN_T;
@@ -61,4 +42,33 @@ export function cushionBounce(v, w, n){
         z: w.z + dwx * Xz + dwy * Yz,
     };
     return { v: { x: ov.x, y: 0, z: ov.z }, w: ow };
+}
+
+/** The impact's impulses per unit mass, in the cushion frame (X into the
+    cushion, Z up, Y = Z × X along the rail; returned as Xx, Xz, Yx, Yz):
+    pn along the line from the nose to the centre, and the friction across
+    it, fx in the vertical plane and fy along the rail. Null if the ball
+    isn't approaching. Cluster.js rubs a cushion this way inside a burst. */
+export function noseImpulse(v, w, n){
+    const Xx = -n.x, Xz = -n.z;
+    const Yx = Xz, Yz = -Xx;
+
+    const vx = v.x * Xx + v.z * Xz;
+    if (vx <= 0) return null;
+    const vy = v.x * Yx + v.z * Yz;
+    const wx = w.x * Xx + w.z * Xz;
+    const wy = w.x * Yx + w.z * Yz;
+    const wz = w.y;
+
+    // Slip of the ball's surface over the nose, and the normal approach speed.
+    const sx = vx * SIN_T + R * wy;
+    const sy = -vy - R * wz * COS_T + R * wx * SIN_T;
+    const c = vx * COS_T;
+
+    const pn = (1 + cushionE(c)) * c;
+    const slip = Math.hypot(sx, sy);
+    const stick = (2 / 7) * slip <= CUSHION_MU * pn;
+    const fx = stick ? (2 / 7) * sx : (slip > 0 ? CUSHION_MU * pn * sx / slip : 0);
+    const fy = stick ? (2 / 7) * sy : (slip > 0 ? CUSHION_MU * pn * sy / slip : 0);
+    return { Xx, Xz, Yx, Yz, pn, fx, fy };
 }

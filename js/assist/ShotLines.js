@@ -46,6 +46,16 @@ class ShotLines {
         this.group.visible = this.group.children.length > 0;
     }
 
+    /** Draw only where a coach's pot plan wants the cue ball: the yellow
+        zone after this shot, a fainter one after the next ball. Ignores the
+        aim-line toggle. */
+    drawZones(advice){
+        this.clear();
+        if (advice.cueRest) this.addZone(advice.cueRest, 0xffcc33);
+        for (const p of advice.laterRests || []) this.addZone(p, 0xdddddd, 0.12, 0.08);
+        this.group.visible = this.group.children.length > 0;
+    }
+
     /** Wireframe ball marking a required cue-ball position. */
     addGhost(p, color){
         const ghost = new THREE.Mesh(
@@ -57,10 +67,10 @@ class ShotLines {
     }
 
     /** A soft disc on the cloth: "the ball should end up around here". */
-    addZone(p, color, radius = 0.16){
+    addZone(p, color, radius = 0.16, opacity = 0.16){
         const disc = new THREE.Mesh(
             new THREE.CircleGeometry(radius, 24),
-            new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.16,
+            new THREE.MeshBasicMaterial({ color, transparent: true, opacity,
                                           depthWrite: false, side: THREE.DoubleSide })
         );
         disc.rotation.x = -Math.PI / 2;

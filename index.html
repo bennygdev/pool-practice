@@ -51,6 +51,7 @@
       <button type="button" id="templatesBtn" class="hide">Templates</button>
       <button type="button" id="lessonBtn" class="hide">Lesson</button>
       <button type="button" id="timedBtn" class="hide">Timed Break</button>
+      <button type="button" id="rackBtn" class="hide">Perfect Rack</button>
       <button type="button" id="modeBtn" class="hide">Heyball</button>
       <button type="button" id="cueBtn" class="hide">Cue Stick</button>
       <button type="button" id="freecamBtn" class="hide">Free Cam</button>
@@ -146,7 +147,7 @@
         <li>Shift while grabbing the stick — fine stroke: the whole drag spans 0&ndash;20% power, for touch shots and soft safeties</li>
         <li>Manual cue (in Cue settings) — hardcore: the camera flies free like ball setup while the stick is aimed by hand in one grab: slide sideways to swing it around the cue ball, pull back for power, release to shoot</li>
         <li>A — recommend best shot (snaps your aim onto it). Snookered in a match or practice 9-ball (no straight line to the ball you must hit), it finds the way out instead: a kick off one, two or three cushions, drawn on the cloth with where both balls should stop, at the power it needs</li>
-        <li>K or the Coach button — what a pro would do from here: pot, position, play safe, or the way out of a snooker. For a pot it also gives the aim margin (how far off you can be and still pot it) and the pot chance for an experienced player. Advice only, it never moves your aim</li>
+        <li>K or the Coach button — what a pro would do from here: pot, position, play safe, or the way out of a snooker. For a pot it also gives the aim margin (how far off you can be and still pot it) and the pot chance for an experienced player, and it thinks three balls ahead: the dot shows where to strike the cue ball, it says why, the yellow ring is where the cue ball should stop and the faint ring where it goes after the next ball. Advice only, it never moves your aim or your spin</li>
         <li>G or the Ghost Ball button — flashes a wireframe cue ball where the cue ball has to be at contact, with a dot on the object ball marking the exact spot they touch. It reads your current aim to work out which pocket you're going for, so it marks the pot you're attempting, not the easiest one on the table. Sight onto it, then let it fade. Nothing appears if that ball can't be potted from where you are</li>
         <li>V or the Parallel Aim button — parallel aiming, as two dots: one on the object ball on its far side from the pocket, one on the cue ball. Bring the two dots together and the ball drops. Like the ghost ball it reads your aim to work out which pocket you mean, but it does not fade — it stays up until you switch it off, and the dots only move when you change ball or pocket. A plain on/off toggle: with no pot in front of you the dots just wait, and turn up the moment you line one up. With Cue Stick on too, the drawer gains boxes for showing how the dots are found and the line between them</li>
         <li>M — mute / unmute sound</li>
@@ -155,6 +156,7 @@
         <li>Lag for the break — you and the AI roll a ball each off the far cushion at the same moment; closest to the near rail breaks. Crossing the middle, touching a side cushion, missing the far cushion or hitting it twice all lose the lag</li>
         <li>Break shots only — the power bar opens up to 150%, marked with a tick where normal full power sits</li>
         <li>B or the Timed Break button — the break's power bar becomes a needle sweeping nested zones: blue 100%, yellow 135%, orange 165%, red 200%. Miss every window and the break is a flat 100%, so the extra power is a gamble, not a gift. The AI plays the same meter, and the better the difficulty the more often it buries the red</li>
+        <li>Perfect Rack / Random Rack button — a perfect rack puts every ball exactly on its spot, so the same break spreads the same way every time. A random rack moves each ball a few thousandths of a millimetre off its spot, far too little to see, and no two breaks spread alike. Takes effect on the next rack</li>
         <li>F — free cam: fly anywhere, in any mode, on either player's turn — walk round the table while the AI is down on its shot or the balls are still rolling. WASD/arrows (E/Q or Space/Shift for height) fly, drag to look, scroll to glide. It touches nothing on the cloth, so Esc/F just drops you back on the shot you left</li>
         <li>P — place ball: the same flying camera with the cue ball in hand, for when it's yours to move (free practice, after an opponent's foul, or placing your break). Drag the ball where you want it, exit to confirm</li>
         <li>Balls — set up a shot: add any ball from the drawer, drag balls to place them; Play 8-ball racks a full pyramid, Play 9-ball racks the diamond</li>
@@ -191,8 +193,14 @@
         <button type="button" id="coachClose" aria-label="Close coach">&#10005;</button>
       </div>
       <div id="coachHeadline"></div>
+      <div id="coachSummary">
+        <canvas id="coachTipCanvas" class="hide" width="120" height="120"></canvas>
+        <div>
+          <div id="coachTipLabel"></div>
+          <div id="coachMeta"></div>
+        </div>
+      </div>
       <div id="coachDetail"></div>
-      <div id="coachMeta"></div>
     </div>
 
     <!-- Practice templates -->

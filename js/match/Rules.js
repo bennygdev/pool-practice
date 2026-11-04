@@ -62,6 +62,19 @@ export function rackRows(rows, radius, footX){
     return spots;
 }
 
+/** Rack spots as a random rack has them: each ball a few microns off its
+    spot in a random direction, under half the gap rackSpacing leaves, so
+    neighbours never overlap. The break magnifies it: no two spreads come
+    out alike, while the pack plays as tight as the perfect rack. */
+export function looseSpots(spots, radius){
+    const { S } = rackSpacing(radius);
+    const most = 0.4 * (S - 2 * radius);
+    return spots.map(({ x, z }) => {
+        const a = 2 * Math.PI * Math.random(), r = most * Math.sqrt(Math.random());
+        return { x: x + r * Math.cos(a), z: z + r * Math.sin(a) };
+    });
+}
+
 // An 8-ball rack's rows, apex first. Slots run apex first, then each row
 // from -z to +z: the 8 sits in slot 4 (middle of the row of three), the back
 // corners are slots 10 and 14.
