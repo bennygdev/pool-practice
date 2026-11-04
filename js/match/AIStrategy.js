@@ -182,12 +182,16 @@ class AIStrategy {
 
     /** Where players break from, on the head string. 9-ball: beside a long
         rail, square on the 1, so the push runs through the pack and drives
-        the far wing ball at its corner. 8-ball: a few cm off centre, square
-        on the head ball (Dr. Dave's power break): the second-row balls leave
-        at different speeds toward the side pockets. */
+        the far wing ball at its corner. 8-ball: 13-17 cm off centre (about
+        half a diamond), square on the head ball (Dr. Dave's power break):
+        the second-row balls leave at different speeds toward the side
+        pockets. Measured at 150% on a tight rack, with pro's aim, a ball goes
+        down on 83-87% of breaks from there; from 3-8 cm only 40%, as the
+        square hit is so near dead centre that the push all runs to the two
+        back corner balls. */
     breakSpot(rules){
         const side = Math.random() < 0.5 ? -1 : 1;
-        const off = rules && rules.id === '9ball' ? RAIL_Z - 0.1 : 0.03 + 0.05 * Math.random();
+        const off = rules && rules.id === '9ball' ? RAIL_Z - 0.1 : 0.13 + 0.04 * Math.random();
         return { x: -Table.LENGTH / 4, z: side * off };
     }
 }

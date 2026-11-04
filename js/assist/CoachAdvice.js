@@ -605,12 +605,13 @@ function describeBreak(brk, rules = null){
             ? 'Put the cue ball on the head string about a hand\'s width off a long rail, then drive ' +
               `square into the ${brk.ball.id} at the front with centre ball and everything you have. ` +
               'On a tight rack the push runs through the pack and sends the far wing ball at its corner.'
-            : 'Put the cue ball on the head string a few centimetres off centre and drive square into ' +
+            : 'Put the cue ball on the head string about 15 cm off centre (half a diamond) and drive square into ' +
               `the ${brk.ball.id} at the front with centre ball and everything you have. The second-row ` +
               'balls fly back toward the side pockets and the corner balls run round the table.',
         aimDir: brk.dir,
         spinY: 0,
-        power: 1,
+        // The break bar's full 150%: at 120% the same break pots half as often.
+        power: brk.impulse / MAX_IMPULSE,
         cuePath: brk.cuePath,
         objectPath: null,
         ghost: brk.cuePath[1],

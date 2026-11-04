@@ -400,7 +400,8 @@ class GameState {
         return {
             targets: this.practiceTargets(),
             opponents: [],
-            tableOpen: false,
+            // A fresh practice rack gets break advice too.
+            tableOpen: this.practiceMode === 'rack' && this.breakPending,
             matchPlay: false,
             nextFor: ball => this.practiceNextFor(ball),
             rules: this.rules,
