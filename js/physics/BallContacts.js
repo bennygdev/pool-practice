@@ -1,14 +1,8 @@
 import { Ball } from './Ball.js';
 import { ballCollision } from './Cloth.js';
 import { burst } from './Cluster.js';
+import { cushionBounce } from './Cushion.js';
 
-/**
- * Ball-on-ball impacts, played out by hand in place of the engine's rigid
- * solve: two balls that meet get the measured impact (Cloth.ballCollision),
- * and three or more that meet within a step (a rack, a frozen cluster) are
- * played through Cluster.burst. Hooks the world's solver and its preStep;
- * Game calls resolvePairs() after each substep.
- */
 /** A cushion's outline (nose(p) → { dist, n }) for a burst near `p`: where
     everything within `reach` of p faces the same straight stretch, that
     line, which gives the same answer for a fraction of the work in each
@@ -27,6 +21,13 @@ function outlineNear(wall, p, reach){
     return q => ({ dist: (q.x - ox) * n.x + (q.z - oz) * n.z, n });
 }
 
+/**
+ * Ball-on-ball impacts, played out by hand in place of the engine's rigid
+ * solve: two balls that meet get the measured impact (Cloth.ballCollision),
+ * and three or more that meet within a step (a rack, a frozen cluster) are
+ * played through Cluster.burst. Hooks the world's solver and its preStep;
+ * Game calls resolvePairs() after each substep.
+ */
 class BallContacts {
     constructor(game){
         this.game = game;
@@ -111,12 +112,63 @@ class BallContacts {
             // Then on at the new velocities for the rest of the step.
             for (const [ball, p, v, w] of [[a, pa, out.v1, out.w1], [b, pb, out.v2, out.w2]]){
                 const body = ball.rigidBody;
-                body.position.set(p.x + v.x * (tau + dt), p.y, p.z + v.z * (tau + dt));
-                body.velocity.set(v.x, 0, v.z);
-                body.angularVelocity.set(w.x, w.y, w.z);
+                const end = this.travel(ball, p, v, w, tau + dt);
+                body.position.set(end.p.x, p.y, end.p.z);
+                body.velocity.set(end.v.x, 0, end.v.z);
+                body.angularVelocity.set(end.w.x, end.w.y, end.w.z);
                 body.wakeUp();
             }
         }
+    }
+
+    /** Where a ball leaving a pair impact at `p` (velocity v, spin w) is `T`
+        seconds on. A cushion it reaches on the way bounces it then and there
+        (Cushion.js): placed straight on, a ball by a rail ended up sunk in
+        the rubber, deeper than resolveCushion can rewind (or still touching
+        the other ball, so not rewound at all), and the engine pushed it back
+        out faster than it went in. Returns { p, v, w }. */
+    travel(ball, p, v, w, T){
+        const R = Ball.RADIUS;
+        const walls = this.game.table.walls;
+        for (let bounces = 0; bounces < 2; bounces++){
+            const span = Math.hypot(v.x, v.z) * T;
+            let first = null;
+            for (const wall of walls){
+                if (wall.nose(p).dist > R + span + 0.001) continue;
+                // The first time in [0, T] the ball comes within R of this
+                // cushion while heading into it: sampled, then halved down.
+                const gap = t => wall.nose({ x: p.x + v.x * t, z: p.z + v.z * t });
+                const into = c => c.n.x * v.x + c.n.z * v.z < -0.02;
+                const samples = Math.max(4, Math.ceil(span / 0.002));
+                let lo = 0, hi = null;
+                const c0 = gap(0);
+                if (c0.dist < R && into(c0)) hi = 0;
+                for (let k = 1; hi === null && k <= samples; k++){
+                    const t = T * k / samples;
+                    const c = gap(t);
+                    if (c.dist < R && into(c)) hi = t; else lo = t;
+                }
+                if (hi === null) continue;
+                if (hi > 0){
+                    for (let i = 0; i < 30; i++){
+                        const mid = (lo + hi) / 2, c = gap(mid);
+                        if (c.dist < R && into(c)) hi = mid; else lo = mid;
+                    }
+                }
+                if (!first || hi < first.t) first = { t: hi, wall };
+            }
+            if (!first) break;
+            const at = { x: p.x + v.x * first.t, z: p.z + v.z * first.t };
+            const n = first.wall.nose(at).n;
+            const out = cushionBounce(v, w, n);
+            if (!out) break;
+            this.reportCushion(ball, first.wall.rail, -(v.x * n.x + v.z * n.z));
+            p = { x: at.x, y: p.y, z: at.z };
+            v = out.v;
+            w = out.w;
+            T -= first.t;
+        }
+        return { p: { x: p.x + v.x * T, z: p.z + v.z * T }, v, w };
     }
 
     /** Position, velocity and spin of each ball on the bed, by body. */
