@@ -23,18 +23,37 @@ class TableScene {
 
         const scene = game.scene;
         scene.add(new THREE.HemisphereLight(0x0d0d0d, 0x020202, 0.01));
-        this.addLamp(Table.LENGTH / 4);
-        this.addLamp(-Table.LENGTH / 4);
+        // The lamps over the table in play (see placeLamps).
+        this.lamps = [];
+        this.placeLamps();
     }
 
-    /** One of the two lamps over the table, pointing straight down at x. */
-    addLamp(x){
-        // color, intensity, distance, cone angle, penumbra, decay
-        const spotlight = new THREE.SpotLight(0xffffe5, 2.5, 10, 0.8, 0.5, 2);
+    /** Hang the lamps for the table in play, about 1.2-1.3 m apart so every
+        table gets the same light per metre of cloth: two over the pool
+        tables, a quarter of the length either side of the middle, and three
+        over the snooker table, in the middle and a third of the length
+        either side (measured: as bright and as even as Heyball's cloth). */
+    placeLamps(){
+        const L = Table.LENGTH;
+        const xs = Table.isSnooker(this.game.mode) ? [-L / 3, 0, L / 3] : [L / 4, -L / 4];
+        while (this.lamps.length < xs.length) this.lamps.push(this.addLamp());
+        this.lamps.forEach((lamp, i) => {
+            lamp.visible = i < xs.length;
+            if (lamp.visible) this.aimLamp(lamp, xs[i]);
+        });
+    }
 
+    /** Hang a lamp over x, pointing straight down. */
+    aimLamp(spotlight, x){
         spotlight.position.set(x, 1.5, 0);
         spotlight.target.position.set(x, 0, 0);
         spotlight.target.updateMatrixWorld();
+    }
+
+    /** One lamp over the table (placed by placeLamps). */
+    addLamp(){
+        // color, intensity, distance, cone angle, penumbra, decay
+        const spotlight = new THREE.SpotLight(0xffffe5, 2.5, 10, 0.8, 0.5, 2);
 
         spotlight.castShadow = true;
         spotlight.shadow.camera.fov = 70;
@@ -44,6 +63,16 @@ class TableScene {
         spotlight.shadow.mapSize.height = 2048;
 
         this.game.scene.add(spotlight);
+        return spotlight;
+    }
+
+    /** The table in play changed size: refit the body round it and move the
+        model and the lamps. */
+    fitTable(){
+        this.placeLamps();
+        if (!this.model) return;
+        this.fitBody(this.model.getObjectByName('Base'));
+        this.model.position.set(-Table.LENGTH / 2, 0, Table.WIDTH / 2);
     }
 
     /** The room's reflections on the balls and rails. */
@@ -88,19 +117,31 @@ class TableScene {
         );
     }
 
-    /** Close the GLB's body up to the table's size by moving each end, and
-        each side, in by the difference: its long sides are single panels
+    /** Fit the GLB's body to the table in play by moving each end, and each
+        side, in (or out) by the difference: its long sides are single panels
         with no vertex within 1.05 m of the middle (0.6 m across), so they
-        just get shorter, the way a shorter table has less rail between its
-        diamonds. The GLB's frame has its origin at the head-left corner of
-        the bed, x along the table and y across it (into -z once placed). */
+        just get shorter or longer, the way a shorter table has less rail
+        between its diamonds. Always from the model's own vertices, kept on
+        the first fit, so any number of switches lands on the same shape.
+        The GLB's frame has its origin at the head-left corner of the bed, x
+        along the table and y across it (into -z once placed). */
     fitBody(base){
+        if (!base) return;
+        const pos = base.geometry.attributes.position;
+        if (!this.basePositions){
+            this.basePositions = new Float32Array(2 * pos.count);
+            for (let i = 0; i < pos.count; i++){
+                this.basePositions[2 * i] = pos.getX(i);
+                this.basePositions[2 * i + 1] = pos.getY(i);
+            }
+        }
+        const src = this.basePositions;
         const L0 = MODEL_LENGTH, W0 = MODEL_WIDTH;
         const dx = (L0 - Table.LENGTH) / 2, dy = (W0 - Table.WIDTH) / 2;
-        if (!base || (dx === 0 && dy === 0)) return;
-        const pos = base.geometry.attributes.position;
         for (let i = 0; i < pos.count; i++){
-            const cx = pos.getX(i) - L0 / 2, cy = pos.getY(i) + W0 / 2;
+            const x = src[2 * i], y = src[2 * i + 1];
+            if (dx === 0 && dy === 0){ pos.setXY(i, x, y); continue; }
+            const cx = x - L0 / 2, cy = y + W0 / 2;
             pos.setXY(i, Table.LENGTH / 2 + cx - Math.sign(cx) * dx,
                          -Table.WIDTH / 2 + cy - Math.sign(cy) * dy);
         }

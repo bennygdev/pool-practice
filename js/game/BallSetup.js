@@ -1,4 +1,5 @@
 import { TEMPLATES, templateSVG } from '../ui/PracticeTemplates.js';
+import { ballName } from '../match/SnookerSpec.js';
 
 /**
  * Free-practice shot setup: the ball drawer (add or remove balls and drag
@@ -36,7 +37,8 @@ class BallSetup {
         gs.ui.log('Ball setup — tap a ball to add it, drag any ball to place it, fly with the pad.');
     }
 
-    exitPlaceMode(){
+    /** `quiet`: no log line (the table is being switched). */
+    exitPlaceMode(quiet = false){
         if (!this.placeMode) return;
         const gs = this.gs;
         this.placeMode = false;
@@ -48,25 +50,44 @@ class BallSetup {
         gs.cameras.refreshButtons();
         document.getElementById('catalogBtn').classList.remove('active');
         gs.lesson.recapture(); // new lesson checkpoint
-        gs.ui.log('Ball setup done');
+        if (!quiet) gs.ui.log('Ball setup done');
     }
 
-    /** The thumbnails (cue ball + 1–15), built once. */
+    /** The thumbnails for the ball set in play, built once per set: the cue
+        ball and 1-15 as their pictures, or the cue ball, the reds and the
+        colours as plain colour circles. */
     buildCatalog(){
+        const snooker = this.gs.game.onSnooker;
+        if (this.catalogSnooker !== snooker){
+            this.grid.replaceChildren();
+            this.catalogSnooker = snooker;
+        }
         if (!this.grid.childElementCount){
-            for (let id = 0; id <= 15; id++){
+            for (const { id, colour } of this.gs.game.balls){
                 const btn = document.createElement('button');
                 btn.type = 'button';
                 btn.className = 'catalogItem';
                 btn.dataset.id = id;
+                const hex = colour === null ? '' : '#' + colour.toString(16).padStart(6, '0');
                 btn.innerHTML = id === 0
                     ? '<span class="cueThumb"></span><span class="catLabel">Cue</span>'
+                    : colour !== null
+                    ? `<span class="ballThumb" style="background-color: ${hex}"></span><span class="catLabel">${this.ballLabel(id)}</span>`
                     : `<img src="assets/pool-table/${id}ball.png" alt="${id} ball" draggable="false"><span class="catLabel">${id}</span>`;
                 btn.onclick = () => this.toggleBall(id);
                 this.grid.appendChild(btn);
             }
         }
         this.refreshCatalog();
+    }
+
+    /** A ball's name in the drawer and the log: "3 ball", or "Red",
+        "Yellow" ... on the snooker table. */
+    ballLabel(id){
+        if (id === 0) return 'Cue ball';
+        if (!this.gs.game.onSnooker) return `${id} ball`;
+        const name = ballName(id);
+        return name[0].toUpperCase() + name.slice(1);
     }
 
     /** Light up the balls that are on the table. */
@@ -84,7 +105,7 @@ class BallSetup {
         const gs = this.gs, game = gs.game;
         const ball = game.balls.find(b => b.id === id);
         if (!ball) return;
-        const name = id === 0 ? 'Cue ball' : `${id} ball`;
+        const name = this.ballLabel(id);
         if (ball.onTable){
             ball.removeFromTable();
             if (id !== 0) gs.ballsOnTable = gs.ballsOnTable.filter(n => n !== id);
@@ -108,7 +129,7 @@ class BallSetup {
 
     openTemplates(){
         const gs = this.gs;
-        if (gs.state !== 'playing' || gs.matchManager.active) return;
+        if (gs.state !== 'playing' || gs.matchManager.active || gs.poolOnly('The practice templates')) return;
         this.exitPlaceMode();
         gs.coachPanel.hide(); // same slot as the templates
 

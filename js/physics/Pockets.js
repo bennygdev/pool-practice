@@ -28,6 +28,29 @@ export const POCKET_SPECS = {
         corner: { fall: 0.086, converge: 0, jawRadius: 0.050, lip: 0.005, holeRadius: 0.050, aim: 0.0475 },
         side:   { fall: 0.092, converge: 5, jawRadius: 0.032, lip: 0.003, holeRadius: 0.051, aim: 0.035 },
     },
+    // Snooker (12 ft): built like Heyball's. The rulebook only says pockets
+    // must match the governing body's templates, which are not published.
+    // Corner: 85 mm across the jaw points (tournament tables 84-86 mm,
+    // Wikipedia ~86, pooltool 83), the facings closing in 2 degrees to
+    // 83.3 mm at the fall, with Heyball's 50 mm jaw curve. Measured in play
+    // (snooker cushions): a ball run along the cushion drops at 0.75-4 m/s,
+    // one 10 mm off it catches the jaw and rattles out at 1 m/s and up, and
+    // straight in it takes about 1.1 times Heyball's corner in ball widths,
+    // as the mouths compare (1.62 balls against 1.50). pooltool's 4 in jaw
+    // curve set the fall 21 mm further back, and run along the cushion the
+    // ball bounced out of the jaws at 1-4 m/s.
+    // Middle: the facings close in 10 degrees from 104 mm across the
+    // cushion noses (dealer range 103-110 mm, WSA template 102) to 88 mm at
+    // the fall (pooltool 87), so the middles turn away balls that come in
+    // at a shallow angle. Its jaw curve, 50 mm, is the largest that keeps
+    // the hole and its net inside the rail (pooltool has 64 mm).
+    // The closing angles and jaw curves are estimates. The lips are
+    // Heyball's (5 mm, 3 mm); the holes and aim points are Heyball's scaled
+    // to the smaller ball.
+    snooker12: {
+        corner: { fall: 0.0833, converge: 2, jawRadius: 0.050, lip: 0.005, holeRadius: 0.046, aim: 0.044 },
+        side:   { fall: 0.088, converge: 10, jawRadius: 0.050, lip: 0.003, holeRadius: 0.047, aim: 0.032 },
+    },
 };
 
 const add = (p, q, s = 1) => ({ x: p.x + q.x * s, z: p.z + q.z * s });

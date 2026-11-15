@@ -14,6 +14,7 @@ import { BREAK_TIMED_SCALE, BREAK_ZONES } from '../ui/StrengthBar.js';
 import { MatchManager } from '../match/MatchManager.js';
 import { AIBreakMeter } from '../match/AIBreakMeter.js';
 import { EightBallRules, NineBallRules, tableView } from '../match/Rules.js';
+import { snookerRack, ballName } from '../match/SnookerSpec.js';
 import { Ball } from '../physics/Ball.js';
 import { Table } from '../physics/Table.js';
 import { MAX_IMPULSE, BREAK_SCALE } from '../physics/tuning.js';
@@ -24,6 +25,9 @@ import { BallSetup } from './BallSetup.js';
 import { CameraModes } from './CameraModes.js';
 import { Input } from './Input.js';
 import { LessonMode } from './LessonMode.js';
+
+// Each table mode's name on screen ('snooker' is the Heyball table).
+const TABLE_NAMES = { snooker: 'Heyball', billiards: 'Billiards', snooker12: 'Snooker' };
 
 /**
  * The game around the table: menu, practice and match modes, racking, taking
@@ -117,8 +121,10 @@ class GameState {
         return this.timedBreakFor('player');
     }
 
-    /** Takes effect on the next break; update() re-arms the bar. */
+    /** Takes effect on the next break; update() re-arms the bar. Nothing
+        on the snooker table, whose free practice has no break to time. */
     toggleTimedBreak(){
+        if (this.game.onSnooker) return;
         this.timedBreak = !this.timedBreak;
         document.getElementById('timedBtn').classList.toggle('active', this.timedBreak);
         if (this.timedBreak){
@@ -136,6 +142,12 @@ class GameState {
         const btn = document.getElementById('rackBtn');
         btn.classList.toggle('active', random);
         btn.textContent = random ? 'Random Rack' : 'Perfect Rack';
+        if (this.game.onSnooker){
+            this.ui.log(random
+                ? 'Random rack from the next rack: each red a hair off its spot, the colours exactly on theirs'
+                : 'Perfect rack from the next rack: every red exactly on its spot');
+            return;
+        }
         this.ui.log(random
             ? 'Random rack from the next rack — each ball a hair off its spot, so no two breaks spread alike'
             : 'Perfect rack from the next rack — every ball exactly on its spot');
@@ -207,6 +219,9 @@ class GameState {
         this.setTargetLine(!this.game.cueball.showTargetLine);
     }
 
+    /** The sidebar's table button swaps between the two pool tables, which
+        share their balls and size; on the snooker table it goes to Heyball
+        (the snooker table is picked on the start menu). */
     toggleMode(){
         const next = this.game.mode === 'snooker' ? 'billiards' : 'snooker';
         this.setTableMode(next);
@@ -215,13 +230,78 @@ class GameState {
             : 'Heyball mode — tight pockets');
     }
 
-    /** Switch table type, keeping the practice button and menu picker in sync. */
+    /** Switch table type, keeping the practice button and menu picker in
+        sync. To or from the snooker table the balls are a new set, so free
+        practice starts again on the new table (which also sets the
+        buttons). */
     setTableMode(mode){
+        const wasSnooker = this.game.onSnooker;
         this.game.setMode(mode);
         this.shotLines.clear();
-        document.getElementById('modeBtn').textContent = mode === 'snooker' ? 'Heyball' : 'Billiards';
+        document.getElementById('modeBtn').textContent = TABLE_NAMES[this.game.mode];
         document.getElementById('tableSnookerBtn').classList.toggle('active', mode === 'snooker');
         document.getElementById('tableBilliardsBtn').classList.toggle('active', mode === 'billiards');
+        document.getElementById('tableSnooker12Btn').classList.toggle('active', Table.isSnooker(mode));
+        if (this.game.onSnooker !== wasSnooker && this.state !== 'notstarted') this.startPractice();
+        else this.syncTableButtons();
+    }
+
+    /* ---------- The snooker table ----------
+       The one place that decides what the 12 ft snooker table offers
+       (Game.onSnooker): which buttons show, and which pool-only actions
+       refuse there. Snooker matches against the AI open up here. */
+
+    /** The buttons for the table in play: on the snooker table the pool
+        games (8-ball, 9-ball, the timed break, the pool templates) hide
+        (body.snookerTable in the CSS), Play 8-ball becomes Rack Snooker, and
+        Match vs AI is greyed out over its hint. */
+    syncTableButtons(){
+        const snooker = this.game.onSnooker;
+        document.body.classList.toggle('snookerTable', snooker);
+        document.getElementById('playBtn').textContent = snooker ? 'Rack Snooker' : 'Play 8-ball';
+        document.getElementById('menuMatchBtn').disabled = snooker;
+    }
+
+    /** True, with a line in the log, when the snooker table is in play and
+        `what` is for the pool tables only (its button is hidden there; this
+        catches every other way in). */
+    poolOnly(what){
+        if (!this.game.onSnooker) return false;
+        this.ui.log(`${what}: pool tables only for now`);
+        return true;
+    }
+
+    /** The practice buttons, as the table in play has them. */
+    showPracticeHud(){
+        this.ui.showPracticeHud();
+        this.syncTableButtons();
+    }
+
+    /* ---------- Clearing up ----------
+       Three clear-ups, each owning its own case: forgetBalls (the balls are
+       about to be replaced: drop every reference to them and change nothing
+       else on screen), resetTable (a fresh table for a game or practice)
+       and exitToMenu (leaving play for the menu). */
+
+    /** The balls are about to be replaced (Game.replaceBalls): let go of
+        everything that holds the old ones. */
+    forgetBalls(){
+        this.ballSetup.exitPlaceMode(true);
+        this.ballSetup.closeTemplates();
+        this.freeCam.dragBall = null;
+        this.freeCam.ballPointer = null;
+        this.matchManager.abort();
+        this.cancelCharge();
+        this.aimHelp.search = null;
+        this.coachPanel.hide();
+        this.shotLines.clear();
+        this.ghostBall.clear();
+        this.parallelAim.hide();
+        this.shotCoach.reset();
+        this.lesson.snapshot = null;
+        this.lesson.pending = false;
+        this.ballsOnTable = [];
+        this.rules = null;
     }
 
     /** Which game the next match plays. */
@@ -236,17 +316,24 @@ class GameState {
     /* ---------- Starting and leaving ---------- */
 
     /** Clean slate shared by every mode: `setup` 'rack' racks `rules` (8-ball
-        by default), 'empty' leaves a bare table. */
+        by default), 'snooker' racks the snooker table's balls as a frame
+        starts (no rules yet), 'empty' leaves a bare table. */
     resetTable(setup = 'rack', rules = null){
         this.ballSetup.exitPlaceMode();
         this.ballSetup.closeTemplates();
         this.cameras.leave();
         this.matchManager.abort();
         this.breakPending = false;
-        if (setup === 'empty'){
+        // The snooker rack needs the snooker balls: a pool table is left bare.
+        if (setup === 'empty' || (setup === 'snooker' && !this.game.onSnooker)){
             this.rules = null;
             this.game.clearTable();
             this.ballsOnTable = [];
+        } else if (setup === 'snooker'){
+            this.rules = null;
+            const layout = snookerRack(Ball.RADIUS);
+            this.game.rack(layout);
+            this.ballsOnTable = layout.ids.slice();
         } else {
             this.rules = rules || new EightBallRules();
             this.game.rack(this.rules.layout(Ball.RADIUS, Table.LENGTH / 4, this.game.mode === 'snooker'));
@@ -270,30 +357,47 @@ class GameState {
         if (this.cueStick.enabled) this.ui.show('cuePanel');
     }
 
-    /** Free Practice from the main menu starts on a bare table. */
+    /** Free Practice from the main menu starts on a bare pool table, or on
+        the snooker table racked. */
     startPractice(){
+        if (this.game.onSnooker) return this.rackSnooker();
         this.resetTable('empty');
         this.practiceMode = 'sandbox';
         this.state = 'playing';
-        this.ui.showPracticeHud();
+        this.showPracticeHud();
         this.ui.log('Empty table — tap "Balls" to set up a shot, or "Play 8-ball" / "Play 9-ball" to rack.');
         trackAction('practice');
     }
 
     /** Rack `rules` in free practice, ready to break. */
     rackGame(rules){
+        if (this.poolOnly(rules.id === '9ball' ? 'Play 9-ball' : 'Play 8-ball')) return;
         this.resetTable('rack', rules);
         this.practiceGame = rules.id;
         this.practiceMode = 'rack';
         this.breakPending = true;
         this.state = 'playing';
-        this.ui.showPracticeHud();
+        this.showPracticeHud();
         this.ui.log(rules.id === '9ball'
             ? '9-ball racked — 1 at the front, 9 in the middle. Break, then run them in order'
             : '8-ball racked (fresh WPA order) — line up your break!');
         this.ui.log(this.timedBreak
             ? 'Timed break: stop the needle in the zones — up to 200%'
             : 'Break shot: the power bar opens up to 150%');
+        trackAction('practice');
+    }
+
+    /** Free practice on the snooker table: the 15 reds in their triangle,
+        the colours on their spots and the cue ball in the D. Every ball is
+        fair game and potted balls stay down (the snooker rules come later). */
+    rackSnooker(){
+        if (!this.game.onSnooker) return;
+        this.resetTable('snooker');
+        this.practiceMode = 'sandbox';
+        this.state = 'playing';
+        this.showPracticeHud();
+        this.ui.log('Snooker table: 15 reds racked, the colours on their spots and the cue ball in the D. ' +
+                    'Free practice, so pot any ball');
         trackAction('practice');
     }
 
@@ -307,6 +411,7 @@ class GameState {
     }
 
     startMatch(difficulty){
+        if (this.poolOnly('Match vs AI')) return;
         const rules = this.matchGame === '9ball' ? new NineBallRules() : new EightBallRules();
         this.resetTable('rack', rules);
         this.ui.showMatchHud();
@@ -513,7 +618,9 @@ class GameState {
 
         // Only a racked game has a "cleared" banner.
         if (this.practiceMode !== 'rack'){
-            this.ui.log(`${id} ball pocketed`);
+            // Snooker balls go by colour ("Pink pocketed").
+            const name = this.game.onSnooker ? ballName(id) : `${id} ball`;
+            this.ui.log(`${name[0].toUpperCase()}${name.slice(1)} pocketed`);
             return;
         }
 

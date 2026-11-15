@@ -1,6 +1,6 @@
 import * as THREE from '../../libs/three137/three.module.js';
 import { Ball } from '../physics/Ball.js';
-import { WALL_X, WALL_Z } from '../physics/tuning.js';
+import { WALL_X, WALL_Z, onTableChange } from '../physics/tuning.js';
 
 const UP = new THREE.Vector3(0, 1, 0);
 const MAX_PITCH = Math.PI / 2 - 0.05;
@@ -51,6 +51,11 @@ class FreeCam {
 
         // Dragged balls stay inside the cushions (narrowed for a 9-ball break).
         this.setBounds(null);
+        // Both follow the table in play's size and ball height.
+        onTableChange(() => {
+            this.plane.constant = -Ball.RADIUS;
+            this.setBounds(null);
+        });
 
         this._onDown = this.onPointerDown.bind(this);
         this._onMove = this.onPointerMove.bind(this);

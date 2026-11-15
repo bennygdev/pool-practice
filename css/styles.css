@@ -152,7 +152,8 @@ body{
 }
 
 .catalogItem img,
-.catalogItem .cueThumb{
+.catalogItem .cueThumb,
+.catalogItem .ballThumb{
   width: 34px;
   height: 34px;
   border-radius: 50%;
@@ -164,6 +165,12 @@ body{
 .catalogItem .cueThumb{
   background: radial-gradient(circle at 35% 30%, #ffffff 0%, #ece0c3 65%, #d8c79c 100%);
   border: 1px solid #b9a97f;
+}
+
+/* A snooker ball: its colour (set inline) under a soft highlight. */
+.catalogItem .ballThumb{
+  background-image: radial-gradient(circle at 35% 30%, rgba(255, 255, 255, 0.55) 0%, rgba(255, 255, 255, 0) 45%);
+  box-shadow: inset 0 -3px 6px rgba(0, 0, 0, 0.35);
 }
 
 .catalogItem .catLabel{
@@ -865,6 +872,24 @@ body{
   background-color: #0a7d4f;
 }
 
+/* The snooker table (body.snookerTable): no snooker match yet, and the
+   pool games' buttons don't apply. */
+.menu button:disabled{
+  opacity: 0.45;
+  cursor: not-allowed;
+  pointer-events: none;
+}
+#menuMatchHint{
+  display: none;
+  margin-top: -8px;
+  font-size: 13px;
+  color: #ccc;
+}
+body.snookerTable #menuMatchHint{ display: block; }
+body.snookerTable #play9Btn,
+body.snookerTable #timedBtn,
+body.snookerTable #templatesBtn{ display: none; }
+
 #lagOption{
   /* Positioned against the row, not the "?", so it fits on a phone. */
   position: relative;
@@ -1139,7 +1164,8 @@ body.match #coachPanel{
   #catalogGrid{ grid-template-columns: repeat(5, 1fr); }
 
   .catalogItem img,
-  .catalogItem .cueThumb{ width: 30px; height: 30px; }
+  .catalogItem .cueThumb,
+  .catalogItem .ballThumb{ width: 30px; height: 30px; }
 
   #templatesMenu{
     top: 48px;

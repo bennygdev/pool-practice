@@ -74,6 +74,13 @@ class BallContacts {
         this.pressed = new Map();
     }
 
+    /** The ball set is being replaced: forget every body of the old one. */
+    reset(){
+        this.clear();
+        this.preSolve = null;
+        this.burstBodies = null;
+    }
+
     /** After each substep: two balls that met this step get the measured
         impact instead of the engine's, and are placed continuously in time
         like a cushion bounce. A ball touching two others at once (a rack, a

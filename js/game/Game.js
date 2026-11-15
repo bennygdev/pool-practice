@@ -6,12 +6,29 @@ import { Ball } from '../physics/Ball.js';
 import { WhiteBall } from '../physics/WhiteBall.js';
 import { Table } from '../physics/Table.js';
 import { BallContacts } from '../physics/BallContacts.js';
-import { WALL_X, WALL_Z, GRAVITY, useTable } from '../physics/tuning.js';
+import { WALL_X, WALL_Z, GRAVITY, TABLES, useTable } from '../physics/tuning.js';
 import { TableScene } from '../scene/TableScene.js';
 import { PottedBalls } from '../scene/PottedBalls.js';
 import { GameState } from './GameState.js';
 import { SoundManager } from '../audio/SoundManager.js';
 import { EightBallRules, looseSpots } from '../match/Rules.js';
+import { BAULK_X, D_RADIUS, REDS, COLOURS, ballInfo, isRed, snookerRack } from '../match/SnookerSpec.js';
+
+// The orbit camera on each table: where it starts (behind the head or baulk
+// end, then pulled in to maxDistance from the cue ball) and how close and
+// how far it may zoom. The snooker table's are the pool table's scaled up
+// with its length; the close-up stays, the balls being nearly the same size.
+const POOL_VIEW = { camera: [-3, 1.5, 0], minDistance: 0.35, maxDistance: 1.65 };
+const SCALE = TABLES.snooker12.length / TABLES.snooker.length;
+const SNOOKER_VIEW = {
+    camera: [-3 * SCALE, 1.5 * SCALE, 0], minDistance: 0.35, maxDistance: 1.65 * SCALE,
+};
+const VIEWS = { snooker: POOL_VIEW, billiards: POOL_VIEW, snooker12: SNOOKER_VIEW };
+
+// Where the cue ball starts on the snooker table: in the D, on the baulk
+// line halfway between the brown and yellow spots, where most players break
+// off from.
+const CUE_START_IN_D = { x: BAULK_X, z: D_RADIUS / 2 };
 
 /**
  * The app: renderer, camera and scene, the physics world with the table and
@@ -33,17 +50,65 @@ class Game {
         this.gameState = new GameState(this);
     }
 
-    /** Switch table layout: snooker (Heyball, tight pockets) or billiards
-        (wide pockets, blue cloth). */
+    /** On the 12 ft snooker table (Table.isSnooker): the snooker balls (the
+        cue ball, 15 reds and six colours) rather than the pool set (the cue
+        ball and 1-15). */
+    get onSnooker() {
+        return Table.isSnooker(this.mode);
+    }
+
+    /** Switch table layout: snooker (Heyball, tight pockets), billiards
+        (wide pockets, blue cloth) or snooker12 (the 12 ft snooker table).
+        Going to or from the snooker table also swaps the table body, the
+        lamps, the camera and the balls (racked with the new view in place). */
     setMode(mode) {
         if (this.mode === mode || !Table.MODES.includes(mode)) return;
+        const newSet = Table.isSnooker(mode) !== this.onSnooker;
         this.mode = mode;
 
-        useTable(mode);
+        const resized = useTable(mode);
         this.table.setMode(mode);
+        if (resized) {
+            this.tableScene.fitTable();
+            this.fitView();
+        }
+        if (newSet) this.replaceBalls();
         this.gameState.aimAssist.setMode(mode);
         this.pottedBalls.relayout();
         this.tableScene.showPlayfield(mode);
+    }
+
+    /** The orbit camera for the table in play (see VIEWS): its zoom range,
+        the point it circles with no cue ball on the table, and where it
+        stands: back where it was when that table was last in play, or at
+        its start the first time. */
+    fitView() {
+        const view = VIEWS[this.mode];
+        this.savedCameras.set(this.view, this.camera.position.clone());
+        this.view = view;
+        const saved = this.savedCameras.get(view);
+        if (saved) this.camera.position.copy(saved);
+        else this.camera.position.set(...view.camera);
+        this.controls.minDistance = view.minDistance;
+        this.controls.maxDistance = view.maxDistance;
+        this._tableCenter.set(0, Ball.RADIUS, 0);
+        // A flying camera doesn't orbit: point it at the new table.
+        if (this.freeCam && this.freeCam.enabled) this.camera.lookAt(this._tableCenter);
+    }
+
+    /** Swap the balls for the table in play's set, at its ball size (a ball
+        keeps the size it was made with): everything holding the old balls
+        lets go, their meshes, bodies and cue-ball guides go, and the new set
+        is made and racked. */
+    replaceBalls() {
+        const old = [...this.balls, this.lagBall];
+        const { showGuideLine, showTargetLine } = this.cueball;
+        this.gameState.forgetBalls();
+        this.pottedBalls.clear();
+        this.contacts.reset();
+        old.forEach(ball => ball.dispose());
+        this.createBalls();
+        Object.assign(this.cueball, { showGuideLine, showTargetLine });
     }
 
     initThree() {
@@ -56,9 +121,12 @@ class Game {
 
         // Orbit focus when no cue ball is on the table.
         this._tableCenter = new THREE.Vector3(0, Ball.RADIUS, 0);
+        this.view = VIEWS[this.mode];
+        // Each table size's camera position while another is in play.
+        this.savedCameras = new Map();
 
         this.camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 20);
-        this.camera.position.set(-3, 1.5, 0);
+        this.camera.position.set(...this.view.camera);
 
         this.scene = new THREE.Scene();
         this.scene.background = new THREE.Color(0x000000);
@@ -77,8 +145,8 @@ class Game {
         this.controls.enableZoom = true;
         this.controls.enablePan = true;
 
-        this.controls.minDistance = 0.35;
-        this.controls.maxDistance = 1.65;
+        this.controls.minDistance = this.view.minDistance;
+        this.controls.maxDistance = this.view.maxDistance;
 
         // Keep the camera above the table.
         this.controls.maxPolarAngle = 0.49 * Math.PI;
@@ -88,9 +156,10 @@ class Game {
 
     /** Rack from a rules layout (Rules.js): `layout.ids[i]` goes on
         `layout.spots[i]`, which becomes that ball's reset position. Balls not
-        in the layout come off the table; the cue ball goes to the head spot. */
+        in the layout come off the table; the cue ball goes to its start (the
+        head spot, or the D on the snooker table). */
     rack(layout) {
-        const spots = this.randomRack ? looseSpots(layout.spots, Ball.RADIUS) : layout.spots;
+        const spots = this.randomRack ? this.looseRack(layout) : layout.spots;
         const placed = new Set(layout.ids);
         layout.ids.forEach((id, i) => {
             const ball = this.balls.find(b => b.id === id);
@@ -104,7 +173,18 @@ class Game {
         if (this.lagBall) this.lagBall.removeFromTable();
 
         // Camera at the foot end? Put it back behind the head rail.
-        if (this.camera.position.x > 0) this.camera.position.set(-3, 1.5, 0);
+        if (this.camera.position.x > 0) this.camera.position.set(...this.view.camera);
+    }
+
+    /** A random rack's spots (looseSpots): every ball a hair off its spot,
+        except the snooker colours, which always sit exactly on their own. */
+    looseRack(layout) {
+        if (!this.onSnooker) return looseSpots(layout.spots, Ball.RADIUS);
+        const reds = layout.ids.flatMap((id, i) => isRed(id) ? [i] : []);
+        const loose = looseSpots(reds.map(i => layout.spots[i]), Ball.RADIUS);
+        const spots = layout.spots.slice();
+        reds.forEach((i, k) => { spots[i] = loose[k]; });
+        return spots;
     }
 
     /** Respot a ball on the foot spot (9-ball, after a foul). If it's taken,
@@ -244,9 +324,17 @@ class Game {
         });
     }
 
+    /** The ball set for the table in play (see onSnooker), racked: pool
+        balls in an 8-ball rack with the cue ball on the head spot, snooker
+        balls as a frame starts with the cue ball in the D. */
     createBalls() {
-        this.balls = [new WhiteBall(this, -Table.LENGTH / 4, 0)];
-        for (let id = 1; id <= 15; id++) this.balls.push(new Ball(this, 0, 0, id));
+        if (this.onSnooker) {
+            this.balls = [new WhiteBall(this, CUE_START_IN_D.x, CUE_START_IN_D.z)];
+            for (const id of [...REDS, ...COLOURS]) this.balls.push(new Ball(this, 0, 0, id, ballInfo(id).color));
+        } else {
+            this.balls = [new WhiteBall(this, -Table.LENGTH / 4, 0)];
+            for (let id = 1; id <= 15; id++) this.balls.push(new Ball(this, 0, 0, id));
+        }
         this.cueball = this.balls[0];
 
         // The AI's lag ball. Kept out of `balls` so no assist, advisor or
@@ -254,14 +342,15 @@ class Game {
         this.lagBall = new Ball(this, 0, 0, -1);
         this.lagBall.removeFromTable();
 
-        this.rack(new EightBallRules().layout(Ball.RADIUS, Table.LENGTH / 4, this.mode === 'snooker'));
+        this.rack(this.onSnooker ? snookerRack(Ball.RADIUS)
+            : new EightBallRules().layout(Ball.RADIUS, Table.LENGTH / 4, this.mode === 'snooker'));
     }
 
     /** Take every ball off the table. */
     clearTable() {
         this.balls.forEach(ball => ball.removeFromTable());
         this.lagBall.removeFromTable();
-        if (this.camera.position.x > 0) this.camera.position.set(-3, 1.5, 0);
+        if (this.camera.position.x > 0) this.camera.position.set(...this.view.camera);
     }
 
     /** A free spot near the middle of the table, for a ball added from the

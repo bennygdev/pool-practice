@@ -159,6 +159,12 @@ export class PottedBalls {
         }
     }
 
+    /** The ball set is being replaced: drop every potted ball. */
+    clear(){
+        this.piles.clear();
+        this.entries.clear();
+    }
+
     /** The table switched mode: same pockets, new bags. */
     relayout(){
         for (const i of this.piles.keys()) this.repile(i, false);

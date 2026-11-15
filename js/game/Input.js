@@ -26,6 +26,7 @@ class Input {
         on('gameNineBtn', () => gs.setMatchGame('9ball'));
         on('tableSnookerBtn', () => gs.setTableMode('snooker'));
         on('tableBilliardsBtn', () => gs.setTableMode('billiards'));
+        on('tableSnooker12Btn', () => gs.setTableMode('snooker12'));
         // Lag rules tooltip: hover on desktop, tap on touch.
         const lagHelp = $('lagHelp');
         lagHelp.onclick = () => lagHelp.classList.toggle('open');
@@ -40,7 +41,8 @@ class Input {
         // The left-hand column.
         on('coachBtn', () => gs.coachPanel.toggle());
         on('coachClose', () => gs.coachPanel.hide());
-        on('playBtn', () => gs.rack8Ball());
+        // "Rack Snooker" on the snooker table.
+        on('playBtn', () => gs.game.onSnooker ? gs.rackSnooker() : gs.rack8Ball());
         on('play9Btn', () => gs.rack9Ball());
         on('clearBtn', () => gs.emptyTable());
         on('catalogBtn', () => gs.ballSetup.toggleCatalog());

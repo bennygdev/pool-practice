@@ -65,7 +65,8 @@ function clip(poly, normal, limit){
 /**
  * The physics table: bed, six pockets and six cushions as static cannon
  * bodies, built from the shared pocket layout (Pockets.js) for the table
- * mode: rounded snooker-style jaws for Heyball, WPA pockets for billiards.
+ * mode: rounded snooker-style jaws for Heyball and the 12 ft snooker
+ * table, WPA pockets for billiards.
  */
 class Table {
     // The playing area of the table in play.
@@ -73,7 +74,15 @@ class Table {
     static get WIDTH(){ return TABLE_WIDTH; }
     static FLOOR_MATERIAL = new CANNON.Material('floorMaterial');
     static WALL_MATERIAL = new CANNON.Material('wallMaterial');
-    static MODES = ['snooker', 'billiards'];
+    // 'snooker' is the Heyball table; 'snooker12' the 12 ft snooker table.
+    static MODES = ['snooker', 'billiards', 'snooker12'];
+
+    /** Is `mode` the 12 ft snooker table? The one test for it: its own
+        balls, view, lamps and markings, and which game buttons apply
+        (Game.onSnooker, GameState.syncTableButtons). */
+    static isSnooker(mode){
+        return mode === 'snooker12';
+    }
 
     static layouts = {};
 

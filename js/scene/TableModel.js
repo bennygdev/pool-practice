@@ -1,6 +1,7 @@
 import * as THREE from '../../libs/three137/three.module.js';
 import { holeOutline, jawArc, add, sub, dot, cross, unit } from '../physics/Pockets.js';
 import { RAIL_HEIGHT, BODY_OUT } from '../physics/tuning.js';
+import { BAULK_X, D_RADIUS, SPOTS } from '../match/SnookerSpec.js';
 
 // The playing surface (bed, cushions, rails, pockets), built from the same
 // pocket layout as the physics. The GLB keeps only the table body.
@@ -58,10 +59,20 @@ function fallRound(i, n){
 
 // Heyball: cream leather, cloth down the hole's wall, a net below.
 // Billiards: black leather and drop pocket.
+// Snooker: Heyball's look, with no diamonds (snooker rails have none) and
+// the baulk line, the D and the spots drawn on the cloth.
+const HEYBALL = { cloth: [0.008, 0.0908, 0.0133], leather: [0.62, 0.55, 0.42], clothLiner: true, net: true };
 const COLORS = {
-    snooker:   { cloth: [0.008, 0.0908, 0.0133], leather: [0.62, 0.55, 0.42], clothLiner: true, net: true },
+    snooker:   HEYBALL,
     billiards: { cloth: 0x2166cc, leather: [0.014, 0.014, 0.015], clothLiner: false, net: false },
+    snooker12: { ...HEYBALL, diamonds: false, markings: true, bag: 'deepNet' },
 };
+
+// Snooker markings: chalk-thin lines a shade lighter than the cloth, and
+// small round spots (estimates: real lines are drawn about 2-3 mm wide).
+const LINE_W = 0.0025;
+const SPOT_R = 0.004;
+const MARK_LIFT = 0.0001;   // a hair over the cloth; polygon offset does the rest
 
 // The bag under each hole as (radius as a share of the hole's, height),
 // from the rim down: a drop cup on billiards, a net on Heyball. Shallow
@@ -69,15 +80,24 @@ const COLORS = {
 // the cloth so five to seven fit (PottedBalls piles them in it); the side
 // pockets' bulge is as wide as the rail allows. Both hang inside the table
 // body.
+// Snooker's net is the same with 7 cm more straight side, so about ten
+// balls fit: a frame puts 21 object balls in six pockets, and potted balls
+// stay down in free practice.
 const BAGS = {
     cup: [[1, 0], [1.05, -0.035], [1.22, -0.07], [1.3, -0.1], [1.25, -0.12], [1.15, -0.132], [0, -0.135]],
     net: [[1, 0], [1.08, -0.03], [1.3, -0.06], [1.42, -0.09], [1.42, -0.115], [1.25, -0.135],
           [0.85, -0.147], [0, -0.15]],
+    deepNet: [[1, 0], [1.08, -0.03], [1.3, -0.06], [1.42, -0.09], [1.42, -0.185], [1.25, -0.205],
+              [0.85, -0.217], [0, -0.22]],
 };
 
 /** The bag profile for a table mode (see BAGS). */
 export function pocketBag(mode){
-    return (COLORS[mode] || COLORS.snooker).net ? BAGS.net : BAGS.cup;
+    return bagOf(COLORS[mode] || COLORS.snooker);
+}
+
+function bagOf(look){
+    return look.bag ? BAGS[look.bag] : look.net ? BAGS.net : BAGS.cup;
 }
 const WOOD = [0.0513, 0.01445, 0.0044];
 const DEG = Math.PI / 180;
@@ -469,6 +489,37 @@ function buildDiamonds(builder, halfL, halfW){
     }
 }
 
+/** The snooker table's markings (SnookerSpec): the baulk line from cushion
+    to cushion, the D (a half circle on the baulk side of it, round the
+    brown spot) and the six colour spots. Flat on the cloth. */
+function buildMarkings(builder, halfW){
+    const y = MARK_LIFT, h = LINE_W / 2;
+    // Run the line on under the cushions' undercut, to where the rubber
+    // meets the cloth.
+    const zEnd = halfW + PROFILE[0][0];
+    builder.flat([{ x: BAULK_X - h, z: -zEnd }, { x: BAULK_X + h, z: -zEnd },
+                  { x: BAULK_X + h, z: zEnd }, { x: BAULK_X - h, z: zEnd }], [], y);
+
+    // The D, from the green spot round through the baulk side to the yellow.
+    const steps = 96, inner = [], outer = [];
+    for (let i = 0; i <= steps; i++){
+        const a = -Math.PI / 2 + Math.PI * i / steps;
+        const c = Math.cos(a), s = Math.sin(a);
+        inner.push({ x: BAULK_X - (D_RADIUS - h) * c, z: (D_RADIUS - h) * s, y });
+        outer.push({ x: BAULK_X - (D_RADIUS + h) * c, z: (D_RADIUS + h) * s, y });
+    }
+    builder.strips([inner, outer], new THREE.Vector3(0, 1, 0));
+
+    for (const spot of Object.values(SPOTS)){
+        const ring = [];
+        for (let i = 0; i < 24; i++){
+            const a = 2 * Math.PI * i / 24;
+            ring.push({ x: spot.x + SPOT_R * Math.cos(a), z: spot.z + SPOT_R * Math.sin(a) });
+        }
+        builder.flat(ring, [], y);
+    }
+}
+
 /** The bed, cut out at each hole, in six cells of one hole each (a single
     sheet with six holes triangulated into slivers across the side holes). */
 function buildBed(layout, builder){
@@ -504,13 +555,13 @@ function buildBed(layout, builder){
 }
 
 /** The pocket below the bed: a cup (or a net bag) hanging from the hole's
-    rim, its front starting under the roll-over at the fall. */
-function buildCup(pocket, builder, net){
+    rim, its front starting under the roll-over at the fall. `shape` is
+    its profile (see BAGS). */
+function buildCup(pocket, builder, shape){
     const o = holeOutline(pocket, 14);
     const rim = [...o.back, ...o.front.slice(1)];
     const drop = new Map(o.front.map((q, i) => [q, fallRound(i, o.front.length)]));
     const centre = pocket.holeCentre;
-    const shape = net ? BAGS.net : BAGS.cup;
     // Perimeter for net texture coordinates (2 cm cells).
     const along = [0];
     for (let i = 1; i < rim.length; i++) along.push(along[i - 1] + Math.hypot(rim[i].x - rim[i - 1].x, rim[i].z - rim[i - 1].z));
@@ -577,13 +628,13 @@ export function buildPlayfield(layout, mode, halfL, halfW){
     const railMesh = rails.mesh(wood);
 
     const sights = new Builder();
-    buildDiamonds(sights, halfL, halfW);
+    if (look.diamonds !== false) buildDiamonds(sights, halfL, halfW);
 
     const rims = new Builder(), liners = new Builder(), cups = new Builder();
     for (const site of sites){
         buildLeather(site, rims);
         buildLiner(site, liners);
-        buildCup(site.pocket, cups, look.net);
+        buildCup(site.pocket, cups, bagOf(look));
     }
     const linerMesh = liners.mesh(look.clothLiner ? cloth : leather);
     let cupMesh;
@@ -598,8 +649,22 @@ export function buildPlayfield(layout, mode, halfL, halfW){
         cupMesh = cups.mesh(dark, { cast: false, receive: false });
     }
 
-    group.add(bedMesh, cushionMesh, railMesh, sights.mesh(pearl, { cast: false }),
-              rims.mesh(leather), linerMesh, cupMesh);
+    const sightMeshes = look.diamonds === false ? [] : [sights.mesh(pearl, { cast: false })];
+    group.add(bedMesh, cushionMesh, railMesh, ...sightMeshes, rims.mesh(leather), linerMesh, cupMesh);
+
+    if (look.markings){
+        // A shade lighter than the cloth, drawn over it (not an aim edge).
+        const c = color(look.cloth);
+        const chalk = new THREE.MeshStandardMaterial({
+            color: c.lerp(new THREE.Color(1, 1, 1), 0.05), roughness: 1, metalness: 0,
+            polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+        });
+        const marks = new Builder();
+        buildMarkings(marks, halfW);
+        const markMesh = marks.mesh(chalk, { cast: false });
+        markMesh.name = 'Markings';
+        group.add(markMesh);
+    }
 
     const edges = new THREE.Group();
     edges.add(cushionMesh.clone(), linerMesh.clone());

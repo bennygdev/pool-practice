@@ -1,6 +1,6 @@
 import * as THREE from '../../libs/three137/three.module.js';
 import { Ball } from '../physics/Ball.js';
-import { MAX_IMPULSE, MAX_TIP } from '../physics/tuning.js';
+import { MAX_IMPULSE, MAX_TIP, onTableChange } from '../physics/tuning.js';
 import { STICK_LEN, TIP_R, BUTT_R, MAX_ELEV, MAX_PULL, gatherStickConstraints, reachableYMin,
          elevationFor } from '../physics/CueReach.js';
 
@@ -62,6 +62,8 @@ class CueStick {
         this.rotOffset = 0;    // grab-point angle relative to the aim
         this.grabR = 0;        // grab-point distance from the ball
         this.aimPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -Ball.RADIUS);
+        // At ball-centre height on whichever table is in play.
+        onTableChange(() => { this.aimPlane.constant = -Ball.RADIUS; });
         this.userElev = 0;    // elevation asked for on the slider
         this.minElev = 0;     // elevation forced by obstructions
         this.effElev = 0;     // the one actually used

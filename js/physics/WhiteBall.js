@@ -75,6 +75,16 @@ class WhiteBall extends Ball {
         else this.hideGuides();
     }
 
+    /** Gone for good: the ball and its aiming guides. */
+    dispose(){
+        super.dispose();
+        for (const part of [this.guideLine, this.targetLine, this.dot]){
+            part.removeFromParent();
+            part.geometry.dispose();
+            part.material.dispose();
+        }
+    }
+
     hideGuides(){
         this.guideLine.visible = false;
         this.targetLine.visible = false;
@@ -208,7 +218,8 @@ class WhiteBall extends Ball {
         this.hit(strength, elevation);
     }
 
-    /** Scratched: back to the head spot, at rest. */
+    /** Scratched: back to its start (the head spot, or the D on the
+        snooker table), at rest. */
     onEnterHole(){
         const v = this.rigidBody.velocity;
         if (this.game.sound && !this.game.simEvents) this.game.sound.pocket(Math.hypot(v.x, v.y, v.z));

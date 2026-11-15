@@ -14,8 +14,12 @@ class Ball {
     static get MASS(){ return BALL_MASS; }
     static MATERIAL = new CANNON.Material('ballMaterial');
 
-    constructor(game, x, z, id = 0) {
+    /** `colour` (0xRRGGBB) draws the ball in that plain colour, as snooker
+        balls are; without it a numbered pool ball wears its png. Size and
+        weight are the table in play's, fixed when the ball is made. */
+    constructor(game, x, z, id = 0, colour = null) {
         this.id = id;
+        this.colour = colour;
 
         this.startPosition = new THREE.Vector3(x, Ball.RADIUS, z);
         this.mesh = this.createMesh(game.scene);
@@ -84,6 +88,21 @@ class Ball {
         this.fallen = true;
         this.onTable = false;
         this.mesh.visible = false;
+    }
+
+    /** Gone for good (the ball set is being replaced): body out of the
+        world, mesh out of the scene and its GPU memory freed. The cue ball's
+        texture is shared, so it stays. */
+    dispose(){
+        this.world.removeBody(this.rigidBody);
+        this.mesh.removeFromParent();
+        this.mesh.geometry.dispose();
+        const material = this.mesh.material;
+        if (material.map && material.map !== Ball._cueTex) material.map.dispose();
+        material.dispose();
+        this.fallen = true;
+        this.onTable = false;
+        this.disposed = true;
     }
 
     /** Put the ball on the table at (x, z), at rest. */
@@ -175,8 +194,13 @@ class Ball {
 
         if (this.id === 0){
             material.map = Ball.cueBallTexture();
+        } else if (this.colour !== null){
+            // The colour is given as seen on screen (sRGB); materials work
+            // in linear light.
+            material.color.setHex(this.colour).convertSRGBToLinear();
         } else if (this.id > 0){
             new THREE.TextureLoader().setPath('assets/pool-table/').load(`${this.id}ball.png`, tex => {
+                if (this.disposed){ tex.dispose(); return; }
                 material.map = tex;
                 material.needsUpdate = true;
             });
