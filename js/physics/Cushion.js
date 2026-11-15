@@ -8,8 +8,9 @@ onTableChange(() => {
     COS_T = Math.sqrt(1 - SIN_T * SIN_T);
 });
 
-/** Cushion restitution at a normal approach speed `c` (m/s): a slow ball
-    sinks into the rubber and dies more, rising toward CUSHION_E1 at pace. */
+/** Cushion restitution at a normal approach speed `c` (m/s): CUSHION_E0 for
+    a ball creeping in, toward CUSHION_E1 at pace (the table's own curve, see
+    tuning.js). */
 export function cushionE(c){
     return CUSHION_E1 - (CUSHION_E1 - CUSHION_E0) * Math.exp(-c / CUSHION_E_SPEED);
 }

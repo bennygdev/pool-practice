@@ -3,10 +3,11 @@
 
 /* ---------- Tables ---------- */
 
-// Each table mode's own sizes: the playing area cushion nose to cushion nose,
-// the balls, the cushion nose height over R and the cloth. The table in play
-// sets the live values further down (useTable). Pockets are built per mode in
-// Pockets.js.
+// Each table mode's own sizes and physics: the playing area cushion nose to
+// cushion nose, the balls, the cloth, the cushions, the cue and what 100%
+// power means. The table in play sets the live values further down
+// (useTable), where each one's meaning is given.
+// Pockets are built per mode in Pockets.js.
 // Billiards and Heyball share the 9-ft pool table, 100 x 50 in, with pool
 // balls (57.15 mm, 170 g), WPA cushions (nose 63.5% of the ball up) and
 // cloth at Dr. Dave's typical values, pooltool's defaults (spin about the
@@ -16,17 +17,61 @@ const POOL = {
     ballRadius: 0.05715 / 2, ballMass: 0.17,
     cushionNose: 1.27,
     clothMuS: 0.2, clothMuR: 0.01, clothSpinDecel: 10.9,
+    cushionE0: 0.73, cushionE1: 0.90, cushionESpeed: 0.9, cushionMu: 0.2,
+    maxImpulse: 1.5, breakScale: 1.5,
+    tipEta: 0.87, cueMassRatio: 6 / 19,
+    contactTime: 2.7e-4,
 };
 // Snooker (WPBSA rules): 3569 x 1778 mm inside the cushion faces, 52.5 mm
-// balls of about 142 g (Aramith tournament sets), the cushion nose 36 mm up,
-// and cloth measured on a snooker table by high-speed camera (Mathavan,
-// Jackson & Parkin 2009): rolling 0.0127-0.0129, sliding 0.178-0.245. Spin
-// about the vertical wears off as on pool cloth for now.
+// balls of about 142 g (Aramith tournament sets).
+// The snooker ball to cue mass (a 17.5 oz cue; snooker cues weigh 16-19 oz),
+// and pool's tip-ball restitution squared, worked back from its tip
+// efficiency (TP A.30: η = (1 + r·e²) / (1 + r), r the ball to cue mass).
+const SNOOKER_CUE = 0.142 / (17.5 * 0.02835);
+const TIP_E2 = (POOL.tipEta * (1 + POOL.cueMassRatio) - 1) / POOL.cueMassRatio;
 const SNOOKER = {
     length: 3.569, width: 1.778,
     ballRadius: 0.0525 / 2, ballMass: 0.142,
+    // The cushion nose 36 mm up (Mathavan, Jackson & Parkin 2009, on a Riley
+    // match table).
     cushionNose: 0.036 / (0.0525 / 2),
-    clothMuS: 0.2, clothMuR: 0.0128, clothSpinDecel: 10.9,
+    // Cloth measured on that table by high-speed camera (Mathavan 2009): a
+    // rolling ball slows at 0.124-0.126 m/s² (0.01274 gives the middle,
+    // 0.125), sliding friction 0.178-0.245 (0.212, the average their 2010
+    // cushion paper uses). Spin about the vertical: pool's rate scaled by
+    // R_pool / R, 11.9 rad/s² (the cloth grips over a contact patch that
+    // shrinks with the ball, while the ball's inertia shrinks with R²). An
+    // estimate: no measurement found for snooker cloth.
+    clothMuS: 0.212, clothMuR: 0.01274, clothSpinDecel: 10.9 * 0.05715 / 0.0525,
+    // Cushions fitted for the 36 mm nose. A rolling ball with no side
+    // straight in comes back at 0.95 of its speed when slow, 0.84 at
+    // 3.5 m/s (measured: about 0.91, falling to 0.80 as the rubber gives,
+    // Mathavan 2009, which measured only rolling balls with no side). Plain
+    // rolling banks at 1 m/s, 15-75° in, come off within 2.5° of their 2010
+    // cushion model (restitution 0.98, cushion friction 0.14, rigid bed).
+    // Known gaps against that model: a stun ball straight in comes off
+    // livelier (0.66 of its speed once rolling again, model 0.58), a stun
+    // ball at 45° leaves at 56.9° (model 53.4°), and a rolling ball with
+    // heavy side straight in is off by about 8°. MU 0.23 is a fitted stand-in
+    // for the cushion's and the bed's friction together, not the paper's
+    // 0.14. E0 above 1 adds no energy: the single impulse lets the bed soak
+    // up the downward part of the bounce, more so under this higher nose,
+    // and across the bed the ball keeps (1 + e)·cos²θ − 1, 0.82 at e = 1.11
+    // (θ: how far the nose sits above the ball's centre, as an angle seen
+    // from the centre).
+    cushionE0: 1.11, cushionE1: 0.80, cushionESpeed: 5, cushionMu: 0.23,
+    // 100% is the same stroke as on pool (the player's arm), so the impulse
+    // follows the ball's mass: a centre ball leaves at 5.6 m/s. Snooker
+    // shots run 0.28-3.5 m/s (Mathavan 2009) and the break-off (the opening
+    // shot) is a positional one, about 2-2.5 m/s by this model's own
+    // estimate (a cue ball run off the top and side cushions back to baulk,
+    // not a measurement), so no extra power.
+    maxImpulse: 1.5 * 0.142 / 0.17, breakScale: 1,
+    // The same tip as pool (tip-ball restitution 0.68) on the snooker ball
+    // and cue.
+    tipEta: (1 + SNOOKER_CUE * TIP_E2) / (1 + SNOOKER_CUE), cueMassRatio: SNOOKER_CUE,
+    // Pool's contact time scaled by Hertz for the same resin: t ∝ (m²/R)^⅕.
+    contactTime: 2.56e-4,
 };
 export const TABLES = { snooker: POOL, billiards: POOL, snooker12: SNOOKER };
 
@@ -40,11 +85,13 @@ export const GRAVITY = 9.81;
 
 /* ---------- Stroke ---------- */
 
-// Impulse (N·s) of a 100% shot: a centre ball leaves at ~5.5 m/s (the power
-// bar maps it to a stroke, see STROKE_K below).
-export const MAX_IMPULSE = 1.5;
-// Extra power allowed on the break (150%: ~8.2 m/s).
-export const BREAK_SCALE = 1.5;
+// Impulse (N·s) of a 100% shot on the table in play: a centre ball leaves at
+// ~5.5 m/s on pool, 5.6 m/s on snooker (the power bar maps it to a stroke,
+// see STROKE_K below). The aim assist, coach and AI count power in it, so
+// they read it when they plan, never once at load.
+export let MAX_IMPULSE;
+// Extra power allowed on the break (pool 150%: ~8.2 m/s; snooker none).
+export let BREAK_SCALE;
 
 /* ---------- Pot pace ---------- */
 
@@ -59,20 +106,26 @@ export const POT_SPARE = 0.5;
 // fast spin about the vertical wears off (rad/s²).
 export let CLOTH_MU_S, CLOTH_MU_R, CLOTH_SPIN_DECEL;
 // Ball on ball: restitution, and friction from Alciatore's fit to Marlow's
-// data, μ = A + B·exp(-C·slip speed).
+// data, μ = A + B·exp(-C·slip speed). Pool and snooker balls are the same
+// phenolic resin, so these hold for both.
 export const BALL_E = 0.95;
 export const BALL_MU_A = 9.951e-3;
 export const BALL_MU_B = 0.108;
 export const BALL_MU_C = 1.088;
-// How long two balls stay in contact in a 2 m/s impact (Sorokin, via Dr.
-// Dave: 250-300 µs). Sets the springiness of packed balls (Cluster.js).
-export const BALL_CONTACT_TIME = 2.7e-4;
+// How long two balls stay in contact in a 2 m/s impact (pool balls: Sorokin,
+// via Dr. Dave, 250-300 µs). Sets the springiness of packed balls
+// (Cluster.js).
+export let BALL_CONTACT_TIME;
 // Cue strike (TP A.30): tip offset at the spin pad's edge as a fraction of
-// R (the miscue limit), tip efficiency, ball to cue mass (6 oz / 19 oz),
-// ball to shaft end mass (2.5° squirt at R/2).
+// R (the miscue limit, set by the tip's grip, so the same for any ball),
+// tip efficiency and ball to cue mass (pool: 6 oz / 19 oz), set with the
+// table, and ball to shaft end mass (2.5° squirt at R/2). Snooker keeps 22,
+// an estimate with no measurement found: the thinner snooker shaft and tip
+// should carry less end mass in about the proportion the ball is lighter,
+// and the brass ferrule adds some back. Pool's end mass behind the lighter
+// snooker ball would give 18.4 instead (2.91° at R/2).
 export const MAX_TIP = 0.5;
-export const TIP_ETA = 0.87;
-export const CUE_MASS_RATIO = 6 / 19;
+export let TIP_ETA, CUE_MASS_RATIO;
 export const END_MASS_RATIO = 22;
 // Stick speed per N·s of shot impulse: a centre-ball hit would leave at
 // strength / m. The power bar then scales it by STROKE_GAIN, plus a little
@@ -86,13 +139,12 @@ export const STROKE_SOFT_P = 0.08;
 
 /* ---------- Cushions (Cushion.js) ---------- */
 
-// Restitution rises from E0 for a ball creeping in toward E1 at pace
-// (scale E_SPEED m/s of normal approach).
-export const CUSHION_E0 = 0.73;
-export const CUSHION_E1 = 0.90;
-export const CUSHION_E_SPEED = 0.9;
-export const CUSHION_MU = 0.2;     // ball-cushion sliding friction
-export let CUSHION_NOSE;           // nose height over R, set with the table
+// Restitution runs from E0 for a ball creeping in toward E1 at pace (scale
+// E_SPEED m/s of normal approach): on pool it rises (a slow ball sinks into
+// the rubber), on snooker it falls (the rubber gives at pace). Set with the
+// table, with the ball-cushion sliding friction and the nose height over R.
+export let CUSHION_E0, CUSHION_E1, CUSHION_E_SPEED, CUSHION_MU;
+export let CUSHION_NOSE;
 
 /* ---------- Table ---------- */
 
@@ -128,7 +180,16 @@ export function useTable(mode){
     BALL_RADIUS = t.ballRadius;
     BALL_MASS = t.ballMass;
     STROKE_K = 1 / (BALL_MASS * 1.2737);
+    MAX_IMPULSE = t.maxImpulse;
+    BREAK_SCALE = t.breakScale;
+    TIP_ETA = t.tipEta;
+    CUE_MASS_RATIO = t.cueMassRatio;
+    BALL_CONTACT_TIME = t.contactTime;
     CUSHION_NOSE = t.cushionNose;
+    CUSHION_E0 = t.cushionE0;
+    CUSHION_E1 = t.cushionE1;
+    CUSHION_E_SPEED = t.cushionESpeed;
+    CUSHION_MU = t.cushionMu;
     CLOTH_MU_S = t.clothMuS;
     CLOTH_MU_R = t.clothMuR;
     CLOTH_SPIN_DECEL = t.clothSpinDecel;
