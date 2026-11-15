@@ -17,7 +17,18 @@ const POOL = {
     cushionNose: 1.27,
     clothMuS: 0.2, clothMuR: 0.01, clothSpinDecel: 10.9,
 };
-export const TABLES = { snooker: POOL, billiards: POOL };
+// Snooker (WPBSA rules): 3569 x 1778 mm inside the cushion faces, 52.5 mm
+// balls of about 142 g (Aramith tournament sets), the cushion nose 36 mm up,
+// and cloth measured on a snooker table by high-speed camera (Mathavan,
+// Jackson & Parkin 2009): rolling 0.0127-0.0129, sliding 0.178-0.245. Spin
+// about the vertical wears off as on pool cloth for now.
+const SNOOKER = {
+    length: 3.569, width: 1.778,
+    ballRadius: 0.0525 / 2, ballMass: 0.142,
+    cushionNose: 0.036 / (0.0525 / 2),
+    clothMuS: 0.2, clothMuR: 0.0128, clothSpinDecel: 10.9,
+};
+export const TABLES = { snooker: POOL, billiards: POOL, snooker12: SNOOKER };
 
 /* ---------- Ball ---------- */
 
