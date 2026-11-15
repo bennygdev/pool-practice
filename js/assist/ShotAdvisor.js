@@ -1,12 +1,13 @@
 import { Ball } from '../physics/Ball.js';
 import { Table } from '../physics/Table.js';
-import { MAX_IMPULSE, BREAK_SCALE, RAIL_X, RAIL_Z } from '../physics/tuning.js';
+import { MAX_IMPULSE, BREAK_SCALE, RAIL_X, RAIL_Z, onTableChange } from '../physics/tuning.js';
 import { ballCollision } from '../physics/Cloth.js';
 import { cueAt, strengthFor, spinVector, rest as clothRest } from '../physics/ClothPath.js';
 import { playableStroke, strokeComfort } from '../physics/CueReach.js';
 import { leaveValue, potChance, shotValue } from './ShotOdds.js';
 
-const D = Ball.RADIUS * 2;
+let D;
+onTableChange(() => { D = Ball.RADIUS * 2; });
 const STILL = { x: 0, y: 0, z: 0 };
 
 /**

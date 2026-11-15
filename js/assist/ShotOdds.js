@@ -1,5 +1,5 @@
 import { Ball } from '../physics/Ball.js';
-import { MAX_IMPULSE, MAX_TIP } from '../physics/tuning.js';
+import { MAX_IMPULSE, MAX_TIP, onTableChange } from '../physics/tuning.js';
 import { cueAt, objectSpeed, rollSpeedFor, stunRun } from '../physics/ClothPath.js';
 import { squirtAngle } from '../physics/Cloth.js';
 import { playableStroke, strokeComfort } from '../physics/CueReach.js';
@@ -30,7 +30,8 @@ import { playableStroke, strokeComfort } from '../physics/CueReach.js';
     power. Shared with AIPlayer, which applies the error this models. */
 export const PACE_ERR_GAIN = 0.9;
 
-const R = Ball.RADIUS;
+let R;
+onTableChange(() => { R = Ball.RADIUS; });
 const DEG = Math.PI / 180;
 
 // Banks. The rebound angle moves with pace, so a stroke's power error

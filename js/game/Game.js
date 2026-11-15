@@ -6,7 +6,7 @@ import { Ball } from '../physics/Ball.js';
 import { WhiteBall } from '../physics/WhiteBall.js';
 import { Table } from '../physics/Table.js';
 import { BallContacts } from '../physics/BallContacts.js';
-import { WALL_X, WALL_Z, GRAVITY } from '../physics/tuning.js';
+import { WALL_X, WALL_Z, GRAVITY, useTable } from '../physics/tuning.js';
 import { TableScene } from '../scene/TableScene.js';
 import { PottedBalls } from '../scene/PottedBalls.js';
 import { GameState } from './GameState.js';
@@ -39,6 +39,7 @@ class Game {
         if (this.mode === mode || !Table.MODES.includes(mode)) return;
         this.mode = mode;
 
+        useTable(mode);
         this.table.setMode(mode);
         this.gameState.aimAssist.setMode(mode);
         this.pottedBalls.relayout();

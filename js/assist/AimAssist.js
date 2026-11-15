@@ -1,12 +1,13 @@
 import { Ball } from '../physics/Ball.js';
 import { Table } from '../physics/Table.js';
 import { simulateShot } from '../physics/ShadowSim.js';
-import { MAX_IMPULSE, POT_SPARE, RAIL_X, RAIL_Z } from '../physics/tuning.js';
+import { MAX_IMPULSE, POT_SPARE, RAIL_X, RAIL_Z, onTableChange } from '../physics/tuning.js';
 import { throwDeg } from '../physics/Cloth.js';
 import { stunSpeedFor, contactFor, strengthFor } from '../physics/ClothPath.js';
 import { evaluateBank } from './BankShots.js';
 
-const D = Ball.RADIUS * 2; // ball diameter
+let D; // ball diameter
+onTableChange(() => { D = Ball.RADIUS * 2; });
 // The A key's pace: a natural stroke, with the object ball rolling on well
 // past the pocket, firmer on billiards' wide pockets. The AI, coach and
 // position search keep POT_SPARE as their base pace.
@@ -44,7 +45,12 @@ class AimAssist {
         ];
 
         this.setMode(game.mode || 'snooker');
+    }
 
+    /** Place the pockets for the mode's layout and set the acceptable
+        approach-angle window for each pocket type. Snooker jaws are tight;
+        billiards pockets take much wider approaches. */
+    setMode(mode){
         // Ball-centre lines where a ball meets each cushion, with the normal
         // pointing back into the table.
         this.cushions = [
@@ -53,12 +59,7 @@ class AimAssist {
             { axis: 'x', v:  RAIL_X, n: { x: -1, z: 0 } },
             { axis: 'x', v: -RAIL_X, n: { x:  1, z: 0 } },
         ];
-    }
 
-    /** Place the pockets for the mode's layout and set the acceptable
-        approach-angle window for each pocket type. Snooker jaws are tight;
-        billiards pockets take much wider approaches. */
-    setMode(mode){
         const layout = Table.layout(mode);
         for (const pocket of this.pockets){
             const p = layout.pockets.find(q => q.sx === pocket.sx && q.sz === pocket.sz);

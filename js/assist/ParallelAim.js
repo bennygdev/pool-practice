@@ -1,7 +1,9 @@
 import * as THREE from '../../libs/three137/three.module.js';
 import { Ball } from '../physics/Ball.js';
+import { onTableChange } from '../physics/tuning.js';
 
-const R = Ball.RADIUS;
+let R;
+onTableChange(() => { R = Ball.RADIUS; });
 const DOT_R = 0.009;
 // The one strong colour no ball wears, so the mark never blends in.
 const DOT_COLOR = 0xff2d95;

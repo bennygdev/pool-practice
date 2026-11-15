@@ -1,6 +1,6 @@
 import * as THREE from '../../libs/three137/three.module.js';
 import { Ball } from '../physics/Ball.js';
-import { GRAVITY } from '../physics/tuning.js';
+import { GRAVITY, onTableChange } from '../physics/tuning.js';
 import { pocketBag } from './TableModel.js';
 
 // Potted balls, shown where they ended up: each drops from where it went
@@ -8,8 +8,11 @@ import { pocketBag } from './TableModel.js';
 // the balls already there, until it is taken out for play again. Display
 // only: the physics, the rules and the shadow simulation never see it.
 
-const R = Ball.RADIUS;
-const TOP = -R - 0.002;    // a resting ball stays just under the cloth
+let R, TOP;    // TOP: a resting ball stays just under the cloth
+onTableChange(() => {
+    R = Ball.RADIUS;
+    TOP = -R - 0.002;
+});
 const SETTLE_TIME = 0.15;  // s, for the pile to close up when a ball leaves
 
 /** Whether a ball centred d off the bag's axis at height y clears the bag,

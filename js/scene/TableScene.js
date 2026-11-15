@@ -3,6 +3,7 @@ import { RGBELoader } from '../../libs/three137/RGBELoader.js';
 import { GLTFLoader } from '../../libs/three137/GLTFLoader.js';
 import { Table } from '../physics/Table.js';
 import { buildPlayfield } from './TableModel.js';
+import { TABLES } from '../physics/tuning.js';
 
 // The GLB's body was modelled round a bed this size.
 const MODEL_LENGTH = 2.7432, MODEL_WIDTH = 1.3716;
@@ -118,7 +119,8 @@ class TableScene {
         }
         this.playfields = {};
         for (const mode of Table.MODES){
-            const field = buildPlayfield(Table.layout(mode), mode, Table.LENGTH / 2, Table.WIDTH / 2);
+            const { length, width } = TABLES[mode];
+            const field = buildPlayfield(Table.layout(mode), mode, length / 2, width / 2);
             field.visible = false;
             this.game.scene.add(field);
             this.playfields[mode] = field;

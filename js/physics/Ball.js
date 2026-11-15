@@ -10,8 +10,8 @@ import { BALL_RADIUS, BALL_MASS } from './tuning.js';
  * strike and aiming guides.
  */
 class Ball {
-    static RADIUS = BALL_RADIUS;
-    static MASS = BALL_MASS;
+    static get RADIUS(){ return BALL_RADIUS; }
+    static get MASS(){ return BALL_MASS; }
     static MATERIAL = new CANNON.Material('ballMaterial');
 
     constructor(game, x, z, id = 0) {

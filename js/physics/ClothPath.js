@@ -1,4 +1,5 @@
-import { CLOTH_MU_S, CLOTH_MU_R, CLOTH_SPIN_DECEL, BALL_E, BALL_RADIUS, GRAVITY, MAX_IMPULSE, RAIL_X, RAIL_Z } from './tuning.js';
+import { CLOTH_MU_S, CLOTH_MU_R, CLOTH_SPIN_DECEL, BALL_E, BALL_RADIUS, GRAVITY, MAX_IMPULSE, RAIL_X, RAIL_Z,
+         onTableChange } from './tuning.js';
 import { strike } from './Cloth.js';
 import { cushionBounce } from './Cushion.js';
 
@@ -8,9 +9,12 @@ import { cushionBounce } from './Cushion.js';
  * The aim assist, coach and AI plan with these.
  */
 
-const R = BALL_RADIUS;
-const AS = CLOTH_MU_S * GRAVITY;   // sliding deceleration
-const AR = CLOTH_MU_R * GRAVITY;   // rolling deceleration
+let R, AS, AR;   // ball radius, sliding and rolling deceleration
+onTableChange(() => {
+    R = BALL_RADIUS;
+    AS = CLOTH_MU_S * GRAVITY;
+    AR = CLOTH_MU_R * GRAVITY;
+});
 
 /** Straight-line travel: speed `v` and spin `wR` (ωR about the axis square
     to the travel, + = topspin) after `d` metres. Null if the ball stops (or

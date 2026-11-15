@@ -1,8 +1,12 @@
-import { CUSHION_E0, CUSHION_E1, CUSHION_E_SPEED, CUSHION_MU, CUSHION_NOSE, BALL_RADIUS } from './tuning.js';
+import { CUSHION_E0, CUSHION_E1, CUSHION_E_SPEED, CUSHION_MU, CUSHION_NOSE, BALL_RADIUS, onTableChange } from './tuning.js';
 
-const R = BALL_RADIUS;
-export const SIN_T = CUSHION_NOSE - 1;     // nose height above the centre, over R
-export const COS_T = Math.sqrt(1 - SIN_T * SIN_T);
+let R;
+export let SIN_T, COS_T;   // nose height above the centre over R, and its cosine
+onTableChange(() => {
+    R = BALL_RADIUS;
+    SIN_T = CUSHION_NOSE - 1;
+    COS_T = Math.sqrt(1 - SIN_T * SIN_T);
+});
 
 /** Cushion restitution at a normal approach speed `c` (m/s): a slow ball
     sinks into the rubber and dies more, rising toward CUSHION_E1 at pace. */

@@ -1,7 +1,7 @@
 import { Ball } from './Ball.js';
 import { Table } from './Table.js';
 import { overOpening } from './Pockets.js';
-import { MAX_TIP, RAIL_HEIGHT, CUSHION_TOP, BODY_OUT, TABLE_LENGTH, TABLE_WIDTH } from './tuning.js';
+import { MAX_TIP, RAIL_HEIGHT, CUSHION_TOP, BODY_OUT, TABLE_LENGTH, TABLE_WIDTH, onTableChange } from './tuning.js';
 
 const DEG = Math.PI / 180;
 
@@ -17,10 +17,13 @@ export const MAX_PULL = 0.34;   // full-power backswing
 // from one) forces the butt up.
 // The cushion noses (where a ball touches them), and the body's outer edge,
 // past which the stick is over nothing.
-const NOSE_X = TABLE_LENGTH / 2;
-const NOSE_Z = TABLE_WIDTH / 2;
-const EDGE_X = NOSE_X + BODY_OUT;
-const EDGE_Z = NOSE_Z + BODY_OUT;
+let NOSE_X, NOSE_Z, EDGE_X, EDGE_Z;
+onTableChange(() => {
+    NOSE_X = TABLE_LENGTH / 2;
+    NOSE_Z = TABLE_WIDTH / 2;
+    EDGE_X = NOSE_X + BODY_OUT;
+    EDGE_Z = NOSE_Z + BODY_OUT;
+});
 const RAIL_TOP_BACK = CUSHION_TOP[CUSHION_TOP.length - 1][0];
 const REACH = STICK_LEN + MAX_PULL;  // the whole stick, at the end of its backswing
 const GAP_STEP = 0.005;     // stepping back over the cushion and pocket openings

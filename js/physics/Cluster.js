@@ -1,5 +1,5 @@
 import { BALL_E, BALL_MU_A, BALL_MU_B, BALL_MU_C, BALL_CONTACT_TIME, BALL_RADIUS, BALL_MASS,
-         CUSHION_MU } from './tuning.js';
+         CUSHION_MU, onTableChange } from './tuning.js';
 import { cushionE, noseImpulse, SIN_T, COS_T } from './Cushion.js';
 
 /**
@@ -14,15 +14,27 @@ import { cushionE, noseImpulse, SIN_T, COS_T } from './Cushion.js';
  * meanwhile is the same kind of spring, set to give Cushion.js's bounce.
  */
 
-const R = BALL_RADIUS;
-const M = BALL_MASS;
-const MS = M / 2;              // reduced mass of two balls
-const I = 0.4 * M * R * R;
 const MICRO = 2e-6;            // s per microstep
 const SLIP0 = 0.005;           // m/s: friction ramps in below this slip
-// Hertz stiffness (N/m^1.5) for the contact time at a 2 m/s impact:
-// t = 2.943 (m*² / (k² v))^(1/5), m* = M/2.
-const K = 2.943 ** 2.5 * MS / Math.sqrt(BALL_CONTACT_TIME ** 5 * 2);
+
+// Ball radius and mass, the reduced mass of two balls, the moment of
+// inertia, the Hertz stiffness (N/m^1.5) for the contact time at a 2 m/s
+// impact, t = 2.943 (m*² / (k² v))^(1/5) with m* = M/2, and the damping for
+// BALL_E (≈0.037 for 0.95). Worked out for the balls in play.
+let R, M, MS, I, K, ETA;
+onTableChange(() => {
+    R = BALL_RADIUS;
+    M = BALL_MASS;
+    MS = M / 2;
+    I = 0.4 * M * R * R;
+    K = 2.943 ** 2.5 * MS / Math.sqrt(BALL_CONTACT_TIME ** 5 * 2);
+    let lo = 0, hi = 1;
+    for (let i = 0; i < 30; i++){
+        const mid = (lo + hi) / 2;
+        if (restitution(mid) > BALL_E) lo = mid; else hi = mid;
+    }
+    ETA = (lo + hi) / 2 * Math.sqrt(MS * K);
+});
 
 /** Restitution of one head-on impact for damping factor `alpha`. */
 function restitution(alpha){
@@ -37,16 +49,6 @@ function restitution(alpha){
     }
     return -dv;
 }
-
-// Damping for BALL_E (≈0.037 for 0.95), found once.
-const ETA = (() => {
-    let lo = 0, hi = 1;
-    for (let i = 0; i < 30; i++){
-        const mid = (lo + hi) / 2;
-        if (restitution(mid) > BALL_E) lo = mid; else hi = mid;
-    }
-    return (lo + hi) / 2 * Math.sqrt(MS * K);
-})();
 
 // Restitution depends on the damping factor alone (not on mass, stiffness or
 // speed), so one table of it serves the cushions too.

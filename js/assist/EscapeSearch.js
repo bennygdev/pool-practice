@@ -1,13 +1,14 @@
 import { Ball } from '../physics/Ball.js';
 import { Table } from '../physics/Table.js';
-import { MAX_IMPULSE } from '../physics/tuning.js';
+import { MAX_IMPULSE, onTableChange } from '../physics/tuning.js';
 import { strike, ballCollision } from '../physics/Cloth.js';
 import { traceToBall, rest } from '../physics/ClothPath.js';
 import { playableStroke } from '../physics/CueReach.js';
 import { simulateShot, withResult } from '../physics/ShadowSim.js';
 import { LEAVE_JUDGE, cueSigma, leaveValue } from './ShotOdds.js';
 
-const D = Ball.RADIUS * 2;
+let D;
+onTableChange(() => { D = Ball.RADIUS * 2; });
 const STILL = { x: 0, y: 0, z: 0 };
 
 // The sweep: every aim round the cue ball at this step (radians), at each
