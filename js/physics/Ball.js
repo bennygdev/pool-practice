@@ -155,7 +155,13 @@ class Ball {
         body.linearDamping = body.angularDamping = 0;
         body.allowSleep = true;
         body.sleepSpeedLimit = 0.06; // m/s
-        body.sleepTimeLimit = 0.5;   // s below that speed before the body sleeps
+        // Half a second below that speed before the body sleeps, plus half a
+        // physics substep. The engine times it on its own clock, which runs
+        // for as long as the page is open, and rounding on a clock that has
+        // run a while put exactly 0.5 s one substep early or late, so a shot
+        // could settle a frame sooner or later than the same shot in a fresh
+        // page. Half a substep clear of that, it is always the same substep.
+        body.sleepTimeLimit = 0.5 + this.world.fixedTimeStep / 2;
         return body;
     }
 
