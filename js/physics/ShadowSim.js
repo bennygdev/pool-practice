@@ -1,4 +1,3 @@
-import * as CANNON from '../../libs/cannon-es.js';
 import { Ball } from './Ball.js';
 import { RAIL_X, RAIL_Z } from './tuning.js';
 import { rest } from './ClothPath.js';
@@ -7,63 +6,29 @@ import { rest } from './ClothPath.js';
  * Shadow simulation: play a candidate shot through the real physics, read
  * where everything finishes, then restore the table. Sound, pocketing and the
  * referee are muted meanwhile through `game.simEvents`, which collects the
- * events instead. Synchronous, ~0.1 s per run, so PositionSearch spreads runs
- * across frames.
+ * events instead. A run takes up to ~0.1 s, so ShotRun can play one a slice
+ * at a time.
  */
 
+/** The real table, to put back exactly after a shadow simulation: all the
+    physics carries from one substep to the next (pauseRun: the bodies and
+    the order the engine takes them in, its clock, which times a ball's
+    falling asleep, its contact records, the ball-on-ball model's state, the
+    cue ball's aim and spin) and where each ball is drawn. A simulation then
+    leaves no trace on a table that is still settling. */
 function snapshot(game){
-    const cue = game.cueball;
     return {
-        balls: game.balls.map(b => ({
-            b,
-            p: b.rigidBody.position.clone(), q: b.rigidBody.quaternion.clone(),
-            v: b.rigidBody.velocity.clone(), w: b.rigidBody.angularVelocity.clone(),
-            sleep: b.rigidBody.sleepState,
-            fallen: b.fallen, onTable: b.onTable, visible: b.mesh.visible,
-            mp: b.mesh.position.clone(), mq: b.mesh.quaternion.clone(),
-        })),
-        cue: {
-            spin: { x: cue.spin.x, y: cue.spin.y },
-            forward: cue.forward.clone(),
-            shotDir: cue.shotDir.clone(),
-            firstContactId: cue.firstContactId,
-        },
+        run: pauseRun(game),
+        meshes: game.balls.map(b => ({ b, p: b.mesh.position.clone(), q: b.mesh.quaternion.clone() })),
     };
 }
 
 function restore(game, snap){
-    const world = game.world;
-    for (const s of snap.balls){
-        const b = s.b, body = b.rigidBody;
-        world.removeBody(body);
-        body.position.copy(s.p);
-        body.quaternion.copy(s.q);
-        body.velocity.copy(s.v);
-        body.angularVelocity.copy(s.w);
-        body.force.set(0, 0, 0);
-        body.torque.set(0, 0, 0);
-        body.previousPosition.copy(s.p);
-        body.interpolatedPosition.copy(s.p);
-        if (s.onTable) world.addBody(body);
-        if (s.sleep === CANNON.Body.SLEEPING){
-            body.sleep();
-        } else {
-            body.wakeUp();
-            body.sleepState = s.sleep;
-        }
-        b.cushionHits.length = 0;
-        b.fallen = s.fallen;
-        b.onTable = s.onTable;
-        b.mesh.visible = s.visible;
-        b.mesh.position.copy(s.mp);
-        b.mesh.quaternion.copy(s.mq);
+    resumeRun(game, snap.run);
+    for (const m of snap.meshes){
+        m.b.mesh.position.copy(m.p);
+        m.b.mesh.quaternion.copy(m.q);
     }
-    const cue = game.cueball, c = snap.cue;
-    cue.spin.x = c.spin.x; cue.spin.y = c.spin.y;
-    cue.forward.copy(c.forward);
-    cue.shotDir.copy(c.shotDir);
-    cue.firstContactId = c.firstContactId;
-    game.contacts.clear();
 }
 
 /** Where a ball at `p` stops on open cloth, rolling its body's own state out
@@ -111,7 +76,7 @@ export class ShotRun {
         this.coarse = opts.coarse !== false;
         this.done = false;
         this.result = null;
-        this.snap = null;      // the real table, put back after every slice
+        this.start = null;     // the real table the run started from
         this.paused = null;    // the run's own state between slices
     }
 
@@ -121,10 +86,12 @@ export class ShotRun {
         if (this.done) return true;
         const game = this.game;
         const until = budget === Infinity ? Infinity : performance.now() + budget;
-        if (this.paused && !sameTable(game, this.snap)) this.paused = this.snap = null;
+        // The real table as this slice finds it, put back after it.
+        const real = snapshot(game);
+        if (this.paused && !sameTable(this.start, real)) this.paused = null;
         let finished = false;
         if (!this.paused){
-            this.snap = snapshot(game);
+            this.start = real;
             this.events = [];
             game.simEvents = this.events;
             this.result = { potted: [], scratch: false, firstContact: null, railAfter: false,
@@ -148,7 +115,7 @@ export class ShotRun {
             else this.paused = pauseRun(game);
         } finally {
             game.simEvents = null;
-            restore(game, this.snap);
+            restore(game, real);
             if (finished || !this.paused) this.done = true;
         }
         return this.done;
@@ -237,14 +204,15 @@ export class ShotRun {
     }
 }
 
-/** Is the real table still as `snap` took it (the balls' places, motion
-    and whether they are in play)? */
-function sameTable(game, snap){
-    return snap.balls.every(s => {
-        const body = s.b.rigidBody;
-        return s.b.onTable === s.onTable && s.b.fallen === s.fallen && body.sleepState === s.sleep
-            && body.position.almostEquals(s.p, 0) && body.velocity.almostEquals(s.v, 0)
-            && body.angularVelocity.almostEquals(s.w, 0);
+/** Do two snapshots of the real table have the balls in the same places,
+    with the same motion, and the same ones in play? */
+function sameTable(a, b){
+    return a.run.balls.every((s, i) => {
+        const t = b.run.balls[i];
+        return s.b === t.b && s.onTable === t.onTable && s.fallen === t.fallen
+            && s.body.sleepState === t.body.sleepState
+            && s.body.position.almostEquals(t.body.position, 0) && s.body.velocity.almostEquals(t.body.velocity, 0)
+            && s.body.angularVelocity.almostEquals(t.body.angularVelocity, 0);
     });
 }
 
