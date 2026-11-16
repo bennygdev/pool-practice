@@ -83,7 +83,7 @@ import {
  *    the aim assist, coach and AI, as with the pool rules.
  * 6. AI helpers: `pointsLeft(table)`, `snookersRequired(who, table)`,
  *    `mayConcede(table)`, `concede(who)`, `mayClaim(who)`, `claim(who)`,
- *    `penaltyValue(concerned)`, and the geometry exports `isSnookered`,
+ *    and the geometry exports `isSnookered`,
  *    `effectiveSnookeringBalls`, `directPaths`, `touchingBalls`,
  *    `respotColours`.
  *
@@ -691,15 +691,6 @@ export class SnookerRules {
 
     /** No smash-the-pack break in snooker. */
     tableOpen(){ return false; }
-
-    /** Penalty for a foul by the striker now (rule 11): at least 4, the
-        value of the ball on, or of the ball concerned if higher. */
-    penaltyValue(concerned = 0, nominated = this.nominated){
-        let on = 1;
-        if (this.phase === 'colour') on = isColour(nominated) ? valueOf(nominated) : 7;
-        else if (this.phase === 'colours') on = valueOf(COLOURS[this.cleared]);
-        return Math.max(MIN_PENALTY, on, valueOf(concerned));
-    }
 
     /* ---------- Points ---------- */
 
