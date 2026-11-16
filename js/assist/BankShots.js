@@ -1,5 +1,5 @@
 import { Table } from '../physics/Table.js';
-import { POT_SPARE } from '../physics/tuning.js';
+import { POT_SPARE, TABLES } from '../physics/tuning.js';
 import { stunRun, bankOut, rollSpeedFor } from '../physics/ClothPath.js';
 
 /**
@@ -7,6 +7,30 @@ import { stunRun, bankOut, rollSpeedFor } from '../physics/ClothPath.js';
  * through a point, by the cloth and cushion models. The aim assist banks
  * object balls into pockets with these.
  */
+
+// How far a bank's cushion contact (the ball's centre) must stay from the
+// pockets so it meets straight cushion, not a jaw: `end` from each end of a
+// cushion, `middle` either side of the middle of a long cushion (the side
+// pocket). The pool tables use 0.1 m and 0.12 m.
+const POOL_MARGINS = { end: 0.1, middle: 0.12 };
+const margins = {};
+
+/** The margins for `mode`. On the snooker table they come from its pocket
+    layout: past the point where each jaw leaves the cushion, the same
+    clearance Heyball's margins leave past its own jaws (0.65 ball radii at
+    the corners, 1.47 at the middles), in the snooker ball's radii. */
+export function bankMargins(mode){
+    if (!Table.isSnooker(mode)) return POOL_MARGINS;
+    if (!margins[mode]){
+        const hey = TABLES.snooker, heyJaw = Table.mouths('snooker');
+        const endPast = (POOL_MARGINS.end - (hey.length / 2 - heyJaw.corner)) / hey.ballRadius;
+        const middlePast = (POOL_MARGINS.middle - heyJaw.side) / hey.ballRadius;
+        const t = TABLES[mode], jaw = Table.mouths(mode);
+        margins[mode] = { end: t.length / 2 - jaw.corner + endPast * t.ballRadius,
+                          middle: jaw.side + middlePast * t.ballRadius };
+    }
+    return margins[mode];
+}
 
 /** Where a ball leaving A at `v` with topspin `wR` must meet `cushion`
     for its rebound to run through T. It may still be sliding at the
@@ -86,8 +110,9 @@ export function evaluateBank(assist, ball, pocket, cushion, cue){
     if (tC <= 0.02) return null;
 
     // Cushion contact must be on the rail, not in a pocket mouth.
-    if (cushion.axis === 'z' && (Math.abs(H.x) > Table.LENGTH / 2 - 0.1 || Math.abs(H.x) < 0.12)) return null;
-    if (cushion.axis === 'x' && Math.abs(H.z) > Table.WIDTH / 2 - 0.1) return null;
+    const { end, middle } = bankMargins(assist.game.mode);
+    if (cushion.axis === 'z' && (Math.abs(H.x) > Table.LENGTH / 2 - end || Math.abs(H.x) < middle)) return null;
+    if (cushion.axis === 'x' && Math.abs(H.z) > Table.WIDTH / 2 - end) return null;
 
     // As a straight run, the pace this bank needs from the object ball.
     const paceRun = stunRun(vOb) - POT_SPARE;

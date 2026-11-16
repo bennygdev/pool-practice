@@ -1,19 +1,74 @@
 import { Ball } from '../physics/Ball.js';
 import { Table } from '../physics/Table.js';
 import { simulateShot } from '../physics/ShadowSim.js';
-import { MAX_IMPULSE, POT_SPARE, RAIL_X, RAIL_Z, onTableChange } from '../physics/tuning.js';
+import { MAX_IMPULSE, POT_SPARE, RAIL_X, RAIL_Z, TABLES, onTableChange } from '../physics/tuning.js';
 import { throwDeg } from '../physics/Cloth.js';
 import { stunSpeedFor, contactFor, strengthFor } from '../physics/ClothPath.js';
-import { evaluateBank } from './BankShots.js';
+import { evaluateBank, bankMargins } from './BankShots.js';
+import { ballName } from '../match/SnookerSpec.js';
 
 let D; // ball diameter
-onTableChange(() => { D = Ball.RADIUS * 2; });
+// How far off the rail a ball still counts as a rail ball: 55 mm with pool
+// balls, the same share of the ball on the snooker table.
+let RAIL_STANDOFF;
+onTableChange(() => {
+    D = Ball.RADIUS * 2;
+    RAIL_STANDOFF = 0.055 * (Ball.RADIUS / TABLES.snooker.ballRadius);
+});
 // The A key's pace: a natural stroke, with the object ball rolling on well
-// past the pocket, firmer on billiards' wide pockets. The AI, coach and
-// position search keep POT_SPARE as their base pace.
-const HINT_SPARE = { snooker: 2, billiards: 3 };
+// past the pocket, firmer on billiards' wide pockets. The snooker table's
+// pockets take Heyball's pace: its window hardly narrows from 0.3 to
+// 1.5 m/s at the pocket (ShotOdds), and 2 m to spare arrives at about
+// 0.7 m/s. The AI, coach and position search keep POT_SPARE as their base
+// pace.
+const HINT_SPARE = { snooker: 2, billiards: 3, snooker12: 2 };
 const RAIL_PACE = 1.2;       // extra contact pace for along-the-rail pots
-const RAIL_STANDOFF = 0.055; // how far off the rail a ball still counts as a rail ball
+
+// Rail pots (evaluateRailShot) on the pool tables: the ball at least
+// `minRun` from the pocket along its rail, a long-rail run starting
+// `middle` clear of the middle pocket, and how far the rail squeeze may
+// push the ball off line by the pocket (`tol` along a long rail, `tolShort`
+// along a short one). On the snooker table the middle clearance is the
+// banks' (BankShots.bankMargins, from the pocket layout) and the rest scale
+// with the ball: its corner takes about the same share of a ball (straight
+// in, ±28.7 mm against Heyball's ±31.7 mm, 0.91; the ball is 0.92).
+const RAIL_POOL = { minRun: 0.12, middle: 0.12, tol: 0.045, tolShort: 0.03 };
+
+/** The rail-pot sizes for table `mode`. */
+export function railSizes(mode){
+    if (!Table.isSnooker(mode)) return RAIL_POOL;
+    const k = TABLES[mode].ballRadius / TABLES.snooker.ballRadius;
+    return { minRun: RAIL_POOL.minRun * k, middle: bankMargins(mode).middle,
+             tol: RAIL_POOL.tol * k, tolShort: RAIL_POOL.tolShort * k };
+}
+
+/* Each table's pockets, measured in-engine with test/odds.browser.js by
+   rolling a ball into them from 0.8 m at 0.3-2.5 m/s:
+   - limits: the widest approach (degrees off the pocket's axis) offered as
+     a pot: past it the pocket rattles or its window is too narrow to count
+     on.
+   - shift: where the accepting band sits at the pocket, in mm per degree
+     of approach, corners and middles (side pockets), the middles' shift
+     capped at sideMax mm. The aim point goes there (pocketTarget). */
+const POCKET_AIM = {
+    snooker:   { limits: { corner: 35, side: 30 }, shift: { corner: 1.35, side: 1, sideMax: 15 } },
+    billiards: { limits: { corner: 42, side: 35 }, shift: { corner: 1.35, side: 1, sideMax: 15 } },
+    // Snooker: the band moves 1.07 mm/° in the corners and 0.8 mm/° in the
+    // middles with no cap up to 35° (the middles' facings close in 10°,
+    // Pockets.js), so the aim follows it and the windows stay centred. The
+    // aim line itself drops into the corners at every angle a ball 0.8 m
+    // out can come from (to 44°) and into the middles to 46°; at 40° the
+    // narrow side of the window is 6-11 mm, where Heyball's limits leave
+    // 4-11 mm.
+    snooker12: { limits: { corner: 40, side: 40 }, shift: { corner: 1.07, side: 0.8, sideMax: Infinity } },
+};
+
+/** A snooker pocket's name as players say it: top or bottom (the baulk
+    end), left or right seen from the baulk end, or a middle pocket. */
+export function snookerPocketName(p){
+    const side = p.sz > 0 ? 'right' : 'left';
+    return p.corner ? `${p.sx > 0 ? 'top' : 'bottom'} ${side} pocket` : `${side} middle pocket`;
+}
 
 /** Cue speed at object-ball contact for a pot: enough that the object ball
     reaches the pocket dOb away with `spare` metres of roll past it, through
@@ -34,14 +89,14 @@ class AimAssist {
         // dir = unit vector pointing from the table into the pocket mouth.
         // A shot is only makeable if the object ball approaches roughly
         // along dir; how roughly depends on the mode's pocket size. Positions
-        // come from the table layout in setMode.
+        // and names come from the table in setMode.
         this.pockets = [
-            { name: 'corner pocket', sx: -1, sz: -1, corner: true },
-            { name: 'corner pocket', sx:  1, sz: -1, corner: true },
-            { name: 'corner pocket', sx: -1, sz:  1, corner: true },
-            { name: 'corner pocket', sx:  1, sz:  1, corner: true },
-            { name: 'side pocket',   sx:  0, sz: -1, corner: false },
-            { name: 'side pocket',   sx:  0, sz:  1, corner: false },
+            { sx: -1, sz: -1, corner: true },
+            { sx:  1, sz: -1, corner: true },
+            { sx: -1, sz:  1, corner: true },
+            { sx:  1, sz:  1, corner: true },
+            { sx:  0, sz: -1, corner: false },
+            { sx:  0, sz:  1, corner: false },
         ];
 
         this.setMode(game.mode || 'snooker');
@@ -69,13 +124,14 @@ class AimAssist {
         }
 
         const deg = a => Math.cos(a * Math.PI / 180);
-        // Measured in-engine: past these approach angles the pocket rattles.
-        const limits = mode === 'billiards'
-            ? { corner: deg(42), side: deg(35) }
-            : { corner: deg(35), side: deg(30) };
+        const aim = POCKET_AIM[mode] || POCKET_AIM.snooker;
+        this.shift = aim.shift;
+        this.rail = railSizes(mode);
+        const snooker = Table.isSnooker(mode);
 
         for (const pocket of this.pockets){
-            pocket.minApproach = pocket.corner ? limits.corner : limits.side;
+            pocket.minApproach = deg(pocket.corner ? aim.limits.corner : aim.limits.side);
+            pocket.name = snooker ? snookerPocketName(pocket) : pocket.corner ? 'corner pocket' : 'side pocket';
         }
     }
 
@@ -103,8 +159,10 @@ class AimAssist {
         the hole centre only works dead on the pocket line: the jaw wedges
         block it for off-line approaches. Mapped in-engine: the accepting band
         shifts ~1.35 mm/degree of approach offset for corners, ~1 mm/degree
-        (saturating at ±15 mm) for middles, in both table modes. */
+        (saturating at ±15 mm) for middles, on both pool tables; on the
+        snooker table 1.07 and 0.8 mm/degree (POCKET_AIM). */
     pocketTarget(pocket, C){
+        const shift = this.shift;
         let px = pocket.x, pz = pocket.z;
         for (let i = 0; i < 2; i++){ // second pass stabilises short legs
             let dx = px - C.x, dz = pz - C.z;
@@ -115,8 +173,8 @@ class AimAssist {
                 pocket.dir.x * dx + pocket.dir.z * dz
             ) * 180 / Math.PI;
             const off = (pocket.corner
-                ? 1.35 * alphaDeg
-                : Math.max(-15, Math.min(15, alphaDeg))) / 1000;
+                ? shift.corner * alphaDeg
+                : Math.max(-shift.sideMax, Math.min(shift.sideMax, shift.side * alphaDeg))) / 1000;
             px = pocket.x - dz * off;
             pz = pocket.z + dx * off;
         }
@@ -190,6 +248,7 @@ class AimAssist {
         const C = { x: ball.mesh.position.x, z: ball.mesh.position.z };
         const sx = Math.sign(pocket.x), sz = Math.sign(pocket.z);
         const mouths = Table.mouths(this.game.mode);
+        const rail = this.rail;
 
         // The two rails meeting at this corner. The target is where the jaw
         // leaves the rail, a few mm into the cushion, so the ball rubs along
@@ -198,19 +257,19 @@ class AimAssist {
         const candidates = [];
         // long rail (z = ±RAIL_Z), running along x
         const longStand = Math.abs(C.z - sz * RAIL_Z);
-        if (longStand < RAIL_STANDOFF && (pocket.x - C.x) * sx > 0.12){
+        if (longStand < RAIL_STANDOFF && (pocket.x - C.x) * sx > rail.minRun){
             // A hug-line run must not cross the middle pocket mouth
             const nearX = Math.min(Math.abs(C.x), Math.abs(pocket.x));
-            if (!(C.x * pocket.x < 0 || nearX < 0.12)){
+            if (!(C.x * pocket.x < 0 || nearX < rail.middle)){
                 candidates.push({ x: sx * mouths.corner, z: sz * (RAIL_Z + INTO),
                                   into: { x: 0, z: sz }, stand: longStand });
             }
         }
         // short rail (x = ±RAIL_X), running along z
         const shortStand = Math.abs(C.x - sx * RAIL_X);
-        if (shortStand < RAIL_STANDOFF && (pocket.z - C.z) * sz > 0.12){
+        if (shortStand < RAIL_STANDOFF && (pocket.z - C.z) * sz > rail.minRun){
             candidates.push({ x: sx * (RAIL_X + INTO), z: sz * mouths.short,
-                              into: { x: sx, z: 0 }, stand: shortStand, tol: 0.03 });
+                              into: { x: sx, z: 0 }, stand: shortStand, tol: rail.tolShort });
         }
 
         let best = null;
@@ -231,7 +290,7 @@ class AimAssist {
             const cut0 = Math.acos(Math.max(-1, Math.min(1, a0x * ux + a0z * uz))) * 180 / Math.PI;
             const squeeze = AimAssist.railSqueezeDeg(cut0) * Math.max(0, 1 - T.stand / RAIL_STANDOFF);
             const lateralMiss = Math.tan(squeeze * Math.PI / 180) * dOb;
-            if (lateralMiss > (T.tol || 0.045)) continue;
+            if (lateralMiss > (T.tol || rail.tol)) continue;
 
             // Thinner than ~75° can't carry enough pace even at full power
             const res = this.evaluateDirectLike(ball, { x: ux, z: uz }, cue, dOb, 0.25);
@@ -416,8 +475,16 @@ class AimAssist {
         // Cap the suggested power: hard shots rattle out of tight pockets.
         // Banks are allowed more; the cushion bleeds the excess.
         best.power = Math.min(best.bank ? 1.0 : 0.85, power);
-        best.label = `${best.ball.id} ball → ${best.pocket.name}${best.bank ? ' (bank)' : ''}${best.rail ? ' (along the rail)' : ''}`;
+        best.label = `${this.ballLabel(best.ball.id)} → ${best.pocket.name}${best.bank ? ' (bank)' : ''}${best.rail ? ' (along the rail)' : ''}`;
         return best;
+    }
+
+    /** A ball as a shot label names it: "3 ball" on the pool tables, "Red",
+        "Yellow" ... on the snooker table. */
+    ballLabel(id){
+        if (!this.game.onSnooker) return `${id} ball`;
+        const name = ballName(id);
+        return name[0].toUpperCase() + name.slice(1);
     }
 
     /** The A key's shot: the best pot, checked on the table's physics. If

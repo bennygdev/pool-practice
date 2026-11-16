@@ -1,4 +1,4 @@
-import { TEMPLATES, templateSVG } from '../ui/PracticeTemplates.js';
+import { templatesFor, templateSVG } from '../ui/PracticeTemplates.js';
 import { ballName } from '../match/SnookerSpec.js';
 
 /**
@@ -129,7 +129,7 @@ class BallSetup {
 
     openTemplates(){
         const gs = this.gs;
-        if (gs.state !== 'playing' || gs.matchManager.active || gs.poolOnly('The practice templates')) return;
+        if (gs.state !== 'playing' || gs.matchManager.active) return;
         this.exitPlaceMode();
         gs.coachPanel.hide(); // same slot as the templates
 
@@ -148,17 +148,24 @@ class BallSetup {
         document.getElementById('templatesBtn').classList.remove('active');
     }
 
-    /** The template cards (preview SVG, name, description), built once. */
+    /** The template cards (preview SVG, name, description) for the table
+        in play, built once per list: the pool templates, or the snooker
+        drills on the snooker table. */
     buildTemplates(){
+        const list = templatesFor(this.gs.game.mode);
+        if (this.templateSet !== list){
+            this.templateList.replaceChildren();
+            this.templateSet = list;
+        }
         if (this.templateList.childElementCount) return;
-        for (const t of TEMPLATES){
+        for (const t of list){
             const card = document.createElement('button');
             card.type = 'button';
             card.className = 'templateCard';
             card.innerHTML =
                 `<span class="tplPreview">${templateSVG(t)}</span>` +
                 `<span class="tplText"><span class="tplName">${t.name}</span>` +
-                `<span class="tplDesc">${t.desc}</span></span>`;
+                `<span class="tplDesc">${t.goal ? `${t.desc} ${t.goal}` : t.desc}</span></span>`;
             card.onclick = () => this.applyTemplate(t);
             this.templateList.appendChild(card);
         }
@@ -168,6 +175,7 @@ class BallSetup {
     applyTemplate(t){
         const gs = this.gs, game = gs.game;
         if (gs.state !== 'playing' || gs.matchManager.active) return;
+        if (t.table) return this.applySnookerDrill(t);
         gs.cancelCharge();
         game.clearTable();
         game.cueball.placeAt(t.cue.x, t.cue.z);
@@ -186,6 +194,39 @@ class BallSetup {
         gs.lesson.recapture();
         this.closeTemplates();
         gs.ui.log(`Template: ${t.name}${gs.lesson.active ? ' — lesson mode on' : ''}`);
+    }
+
+    /** Lay out a snooker drill on the snooker table: snooker practice
+        (GameState.startSnookerPractice) places the balls and plays the
+        snooker rules (the ball on, colours back on their spots). Without
+        it the balls go down in plain free practice, every ball fair game. */
+    applySnookerDrill(t){
+        const gs = this.gs, game = gs.game;
+        if (!game.onSnooker) return;
+        gs.cancelCharge();
+        const layout = { cue: t.cue ? { ...t.cue } : null, balls: t.balls.map(b => ({ ...b })) };
+        if (gs.startSnookerPractice){
+            gs.startSnookerPractice(layout);
+        } else {
+            game.clearTable();
+            if (layout.cue) game.cueball.placeAt(layout.cue.x, layout.cue.z);
+            gs.ballsOnTable = [];
+            for (const b of layout.balls){
+                const ball = game.balls.find(x => x.id === b.id);
+                if (!ball) continue;
+                ball.placeAt(b.x, b.z);
+                if (!gs.ballsOnTable.includes(b.id)) gs.ballsOnTable.push(b.id);
+            }
+            gs.practiceMode = 'sandbox';
+            gs.rules = null;
+            gs.refreshStrip();
+        }
+        gs.spinControl.setSpin(0, 0);
+        gs.shotLines.clear();
+        gs.lesson.recapture();
+        this.closeTemplates();
+        gs.ui.log(`Drill: ${t.name}${gs.lesson.active ? '. Lesson mode on' : ''}`);
+        gs.ui.log(t.goal);
     }
 }
 

@@ -887,8 +887,7 @@ body{
 }
 body.snookerTable #menuMatchHint{ display: block; }
 body.snookerTable #play9Btn,
-body.snookerTable #timedBtn,
-body.snookerTable #templatesBtn{ display: none; }
+body.snookerTable #timedBtn{ display: none; }
 
 #lagOption{
   /* Positioned against the row, not the "?", so it fits on a phone. */

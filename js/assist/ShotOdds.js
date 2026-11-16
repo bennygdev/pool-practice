@@ -46,7 +46,9 @@ const BANK_RELIABILITY = { searched: 0.85, planned: 0.6 };
 // pocket, for a rolling object ball 0.8 m out. Rows: approach angle off the
 // pocket axis 0, 5, 10 … ° (positive as AimAssist.pocketTarget measures it;
 // negative mirrors). Columns: arrival speed 0.3, 0.8, 1.5, 2.5 m/s. null: no
-// window (the aim line itself rattles out).
+// window (the aim line itself rattles out). Each cell averages the window at
+// +α with the mirrored one at -α (test/odds.browser.js, table()). Keyed by
+// table mode ('snooker' is Heyball).
 const SPEEDS = [0.3, 0.8, 1.5, 2.5];
 const WINDOWS = {
     billiards: {
@@ -95,6 +97,43 @@ const WINDOWS = {
             [[-16.1, 35.5], [-15.4, 32.7], [-14.0, 28.7], [-14.2, 29.0]],
             [[-8.4, 36.6], [-7.6, 33.9], [-6.8, 30.5], [-5.9, 30.8]],
             [null, null, null, null],
+        ],
+    },
+    // The 12 ft snooker table, measured the same way with the snooker ball
+    // and cloth, against its own aim points (AimAssist's POCKET_AIM): the
+    // windows stay near centred, narrowing from about ±28 mm straight in.
+    // Each edge is walked out in 1 mm steps and a miss only counts once the
+    // next 3 mm miss too: the jaws have rattle slivers under 1 mm wide
+    // inside the window.
+    // Rows run to 40° in the corners (a ball 0.8 m out can't come from
+    // wider) and 45° in the middles. Measured from 0.3 to 2.5 m out, a long
+    // pot's window narrows about as pocketWindow's distance scale has it
+    // (0.94 of the 0.8 m width at 2.5 m, the scale 0.90); close in it widens
+    // less than the scale gives (1.04 at 0.5 m, the scale 1.18), as on
+    // Heyball (1.07), so the scale stays shared.
+    snooker12: {
+        corner: [
+            [[-29.3, 29.3], [-28.7, 28.7], [-27.0, 27.0], [-25.9, 25.9]],
+            [[-28.5, 29.3], [-27.9, 28.5], [-25.7, 26.3], [-25.2, 25.7]],
+            [[-26.8, 28.5], [-26.6, 27.7], [-24.8, 25.2], [-24.2, 25.1]],
+            [[-24.6, 26.9], [-24.0, 25.8], [-22.5, 23.4], [-22.8, 24.3]],
+            [[-21.6, 24.9], [-21.3, 23.3], [-20.3, 21.0], [-20.8, 22.9]],
+            [[-18.3, 21.8], [-17.6, 20.3], [-16.8, 18.1], [-16.7, 18.7]],
+            [[-14.4, 18.4], [-13.8, 16.8], [-13.5, 14.5], [-13.9, 14.4]],
+            [[-23.3, 14.1], [-16.2, 12.1], [-11.1, 10.1], [-9.6, 10.0]],
+            [[-32.6, 9.4], [-25.9, 6.8], [-23.9, 5.8], [-20.4, 6.5]],
+        ],
+        side: [
+            [[-30.9, 30.9], [-30.1, 30.1], [-27.9, 27.9], [-27.7, 27.7]],
+            [[-30.7, 30.4], [-30.3, 29.3], [-28.6, 27.8], [-27.7, 26.8]],
+            [[-29.9, 29.1], [-29.2, 28.1], [-28.4, 26.8], [-27.1, 25.6]],
+            [[-28.2, 27.1], [-27.5, 25.7], [-26.1, 24.7], [-25.8, 24.0]],
+            [[-26.2, 24.8], [-25.6, 23.2], [-24.7, 21.9], [-24.1, 21.9]],
+            [[-23.4, 21.8], [-22.8, 20.1], [-22.3, 18.8], [-22.3, 19.1]],
+            [[-19.8, 18.0], [-19.5, 16.7], [-19.1, 15.8], [-18.8, 15.7]],
+            [[-15.6, 13.9], [-15.4, 12.6], [-15.3, 11.4], [-15.2, 11.4]],
+            [[-11.1, 9.5], [-11.0, 8.3], [-10.7, 7.7], [-10.7, 7.2]],
+            [[-6.5, 4.7], [-6.4, 2.8], [-6.6, 1.8], [-6.8, 2.0]],
         ],
     },
 };
