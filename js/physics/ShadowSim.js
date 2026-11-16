@@ -89,27 +89,82 @@ const SETTLE_SPEED = 0.2;     // m/s: slower than this counts as stopped
     analytically. `coarse: false` keeps the game's own step throughout
     (slower, but exactly what the table would do). */
 export function simulateShot(game, shot, opts = {}){
-    const coarse = opts.coarse !== false;
-    const FIXED = game.world.fixedTimeStep;
-    const cue = game.cueball;
-    const snap = snapshot(game);
-    const events = [];
-    game.simEvents = events;
+    const run = new ShotRun(game, shot, opts);
+    run.advance();
+    return run.result;
+}
 
-    const result = { potted: [], scratch: false, firstContact: null, railAfter: false,
-                     cueRest: null, objRest: new Map(), objDeparture: new Map(),
-                     dropAt: new Map(), time: 0 };
-    try {
-        cue.setSpin(shot.spin ? shot.spin.x : 0, shot.spin ? shot.spin.y : 0);
-        cue.hitDir(shot.dir, shot.impulse, shot.elev || 0);
+/**
+ * simulateShot a slice at a time, for a run too long for one frame (the
+ * snooker break-off, played at the game's own step). advance(budget) plays
+ * on for about `budget` ms and puts the real table back; the next call
+ * carries on exactly where it stopped: everything the physics carries from
+ * one substep to the next is kept between slices (the bodies, their order
+ * and contact records in the world, the world's clock, the ball-on-ball
+ * contact model's state). The result is the one simulateShot gives. Should
+ * the real table change between slices, the run starts again from it.
+ */
+export class ShotRun {
+    constructor(game, shot, opts = {}){
+        this.game = game;
+        this.shot = shot;
+        this.coarse = opts.coarse !== false;
+        this.done = false;
+        this.result = null;
+        this.snap = null;      // the real table, put back after every slice
+        this.paused = null;    // the run's own state between slices
+    }
 
+    /** Play on for up to `budget` ms (all of it by default). True once the
+        run is over and `result` is in. */
+    advance(budget = Infinity){
+        if (this.done) return true;
+        const game = this.game;
+        const until = budget === Infinity ? Infinity : performance.now() + budget;
+        if (this.paused && !sameTable(game, this.snap)) this.paused = this.snap = null;
+        let finished = false;
+        if (!this.paused){
+            this.snap = snapshot(game);
+            this.events = [];
+            game.simEvents = this.events;
+            this.result = { potted: [], scratch: false, firstContact: null, railAfter: false,
+                            cueRest: null, objRest: new Map(), objDeparture: new Map(),
+                            dropAt: new Map(), time: 0 };
+            this.loop = { t: 0, slow: false, contactNear: false };
+        } else {
+            game.simEvents = this.events;
+        }
+        try {
+            if (!this.paused){
+                const cue = game.cueball, shot = this.shot;
+                cue.setSpin(shot.spin ? shot.spin.x : 0, shot.spin ? shot.spin.y : 0);
+                cue.hitDir(shot.dir, shot.impulse, shot.elev || 0);
+            } else {
+                resumeRun(game, this.paused);
+                this.paused = null;
+            }
+            finished = this.play(until);
+            if (finished) this.collect();
+            else this.paused = pauseRun(game);
+        } finally {
+            game.simEvents = null;
+            restore(game, this.snap);
+            if (finished || !this.paused) this.done = true;
+        }
+        return this.done;
+    }
+
+    /** The substeps, until the balls settle (true) or the time is up. */
+    play(until){
+        const game = this.game, result = this.result, L = this.loop;
+        const FIXED = game.world.fixedTimeStep;
+        const cue = game.cueball;
         const balls = game.balls;
-        let t = 0, slow = false, contactNear = false;
-        while (t < MAX_TIME){
-            const dt = coarse && slow && !contactNear ? FIXED * COARSE_STEPS : FIXED;
+        while (L.t < MAX_TIME){
+            const dt = this.coarse && L.slow && !L.contactNear ? FIXED * COARSE_STEPS : FIXED;
             game.world.step(dt);
             for (const b of balls) if (!b.fallen) b.stepPhysics(dt);
-            t += dt;
+            L.t += dt;
             // Drops, caught as in Ball.update; where it fell says which pocket.
             for (const b of balls){
                 if (!b.fallen && b.rigidBody.position.y < -Ball.RADIUS){
@@ -121,22 +176,22 @@ export function simulateShot(game, shot, opts = {}){
             if (result.scratch) break;
 
             let moving = false, fastest = 0;
-            contactNear = false;
+            L.contactNear = false;
             for (const b of balls){
                 if (b.fallen) continue;
                 const v = b.rigidBody.velocity;
                 const sp = Math.hypot(v.x, v.z);
                 if (sp > fastest) fastest = sp;
-                if (sp > 0.02 && !contactNear){
+                if (sp > 0.02 && !L.contactNear){
                     const p = b.rigidBody.position;
                     if (Math.abs(p.x) > RAIL_X - CONTACT_MARGIN || Math.abs(p.z) > RAIL_Z - CONTACT_MARGIN){
-                        contactNear = true;
+                        L.contactNear = true;
                     } else {
                         for (const o of balls){
                             if (o === b || o.fallen) continue;
                             const q = o.rigidBody.position;
                             if (Math.hypot(q.x - p.x, q.z - p.z) < 2 * Ball.RADIUS + CONTACT_MARGIN){
-                                contactNear = true;
+                                L.contactNear = true;
                                 break;
                             }
                         }
@@ -151,13 +206,20 @@ export function simulateShot(game, shot, opts = {}){
                 if (sp > SETTLE_SPEED || Math.abs(v.y) > SETTLE_SPEED ||
                     b.rigidBody.position.y < Ball.RADIUS * 0.9) moving = true;
             }
-            slow = fastest < COARSE_BELOW;
-            if (t > 0.2 && !moving) break;
+            L.slow = fastest < COARSE_BELOW;
+            if (L.t > 0.2 && !moving) break;
+            // Out of time: pause here, after at least one substep.
+            if (until !== Infinity && performance.now() > until) return false;
         }
+        return true;
+    }
 
-        result.time = t;
+    /** The outcome, read off the table where the run left it. */
+    collect(){
+        const game = this.game, result = this.result, cue = game.cueball;
+        result.time = this.loop.t;
         result.firstContact = cue.firstContactId;
-        for (const e of events){
+        for (const e of this.events){
             if (e.event === 'balldrop' && e.id > 0) result.potted.push(e.id);
             if (e.event === 'rail' && e.after) result.railAfter = true;
         }
@@ -169,14 +231,106 @@ export function simulateShot(game, shot, opts = {}){
             return rollOut(p, b.rigidBody);
         };
         result.cueRest = restOf(cue);
-        for (const b of balls){
+        for (const b of game.balls){
             if (b.id > 0 && !b.fallen) result.objRest.set(b.id, restOf(b));
         }
-    } finally {
-        game.simEvents = null;
-        restore(game, snap);
     }
-    return result;
+}
+
+/** Is the real table still as `snap` took it (the balls' places, motion
+    and whether they are in play)? */
+function sameTable(game, snap){
+    return snap.balls.every(s => {
+        const body = s.b.rigidBody;
+        return s.b.onTable === s.onTable && s.b.fallen === s.fallen && body.sleepState === s.sleep
+            && body.position.almostEquals(s.p, 0) && body.velocity.almostEquals(s.v, 0)
+            && body.angularVelocity.almostEquals(s.w, 0);
+    });
+}
+
+const copyBody = (from, to) => {
+    to.position.copy(from.position);
+    to.quaternion.copy(from.quaternion);
+    to.velocity.copy(from.velocity);
+    to.angularVelocity.copy(from.angularVelocity);
+    to.force.copy(from.force);
+    to.torque.copy(from.torque);
+    to.previousPosition.copy(from.previousPosition);
+    to.previousQuaternion.copy(from.previousQuaternion);
+    to.interpolatedPosition.copy(from.interpolatedPosition);
+    to.interpolatedQuaternion.copy(from.interpolatedQuaternion);
+    to.sleepState = from.sleepState;
+    to.timeLastSleepy = from.timeLastSleepy;
+    to.wakeUpAfterNarrowphase = from.wakeUpAfterNarrowphase;
+};
+const bodyState = body => {
+    const s = {};
+    for (const k of ['position', 'quaternion', 'velocity', 'angularVelocity', 'force', 'torque', 'previousPosition',
+                     'previousQuaternion', 'interpolatedPosition', 'interpolatedQuaternion']) s[k] = body[k].clone();
+    s.sleepState = body.sleepState;
+    s.timeLastSleepy = body.timeLastSleepy;
+    s.wakeUpAfterNarrowphase = body.wakeUpAfterNarrowphase;
+    return s;
+};
+const keeperState = k => ({ current: k.current.slice(), previous: k.previous.slice() });
+
+/** Everything the physics carries from one substep to the next, between
+    two slices of a ShotRun. */
+function pauseRun(game){
+    const world = game.world, cue = game.cueball, c = game.contacts;
+    return {
+        bodies: world.bodies.slice(),
+        time: world.time, stepnumber: world.stepnumber, active: world.hasActiveBodies,
+        matrix: world.collisionMatrix.matrix.slice(), previous: world.collisionMatrixPrevious.matrix.slice(),
+        bodyKeeper: keeperState(world.bodyOverlapKeeper), shapeKeeper: keeperState(world.shapeOverlapKeeper),
+        balls: game.balls.map(b => ({
+            b, body: bodyState(b.rigidBody), fallen: b.fallen, onTable: b.onTable,
+            visible: b.mesh.visible, hits: b.cushionHits.slice(),
+        })),
+        cue: { spin: { ...cue.spin }, forward: cue.forward.clone(), shotDir: cue.shotDir.clone(),
+               firstContactId: cue.firstContactId },
+        contacts: { hits: c.hits.slice(), preSolve: c.preSolve, burstBodies: c.burstBodies,
+                    squeezed: c.squeezed, pressed: c.pressed },
+    };
+}
+
+/** Put a ShotRun's paused state (pauseRun) back into the world. */
+function resumeRun(game, s){
+    const world = game.world, cue = game.cueball, c = game.contacts;
+    for (const b of world.bodies) b.world = null;
+    world.bodies.length = 0;
+    world.idToBodyMap = {};
+    s.bodies.forEach((body, i) => {
+        world.bodies.push(body);
+        body.index = i;
+        body.world = world;
+        world.idToBodyMap[body.id] = body;
+    });
+    world.time = s.time;
+    world.stepnumber = s.stepnumber;
+    world.hasActiveBodies = s.active;
+    world.collisionMatrix.matrix = s.matrix.slice();
+    world.collisionMatrixPrevious.matrix = s.previous.slice();
+    for (const [k, v] of [[world.bodyOverlapKeeper, s.bodyKeeper], [world.shapeOverlapKeeper, s.shapeKeeper]]){
+        k.current = v.current.slice();
+        k.previous = v.previous.slice();
+    }
+    for (const q of s.balls){
+        copyBody(q.body, q.b.rigidBody);
+        q.b.fallen = q.fallen;
+        q.b.onTable = q.onTable;
+        q.b.mesh.visible = q.visible;
+        q.b.cushionHits = q.hits.slice();
+    }
+    cue.spin.x = s.cue.spin.x; cue.spin.y = s.cue.spin.y;
+    cue.forward.copy(s.cue.forward);
+    cue.shotDir.copy(s.cue.shotDir);
+    cue.firstContactId = s.cue.firstContactId;
+    c.hits = s.contacts.hits.slice();
+    c.preSolve = s.contacts.preSolve;
+    c.burstBodies = s.contacts.burstBodies;
+    c.squeezed = s.contacts.squeezed;
+    c.pressed = s.contacts.pressed;
 }
 
 /** Run `fn` with every ball's mesh where simulateShot result `r` left it and

@@ -20,13 +20,14 @@ table.
   again), or start from one of 6 drills: the line-up, clearing the colours,
   long pots, the long blue, the black off its spot and the break-off.
 - **Play the computer**: 8-ball, 9-ball or snooker at four levels, from
-  beginner to pro, with an optional lag for the break and ball in hand after
-  fouls. Snooker matches are best of 1, 3 or 5 frames under the official
-  rules, with a scoreboard, free balls, foul and a miss, and the re-spotted
-  black.
+  beginner to pro, with an optional lag for the break. In pool a foul gives
+  the other player ball in hand. Snooker matches are best of 1, 3 or 5
+  frames under the official rules, with a scoreboard, the choice after a
+  foul (play on or make the fouler play again), the cue ball in hand in the
+  D after an in-off, free balls, foul and a miss, and the re-spotted black.
 - **Aiming aids**: shot suggestion, ghost ball, parallel aim and aim lines.
-  When you are snookered in a match or in 9-ball practice, the suggestion
-  finds the way out off one, two or three cushions.
+  When you are snookered in a match, in 9-ball practice or in snooker
+  practice, the suggestion finds the way out off one, two or three cushions.
 - **Coach**: says what a strong player would do from here: pot, position,
   play safe or escape a snooker. For a pot it gives the aim margin (how far
   off you can be and still pot it) and the pot chance for an experienced
@@ -106,8 +107,9 @@ as 8-ball, plus no ball reaching a cushion after contact; the other player
 gets ball in hand, and the 9 goes back on its spot if it went down. These
 are the WPA rules without the push-out and the three-foul rule.
 
-**Snooker.** The WPBSA rules. A lag decides who breaks first, then the
-players take turns breaking each frame, from the D. Pot a red (1 point),
+**Snooker.** The WPBSA rules. The winner of the lag (optional) chooses who
+breaks off the first frame, then the players take turns breaking off each
+frame, from the D. Pot a red (1 point),
 then any colour (yellow 2, green 3, brown 4, blue 5, pink 6, black 7), which
 comes back on its spot, then a red again. The colour you aim at is the one
 you nominate. When the reds are gone, the colours go down in order, yellow

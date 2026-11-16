@@ -1351,14 +1351,47 @@ body.match #coachPanel{
 }
 /* Phones: beside the sidebar instead of over it. In practice it sits on
    the top row next to Exit; in a match below the AI difficulty, with the
-   help button and the coach moved down out of its way. */
+   help button moved up to the top row between Exit and the AI difficulty
+   (the scoreboard grows with the badges and its buttons) and the coach
+   below the tallest scoreboard. */
 @media (max-width: 600px) {
   #snookerHud{ top: 8px; left: 70px; right: 8px; transform: none; max-width: none; }
   body.match #snookerHud{ top: 46px; left: 124px; }
   .snkSide{ min-width: 0; flex: 1; gap: 6px; }
   #snkFrames{ padding: 0 2px; }
-  body.match.snookerTable #helpBtn{ top: 150px; }
-  body.match.snookerTable #coachPanel{ top: 180px; max-height: 40vh; }
+  #snkBadges{ flex-wrap: wrap; justify-content: center; }
+  .snkBadge{ font-size: 10px; letter-spacing: 0.3px; }
+  body.match.snookerTable #helpBtn{ top: 10px; right: auto; left: 64px; padding: 6px 10px; }
+  body.match.snookerTable #helpBtn:hover{ padding: 3px 7px; }
+  body.match.snookerTable #coachPanel{ top: 198px; max-height: 40vh; }
+}
+/* Narrow phones: the help button shrinks to its "?" so it still fits
+   between Exit and the AI difficulty. */
+@media (max-width: 380px) {
+  body.match.snookerTable #helpBtn{ font-size: 0; gap: 0; }
+}
+
+/* The snooker banners' text is long (the frame's result, the frames and
+   the highest breaks): kept in a column clear of the sidebar and the
+   scoreboard, which stay on top of it as on the pool tables. On phones the
+   column sits right of the sidebar, below the scoreboard. */
+body.snookerTable #message h1,
+body.snookerTable #message h2,
+body.snookerTable #messageButtons{
+  box-sizing: border-box;
+  max-width: calc(100vw - 320px);
+  margin-left: auto;
+  margin-right: auto;
+}
+body.snookerTable #message h2{ font-size: 20px; line-height: 1.4; }
+@media (max-width: 600px) {
+  body.snookerTable #message{ padding-top: 200px; }
+  body.snookerTable #message h1,
+  body.snookerTable #message h2,
+  body.snookerTable #messageButtons{ max-width: none; margin-left: 124px; margin-right: 8px; }
+  body.snookerTable #message h1{ font-size: 26px; }
+  body.snookerTable #message h2{ font-size: 16px; }
+  body.snookerTable #messageButtons{ padding: 0; }
 }
 
 /* ---------- 9-ball strip ---------- */

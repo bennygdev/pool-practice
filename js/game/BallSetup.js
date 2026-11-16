@@ -204,7 +204,7 @@ class BallSetup {
         const gs = this.gs, game = gs.game;
         if (!game.onSnooker) return;
         gs.cancelCharge();
-        const layout = { cue: t.cue ? { ...t.cue } : null, balls: t.balls.map(b => ({ ...b })) };
+        const layout = { cue: t.cue ? { ...t.cue } : null, inHand: !!t.inHand, balls: t.balls.map(b => ({ ...b })) };
         if (gs.startSnookerPractice){
             gs.startSnookerPractice(layout);
         } else {

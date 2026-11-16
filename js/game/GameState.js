@@ -449,14 +449,15 @@ class GameState {
     }
 
     /** Snooker practice with the rules from a set position (the practice
-        drills): `layout` = { cue: { x, z } or null, balls: [{ id, x, z }] }
-        in the table frame of SnookerSpec.js. Each ball goes exactly there,
-        the cue ball at `cue`, or in hand in the D when that is null; balls
-        left out are off the table. */
+        drills): `layout` = { cue: { x, z } or null, inHand, balls: [{ id, x,
+        z }] } in the table frame of SnookerSpec.js. Each ball goes exactly
+        there, the cue ball at `cue`, or in hand in the D when that is null;
+        `inHand` puts a cue ball placed in the D in hand there (the
+        break-off). Balls left out are off the table. */
     startSnookerPractice(layout){
         if (!this.game.onSnooker) return;
         this.resetTable('snooker', null, layout);
-        this.beginSnookerPractice(!layout.cue);
+        this.beginSnookerPractice(!layout.cue || !!layout.inHand);
     }
 
     /** Lay `layout` (see startSnookerPractice) out on the table. */
@@ -483,6 +484,9 @@ class GameState {
         this.practiceInHand = inHand;
         this.state = 'playing';
         this.showPracticeHud();
+        // Lesson's checkpoint keeps what the practice rules say (the ball on,
+        // the break, in hand), so take it again now they are on.
+        this.lesson.recapture();
         trackAction('practice');
     }
 
@@ -865,25 +869,27 @@ class GameState {
     judgePracticeShot(shot){
         const game = this.game, rules = this.rules;
         const pots = shot.potted.filter(id => id > 0);
-        const res = rules.practiceShot({ potted: pots, table: tableView(game.balls), positions: game.positions() });
-        this.respotAt(res.respotAt);
         const first = game.cueball.firstContactId;
         const legal = !shot.scratch && pots.length > 0 && shot.on.includes(first)
             && pots.every(id => shot.on.includes(id))
             && (shot.phase === 'red' || (pots.length === 1 && pots[0] === first));
         const names = pots.map(ballName);
         const potLine = names.length ? `${names.map((n, i) => i ? n : n[0].toUpperCase() + n.slice(1)).join(', ')} potted` : '';
+        // Lesson mode keeps only a stroke that scores; any other it rewinds,
+        // the break and the ball on with it (LessonMode.restoreState), so
+        // the break is not over and nothing goes back on its spot.
+        if (this.lesson.practiceVerdict(legal)){
+            if (potLine) this.ui.log(`${potLine}, but ${this.noScoreWhy(shot, first)}: no score`);
+            return;
+        }
+        const res = rules.practiceShot({ potted: pots, table: tableView(game.balls), positions: game.positions() });
+        this.respotAt(res.respotAt);
         if (legal){
             this.practiceBreak += pots.reduce((sum, id) => sum + valueOf(id), 0);
             if (this.practiceBreak > this.practiceHigh) this.practiceHigh = this.practiceBreak;
             this.ui.log(`${potLine}: your break ${this.practiceBreak}`);
         } else {
-            if (potLine){
-                const why = shot.scratch ? 'the cue ball went in'
-                    : !shot.on.includes(first) ? 'it was not the ball on that you hit first'
-                    : 'a ball that was not on went in';
-                this.ui.log(`${potLine}, but ${why}: no score`);
-            }
+            if (potLine) this.ui.log(`${potLine}, but ${this.noScoreWhy(shot, first)}: no score`);
             if (this.practiceBreak) this.ui.log(`Break over: ${this.practiceBreak}`);
             this.practiceBreak = 0;
             rules.practiceReset();
@@ -898,9 +904,24 @@ class GameState {
                                 ['playAgainBtn', 'msgMenuBtn']);
             return;
         }
-        const phase = rules.practicePhase(table);
-        this.ui.log(phase === 'red' ? 'Now on a red' : phase === 'colour' ? 'Now on any colour'
-                                    : `Now on the ${ballName(on[0])}`);
+        this.ui.log(`Now on ${this.practiceOnWords()}`);
+    }
+
+    /** Why a practice stroke that potted something scored nothing. */
+    noScoreWhy(shot, first){
+        return shot.scratch ? 'the cue ball went in'
+            : !shot.on.includes(first) ? 'it was not the ball on that you hit first'
+            : 'a ball that was not on went in';
+    }
+
+    /** What snooker practice is on now, in words: "a red", "any colour",
+        "the pink". */
+    practiceOnWords(){
+        const table = tableView(this.game.balls);
+        const phase = this.rules.practicePhase(table);
+        const on = this.rules.practiceTargets(table);
+        return phase === 'red' ? 'a red' : phase === 'colour' ? 'any colour'
+            : on.length ? `the ${ballName(on[0])}` : 'nothing';
     }
 }
 

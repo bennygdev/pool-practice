@@ -23,6 +23,17 @@ const lagAdvice = game => {
         'off the side cushions.',
     ];
 };
+// Snooker: who breaks off, the lag winner's choice (rule 3(a)); the
+// break-off then alternates (rule 3(b)).
+const BREAK_CHOICE = [
+    'Who breaks off: your choice.',
+    'The break-off is a safety, not a pot: you clip the end red of the pack, bring the cue ball back ' +
+    'to baulk and leave the first chance at a red to the other player.\n' +
+    'Break off to practise it (open the coach at the table and it talks you through it). Let the AI ' +
+    'break if you would rather have that first chance yourself.\n' +
+    'In a match of more than one frame the break-off then takes turns, so whoever breaks the first ' +
+    'frame also breaks the deciding frame if the match goes that far.',
+];
 const CONFIDENCE = { good: 'high percentage', fair: 'makeable', risky: 'risky' };
 // The choices after the opponent's foul, as the coach's chip names them.
 const FOUL_CHOICE = { play: 'play on', playAgain: 'make them play again', replace: 'put the balls back' };
@@ -58,7 +69,8 @@ class CoachPanel {
     show(){
         const gs = this.gs, mm = gs.matchManager;
         const foul = this.foulChoice();
-        if (!gs.canShoot && !foul){
+        const breakChoice = !foul && this.breakChoice();
+        if (!gs.canShoot && !foul && !breakChoice){
             gs.ui.log(mm.active && mm.turn === 'ai'
                 ? 'Coach: wait until the AI has finished its shot'
                 : 'Coach: wait for the table to settle');
@@ -66,6 +78,12 @@ class CoachPanel {
         }
 
         gs.ballSetup.closeTemplates(); // the two drawers share a slot
+
+        // Snooker: the lag is won and the player chooses who breaks off.
+        if (breakChoice){
+            this.showText(...BREAK_CHOICE);
+            return;
+        }
 
         // A lag has no target ball; only pace matters.
         if (mm.active && mm.phase === 'lag'){
@@ -116,6 +134,15 @@ class CoachPanel {
         if (!p || p.chooser !== 'player') return null;
         const v = sm.lastVerdict || {};
         return { options: p.options, freeBall: p.freeBall, inHand: p.inHand, penalty: v.penalty || 4 };
+    }
+
+    /** Snooker: the player won the lag and is choosing who breaks off
+        (SnookerMatch.afterLag's dialog, the only choice with no foul
+        pending). */
+    breakChoice(){
+        const gs = this.gs, mm = gs.matchManager;
+        const sm = mm.active ? mm.snooker : null;
+        return !!sm && gs.state === 'deciding' && !sm.rules.pending;
     }
 
     /** The advice context (GameState.adviceContext), on the snooker table

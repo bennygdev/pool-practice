@@ -3,8 +3,8 @@ import { Table } from '../physics/Table.js';
 import { MAX_IMPULSE, MAX_TIP, RAIL_X, RAIL_Z } from '../physics/tuning.js';
 import { squirtAngle, strike, ballCollision } from '../physics/Cloth.js';
 import { traceToBall } from '../physics/ClothPath.js';
-import { simulateShot } from '../physics/ShadowSim.js';
-import { COLOURS, YELLOW, BLUE, PINK, BLACK, SPOTS, BAULK_X, isRed, isColour, valueOf }
+import { simulateShot, ShotRun } from '../physics/ShadowSim.js';
+import { COLOURS, YELLOW, BLUE, PINK, BLACK, SPOTS, BAULK_X, inD, isRed, isColour, valueOf }
     from '../match/SnookerSpec.js';
 import { respotColours, isSnookered as snookeredOn, effectiveSnookeringBalls } from '../match/SnookerRules.js';
 import { leaveValue } from './ShotOdds.js';
@@ -170,10 +170,20 @@ export function snookeringBall(game, onIds, moved){
 // with a top player's 11 of 12.
 const BREAK_OFF = { z: 0.2, behind: 0.03, thin: 0.88, power: 0.55, side: 0.3 };
 
-/** Is this the break-off: the snooker table, the cue ball in hand
-    (`inHand`) and all fifteen reds still packed in their triangle? */
+/** Is this the break-off: the snooker table, all fifteen reds still packed
+    in their triangle, and the cue ball in hand (`inHand`)? A cue ball
+    already placed in the D counts too while every colour is still on its
+    spot (a full rack laid out, as the break-off drill does). */
 export function isBreakOff(game, inHand){
-    if (!game.onSnooker || !inHand) return false;
+    if (!game.onSnooker) return false;
+    if (!inHand){
+        const cue = game.cueball, p = cue.mesh.position;
+        if (!cue.onTable || cue.fallen || !inD(p.x, p.z, 1e-6)) return false;
+        // On its spot to a millimetre: a colour that has been played is off it.
+        const onSpot = id => game.balls.some(b => b.id === id && b.onTable && !b.fallen
+            && Math.hypot(b.mesh.position.x - SPOTS[id].x, b.mesh.position.z - SPOTS[id].z) < 1e-3);
+        if (!COLOURS.every(onSpot)) return false;
+    }
     const reds = game.balls.filter(b => isRed(b.id) && b.onTable && !b.fallen);
     if (reds.length < 15) return false;
     let cx = 0, cz = 0;
@@ -212,44 +222,76 @@ export function breakOffPlan(game, { simulate = true } = {}){
     return { ...plan, rest: result ? result.rest : null, legal: result ? result.legal : null };
 }
 
-/** Stepped work for the coach (one step, the break-off's physics run), as
-    the other searches are: step() until done, then `best` is the full
-    breakOffPlan. */
+// The break-off's physics run takes a good part of a second on the full
+// table, so the coach plays it a slice of about this many ms a frame.
+const SLICE_MS = 20;
+
+/** Stepped work for the coach (the break-off's physics run, a slice a
+    frame), as the other searches are: step() until done, then `best` is
+    the full breakOffPlan. The slices give exactly the one-go run's answer
+    (ShadowSim.ShotRun). */
 export class BreakOffCheck {
     constructor(game){
         this.game = game;
         this.done = false;
         this.best = null;
+        this.plan = null;
+        this.run = null;
     }
 
     step(){
         if (this.done) return false;
-        this.best = breakOffPlan(this.game);
+        const game = this.game;
+        if (!this.plan){
+            this.plan = breakOffStroke(game);
+            if (breakOffMemo.key === this.plan.key) return this.finish(breakOffMemo.result);
+            this.run = new ShotRun(game, breakOffShot(this.plan), { coarse: false });
+        }
+        const over = withCueAt(game, this.plan.spot, () => this.run.advance(SLICE_MS));
+        if (over) this.finish(remember(this.plan, this.run.result));
+        return !this.done;
+    }
+
+    finish(result){
+        this.best = { ...this.plan, rest: result.rest, legal: result.legal };
         this.done = true;
         return false;
     }
 }
 
-/** Play the break-off `plan` through the game's own physics from its spot,
-    with the cue ball put there for the run and back after it, and remember
-    where it finished. */
-function playBreakOff(game, plan){
+/** The stroke simulateShot plays for the break-off `plan`. */
+function breakOffShot(plan){
+    return { dir: plan.dir, impulse: plan.power * MAX_IMPULSE, spin: { x: plan.x, y: 0 }, elev: 0 };
+}
+
+/** Run `fn` with the cue ball on `spot`, then put it back. */
+function withCueAt(game, spot, fn){
     const cue = game.cueball, R = Ball.RADIUS;
     const body = cue.rigidBody.position, saved = body.clone();
     const mesh = cue.mesh.position.clone();
-    body.set(plan.spot.x, R, plan.spot.z);
-    cue.mesh.position.set(plan.spot.x, R, plan.spot.z);
-    let sim;
-    try {
-        sim = simulateShot(game, { dir: plan.dir, impulse: plan.power * MAX_IMPULSE, spin: { x: plan.x, y: 0 }, elev: 0 },
-                           { coarse: false });
-    } finally {
+    body.set(spot.x, R, spot.z);
+    cue.mesh.position.set(spot.x, R, spot.z);
+    try { return fn(); }
+    finally {
         body.copy(saved);
         cue.mesh.position.copy(mesh);
     }
+}
+
+/** Where the break-off `plan`'s run (`sim`) left the cue ball and whether
+    it was legal, remembered for the layout. */
+function remember(plan, sim){
     const result = { rest: sim.cueRest, legal: !sim.scratch && isRed(sim.firstContact) && sim.potted.every(isRed) };
     breakOffMemo = { key: plan.key, result };
     return result;
+}
+
+/** Play the break-off `plan` through the game's own physics from its spot
+    in one go, with the cue ball put there for the run and back after it,
+    and remember where it finished. */
+function playBreakOff(game, plan){
+    const sim = withCueAt(game, plan.spot, () => simulateShot(game, breakOffShot(plan), { coarse: false }));
+    return remember(plan, sim);
 }
 
 /** The break-off stroke itself, no physics run (see breakOffPlan). */

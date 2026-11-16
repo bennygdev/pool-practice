@@ -217,8 +217,11 @@ class ShotAdvisor {
     }
 
     /** Spray: hit a legal ball as hard as possible. Only balls the cue can
-        reach first count, unless `requireClear` is off (the last resort). */
-    planSpray(targets, requireClear = true){
+        reach first count, unless `requireClear` is off (the last resort).
+        With `throughLegal` (snooker, where every red is on at once) a
+        legal ball in the way is a legal first hit too, and the spray is
+        aimed at whichever legal ball the line meets first. */
+    planSpray(targets, requireClear = true, throughLegal = false){
         const assist = this.assist;
         const cue = this.game.cueball;
         const Q = { x: cue.mesh.position.x, z: cue.mesh.position.z };
@@ -229,14 +232,22 @@ class ShotAdvisor {
             const dz = b.mesh.position.z - Q.z;
             const d = Math.hypot(dx, dz);
             if (d < D + 0.01) return true; // frozen to the cue ball
-            return !assist.sweepBlocked(Q, { x: dx / d, z: dz / d }, d - D, [cue, b]);
+            return !assist.sweepBlocked(Q, { x: dx / d, z: dz / d }, d - D, throughLegal ? [cue, ...targets] : [cue, b]);
         });
         if (!live.length) return null;
-        const ball = live[(Math.random() * live.length) | 0];
+        let ball = live[(Math.random() * live.length) | 0];
         const dx = ball.mesh.position.x - Q.x;
         const dz = ball.mesh.position.z - Q.z;
         const d = Math.hypot(dx, dz) || 1;
         const dir = { x: dx / d, z: dz / d };
+        if (throughLegal && requireClear){
+            const first = cue.sweepFirst(dir.x, dir.z);
+            if (first && targets.includes(first.ball)) ball = first.ball;
+            if (first) return {
+                kind: 'spray', ball, clear: true, dir, impulse: MAX_IMPULSE, errMult: 1,
+                cuePath: [Q, { x: Q.x + dir.x * first.t, z: Q.z + dir.z * first.t }],
+            };
+        }
         return {
             kind: 'spray', ball, clear: requireClear, dir,
             impulse: MAX_IMPULSE, errMult: 1,

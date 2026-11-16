@@ -106,6 +106,7 @@ class SnookerMatch {
         this.over = false;
         this.frameNo++;
         this.hud.closeAsk();
+        gs.coachPanel.hide();   // its advice was for the choice or the last frame
         gs.ui.hideMessage();
         mm.ai.cancel();
         mm.phase = 'play';
@@ -164,10 +165,17 @@ class SnookerMatch {
         this.startFrame(this.rules.nextBreaker());
     }
 
-    /** The player concedes (allowed once someone needs snookers, Section 4
-        rule 2(b)); the AI accepts. */
+    /** May the player concede now? The rules allow it once someone needs
+        snookers (Section 4 rule 2(b)); the button is offered only when the
+        player is behind, so a mis-tap can't throw away a frame they lead
+        (ahead with only the black left, they can claim it instead). */
+    playerMayConcede(table = this.match.tableView()){
+        return this.rules.mayConcede(table) && this.rules.scores.player < this.rules.scores.ai;
+    }
+
+    /** The player concedes (playerMayConcede); the AI accepts. */
     playerConcede(){
-        if (!this.playerMayAct() || !this.rules.mayConcede(this.match.tableView())) return;
+        if (!this.playerMayAct() || !this.playerMayConcede()) return;
         const end = this.rules.concede('player');
         this.ui.log('You concede the frame');
         this.endFrame(end.winner, `${end.detail} ${this.rules.scoreLine()}`);
@@ -439,6 +447,7 @@ class SnookerMatch {
         asked, the cue ball in hand in the D if it went in. */
     afterFoul(choice){
         const mm = this.match, game = this.game;
+        this.gs.coachPanel.hide();  // its advice was for the choice, now made
         const r = this.rules.afterFoul(choice, mm.tableView());
         for (const line of r.log) this.ui.log(line);
         if (r.replace){
@@ -547,7 +556,7 @@ class SnookerMatch {
             snookers: { player: rules.snookersRequired('player', table), ai: rules.snookersRequired('ai', table) },
             missWarning: h.missWarning, reSpottedBlack: h.reSpottedBlack,
             claim: myTurn && rules.mayClaim('player'),
-            concede: myTurn && rules.mayConcede(table),
+            concede: myTurn && this.playerMayConcede(table),
         });
     }
 }

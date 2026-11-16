@@ -119,15 +119,29 @@ export function advise(advisor, ctx){
     // No pot: a safety beats an escape whenever there is one.
     if (safety) return describeSafety(safety, null, snk);
 
-    if (canBeSnookered(matchPlay, rules) && targets.every(b => isSnookered(advisor.game, b))){
+    // Snooker: balls on never obstruct (def. 17), so a red hidden only by
+    // other reds is no snooker; only the rules' test on every ball on
+    // counts, with the cue ball where the advice sees it.
+    const hidden = snk
+        ? leavesSnookered(advisor.game, targets.map(b => b.id), { 0: cueSpot(advisor.game) })
+        : targets.every(b => isSnookered(advisor.game, b));
+    if (canBeSnookered(matchPlay, rules) && hidden){
         return { kind: 'escape', targets,
                  headline: `Snookered${dash(!!snk)} working out the way out…`,
                  detail: '' };
     }
 
-    const spray = advisor.planSpray(targets);
+    // Snooker: a ball on in the way of another is a legal first hit too.
+    const spray = advisor.planSpray(targets, true, !!snk);
     if (spray) return describeSpray(spray, false);
     return lastResort(advisor, targets);
+}
+
+/** The cue ball's spot as the advice reads the table (its mesh, which the
+    coach moves onto the D for a cue ball in hand). */
+function cueSpot(game){
+    const p = game.cueball.mesh.position;
+    return { x: p.x, z: p.z };
 }
 
 /** The snooker turn as the rules see it (ctx.snookerState, with what is

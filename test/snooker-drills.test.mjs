@@ -47,6 +47,10 @@ test('the drills that start from the D put the cue ball in it', () => {
     }
 });
 
+test('the break-off starts with the cue ball in hand, as a frame does', () => {
+    assert.equal(SNOOKER_TEMPLATES.find(d => d.id === 'snooker-break-off').inHand, true);
+});
+
 test('the line-up and the break-off have all 15 reds and the six colours', () => {
     for (const id of ['snooker-line-up', 'snooker-break-off']) {
         const ids = SNOOKER_TEMPLATES.find(d => d.id === id).balls.map(b => b.id).sort((a, b) => a - b);

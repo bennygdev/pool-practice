@@ -206,12 +206,15 @@ export const SNOOKER_TEMPLATES = [
         // 2 in from the brown (Pro Snooker Blog, "how to break off"), here
         // on the yellow side, hitting the end red of the pack with right-hand
         // side so the cue ball runs off the top and side cushions to baulk.
+        // The cue ball starts there in hand, as at a frame's start, so it
+        // can be moved anywhere in the D.
         id: 'snooker-break-off',
         name: 'Break-off',
-        desc: 'A full rack, the cue ball in the D just to the yellow side of the brown.',
+        desc: 'A full rack, the cue ball in hand in the D just to the yellow side of the brown.',
         goal: 'Goal: clip the end red of the pack thinly with right side and bring the cue ball back ' +
               'to baulk, near the bottom cushion.',
         cue: { x: BAULK_X, z: SNOOKER.ballRadius * 2 + 0.051 },
+        inHand: true,
         balls: (() => {
             const { spots, ids } = snookerRack();
             return ids.map((id, i) => ({ id, x: spots[i].x, z: spots[i].z }));

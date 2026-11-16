@@ -4,10 +4,13 @@ import { ThinkAhead } from '../assist/ThinkAhead.js';
 import { LEAVE_JUDGE } from '../assist/ShotOdds.js';
 import { tipLabel, escapeRoute, timesInTen } from '../assist/CoachAdvice.js';
 import { ballName } from '../match/SnookerSpec.js';
-import { leavesSnookered } from '../assist/SnookerCoach.js';
+import { leavesSnookered, isBreakOff, breakOffPlan } from '../assist/SnookerCoach.js';
 
 // Snooker A key: the aimed ball's likeliest pots planned for position.
 const SNOOKER_SHOTS = 3;
+// The break-off's line starts on its spot in the D: a cue ball within 5 mm
+// of it counts as there.
+const BREAK_SPOT_TOL = 0.005;
 /** The separator pool log lines use (an em dash) and the snooker ones' colon. */
 const dash = snooker => snooker ? ':' : ' —';
 
@@ -16,9 +19,10 @@ const dash = snooker => snooker ? ':' : ' —';
  * snapped onto it and its line drawn; in 9-ball it also searches for the
  * tip and pace that leave the next ball, and on the snooker table it plans
  * the pot with position on the next ball on (ThinkAhead: after a red, the
- * colour by its points and the red it leaves). When the ball you must hit
- * is snookered (a match, or practice 9-ball or snooker), A finds the way
- * out instead. G: the ghost ball for the pot being lined up.
+ * colour by its points and the red it leaves), and at the break-off it sets
+ * up the coach's break-off. When the ball you must hit is snookered (a
+ * match, or practice 9-ball or snooker), A finds the way out instead. G:
+ * the ghost ball for the pot being lined up.
  */
 class AimHelp {
     constructor(gameState){
@@ -52,6 +56,16 @@ class AimHelp {
     recommend(){
         const gs = this.gs;
         if (!gs.canShoot) return;
+        const snooker = gs.game.onSnooker;
+        // The snooker break-off is no pot: A sets up the coach's break-off,
+        // whatever ball is aimed at.
+        if (snooker){
+            const s = gs.coachPanel.context().snookerState;
+            if (s && isBreakOff(gs.game, s.inHand)){
+                this.breakOff(s.inHand);
+                return;
+            }
+        }
         const ball = gs.aim.aimedBall();
         if (!ball) return;
 
@@ -59,7 +73,6 @@ class AimHelp {
         // position from the base pace.
         const rules = gs.matchManager.active ? gs.matchManager.rules : gs.rules;
         const nine = !!rules && rules.id === '9ball';
-        const snooker = gs.game.onSnooker;
         const targets = snooker ? gs.adviceContext().targets : null;
         if (snooker && !targets.includes(ball)){
             gs.ui.log(`The ${ballName(ball.id)} is not on: aim at a ball you may hit first`);
@@ -93,6 +106,34 @@ class AimHelp {
         gs.aim.along(Math.atan2(-shot.aimDir.x, -shot.aimDir.z));
         gs.ui.strengthBar.hint = shot.power;
         gs.ui.log(`${shot.label} — cut ${shot.cutDeg}°, power ~${Math.round(shot.power * 100)}%`);
+    }
+
+    /** Snooker break-off (SnookerCoach.breakOffPlan, the coach's): its spot
+        in the D marked green and the cue ball's route drawn, the cue ball
+        put on that spot when it is in hand (`inHand`), then the aim, side
+        and pace. A cue ball not in hand stays put, and away from the spot
+        the log says to move it there first. */
+    breakOff(inHand){
+        const gs = this.gs, game = gs.game, cue = game.cueball;
+        const plan = breakOffPlan(game, { simulate: false });
+        gs.shotLines.drawAdvice({ cuePath: plan.route, ghost: plan.contact });
+        gs.shotLines.addZone(plan.spot, 0x00ff88, 0.05, 0.3);
+        gs.shotLines.group.visible = true;
+        const p = cue.mesh.position;
+        if (Math.hypot(p.x - plan.spot.x, p.z - plan.spot.z) > BREAK_SPOT_TOL){
+            if (!inHand){
+                gs.ui.log('Break-off: it is played from the green ring in the D. Move the cue ball there ' +
+                          'with Place Ball (P), then press A again');
+                return;
+            }
+            cue.placeAt(plan.spot.x, plan.spot.z);
+            if (!gs.matchManager.active) gs.lesson.recapture();
+        }
+        gs.aim.along(Math.atan2(-plan.dir.x, -plan.dir.z));
+        gs.spinControl.setSpin(plan.x, 0);
+        gs.ui.strengthBar.hint = plan.power;
+        gs.ui.log(`Break-off: clip the outside of the end red, ${tipLabel(plan.x, 0, true)}, ` +
+                  `power ~${Math.round(plan.power * 100)}%, back to baulk`);
     }
 
     /** Start the 9-ball search; a repeat press while it runs is ignored. */

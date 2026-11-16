@@ -1,8 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { useTable } from '../js/physics/tuning.js';
-import { REDS, COLOURS, YELLOW, GREEN, BROWN, BLUE, PINK, BLACK, SPOTS } from '../js/match/SnookerSpec.js';
-import { comesBack, snookerNext, respotPoint, potWorth, freeBallOn, POINTS_PER_BALL }
+import { REDS, COLOURS, YELLOW, GREEN, BROWN, BLUE, PINK, BLACK, SPOTS, BAULK_X, snookerRack }
+    from '../js/match/SnookerSpec.js';
+import { comesBack, snookerNext, respotPoint, potWorth, freeBallOn, isBreakOff, POINTS_PER_BALL }
     from '../js/assist/SnookerCoach.js';
 import { snookerPotsLegal } from '../js/assist/EscapeSearch.js';
 import { ThinkAhead } from '../js/assist/ThinkAhead.js';
@@ -75,6 +76,23 @@ test('a free ball is worth the ball on', () => {
     assert.equal(worth(BLACK, false), 0.8 * 7 / POINTS_PER_BALL);   // later in the plan: its own points
     assert.deepEqual(freeBallOn({ snookerState: { freeBall: true, onIds: [1, 2] } }), [1, 2]);
     assert.equal(freeBallOn({ snookerState: { freeBall: false, onIds: [1, 2] } }), null);
+});
+
+test('the break-off: a full rack with the cue ball in hand, or placed in the D', () => {
+    const { spots, ids: rackIds } = snookerRack();
+    const rack = (cue, moved = {}) => {
+        const balls = [{ id: 0, onTable: true, fallen: false, mesh: { position: { ...cue } } }];
+        rackIds.forEach((id, i) => balls.push({ id, onTable: true, fallen: false,
+                                                mesh: { position: { ...(moved[id] || spots[i]) } } }));
+        return { balls, cueball: balls[0], onSnooker: true };
+    };
+    const inD = { x: BAULK_X - 0.05, z: 0.12 };
+    assert.equal(isBreakOff(rack(inD), true), true);
+    assert.equal(isBreakOff(rack(inD), false), true);                       // placed, not in hand
+    assert.equal(isBreakOff(rack({ x: BAULK_X + 0.3, z: 0.1 }), false), false); // outside the D
+    assert.equal(isBreakOff(rack(inD, { [PINK]: { x: SPOTS[PINK].x - 0.1, z: 0 } }), false), false);
+    assert.equal(isBreakOff(rack(inD, { 1: { x: 0, z: 0.5 } }), true), false);  // a red out of the pack
+    assert.equal(isBreakOff({ ...rack(inD), onSnooker: false }, true), false);
 });
 
 test('which balls may drop in a snooker stroke', () => {

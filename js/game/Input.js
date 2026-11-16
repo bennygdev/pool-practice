@@ -160,7 +160,12 @@ class Input {
             else gs.freeCam.onKeyDown(e);
             return;
         }
-        if (gs.state !== 'playing') return;
+        if (gs.state !== 'playing'){
+            // While a snooker choice is up (after a foul, or who breaks off)
+            // the coach still answers, as its button does.
+            if (e.code === 'KeyK' && gs.state === 'deciding') gs.coachPanel.toggle();
+            return;
+        }
 
         switch (e.code){
             case 'Space':
