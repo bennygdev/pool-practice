@@ -2,10 +2,11 @@
 
 ![A match against the computer on the blue Billiards table](docs/screenshot.png)
 
-A 3D pool game for practising on your own or playing against the computer.
-It runs in the browser on desktop, tablet and phone. Aiming aids and a coach
-help you learn the angles, and the ball physics is built on real-table
-measurements, so what you practise here carries over to a real table.
+A 3D pool and snooker game for practising on your own or playing against
+the computer. It runs in the browser on desktop, tablet and phone. Aiming
+aids and a coach help you learn the angles, and the ball physics is built on
+real-table measurements, so what you practise here carries over to a real
+table.
 
 **Play it at https://pool.outerpixel.com**
 
@@ -14,8 +15,15 @@ measurements, so what you practise here carries over to a real table.
   ball drawer, or start from one of 8 practice templates (straight pots, cut
   angles, long pots, rail cuts, banks, safeties and more). Lesson mode puts
   the balls back after a miss so you can try the same shot again.
-- **Play the computer**: 8-ball or 9-ball at four levels, from beginner to
-  pro, with an optional lag for the break and ball in hand after fouls.
+- **Snooker practice**: on the snooker table, rack up and play with the
+  snooker rules (red, then a colour that comes back on its spot, then a red
+  again), or start from one of 6 drills: the line-up, clearing the colours,
+  long pots, the long blue, the black off its spot and the break-off.
+- **Play the computer**: 8-ball, 9-ball or snooker at four levels, from
+  beginner to pro, with an optional lag for the break and ball in hand after
+  fouls. Snooker matches are best of 1, 3 or 5 frames under the official
+  rules, with a scoreboard, free balls, foul and a miss, and the re-spotted
+  black.
 - **Aiming aids**: shot suggestion, ghost ball, parallel aim and aim lines.
   When you are snookered in a match or in 9-ball practice, the suggestion
   finds the way out off one, two or three cushions.
@@ -25,8 +33,10 @@ measurements, so what you practise here carries over to a real table.
   player. It thinks three balls ahead, like a good player: it shows where to
   strike the cue ball on a small spin pad (draw, stop, follow, side), says
   why that tip beats the plain one, marks where the cue ball should stop,
-  and gives the order for the next balls. Advice only, it never moves your
-  aim or your spin.
+  and gives the order for the next balls. On the snooker table it plans red,
+  colour, red, picks the colour by its points and the position it leaves,
+  and advises the break-off, safeties, escapes and what to choose after a
+  foul. Advice only, it never moves your aim or your spin.
 - **Cue control**: spin pad, a cue stick you pull back and push through,
   cue elevation, a fine-touch mode for soft shots and a timed break meter.
   The stick only lifts as far as it needs to clear a rail or a ball, so it
@@ -35,10 +45,13 @@ measurements, so what you practise here carries over to a real table.
   the spin, so draw, follow, side, squirt and swerve behave as they do on a
   real table, along with throw, cushion rebounds and a break that spreads
   the pack the way a real one does.
-- **Two tables**: Heyball (rounded snooker-style pockets) and Billiards
+- **Three tables**: Heyball (rounded snooker-style pockets) and Billiards
   (straight-cut WPA pockets), both with the standard 9 ft playing area of
-  2.54 x 1.27 m. The physics and the table you see share one set of
-  measurements, so the ball meets the pocket you see.
+  2.54 x 1.27 m, and a full-size snooker table: 3.569 x 1.778 m, 52.5 mm
+  balls, rounded pockets, the baulk line, the D and the six spots, with
+  snooker cloth and cushion numbers measured on a real snooker table. The
+  physics and the table you see share one set of measurements, so the ball
+  meets the pocket you see.
 - **Free camera**: fly anywhere around the table, even while the computer
   is down on its shot.
 
@@ -93,6 +106,18 @@ as 8-ball, plus no ball reaching a cushion after contact; the other player
 gets ball in hand, and the 9 goes back on its spot if it went down. These
 are the WPA rules without the push-out and the three-foul rule.
 
+**Snooker.** The WPBSA rules. A lag decides who breaks first, then the
+players take turns breaking each frame, from the D. Pot a red (1 point),
+then any colour (yellow 2, green 3, brown 4, blue 5, pink 6, black 7), which
+comes back on its spot, then a red again. The colour you aim at is the one
+you nominate. When the reds are gone, the colours go down in order, yellow
+to black. A foul gives the other player at least 4 points (more if the
+ball involved is worth more) and the choice to play on or make you play
+again; if you could have hit the ball on and didn't, it is a foul and a
+miss, and they can also have every ball put back. A foul that leaves the
+other player snookered gives them a free ball. With only the black left,
+the first pot or foul ends the frame; a tie means a re-spotted black.
+
 ### Computer levels
 | Level | Plays like |
 | --- | --- |
@@ -100,6 +125,13 @@ are the WPA rules without the push-out and the three-foul rule.
 | Medium | someone who has played for a few months to a year |
 | Hard | an experienced player, 2 to 5 years in |
 | Pro | a top player: near-perfect aim, strong position and safety play |
+
+In snooker the levels are tuned to how often real players pot the balls
+they go for: about 30% for easy, 50% for medium, 70% for hard and 90% for
+pro, the rate top professionals manage in the Masters and the World
+Championship. The pro breaks off back to baulk, plans the next balls, plays
+safe when the pot isn't on, lays snookers when it needs them, and concedes
+a frame it can't win.
 
 ## Running it yourself
 There is nothing to install or build. Serve the project folder with any
@@ -118,10 +150,12 @@ tells the browser not to cache files, so every reload picks up your edits.
 
 ## Tests
 ```bash
-node --test test/rules.test.mjs
+node --test test/*.test.mjs
 ```
 
-Checks the 8-ball and 9-ball rules and the rack layouts.
+Checks the 8-ball, 9-ball and snooker rules, the rack layouts, the snooker
+table's sizes and pockets, the snooker physics numbers, the snooker drills,
+how a snooker stroke is read, and the snooker coach's planning helpers.
 
 ## Layout
 | Folder | Contents |
@@ -129,9 +163,9 @@ Checks the 8-ball and 9-ball rules and the rack layouts.
 | `js/game` | game loop, state, input, cameras, aiming, the A and G keys, ball setup, lesson mode |
 | `js/scene` | the table as you see it: lamps, table model, playing surfaces, potted balls in the pockets |
 | `js/physics` | balls, cue strike and spin, cue reach (what the stick can hit past rails and balls), cloth, ball-on-ball and cushion models, pockets, table, shadow simulation, tuning constants |
-| `js/assist` | aim assist, bank shots, shot lines, shot advisor, coach advice, thinking ahead (the coach's plan for the next balls), position search, snooker escape, shot odds (pot chances for the AI and the A key), ghost ball, parallel aim |
-| `js/match` | match flow, the lag, rules, AI levels, AI strategy, AI player |
-| `js/ui` | HUD, match panels, coach panel, power bar, spin pad, cue stick, free camera, templates |
+| `js/assist` | aim assist, bank shots, shot lines, shot advisor, coach advice, thinking ahead (the coach's plan for the next balls), position search, snooker escape, shot odds (pot chances for the AI and the A key), the snooker coach's helpers, ghost ball, parallel aim |
+| `js/match` | match flow, the lag, rules (8-ball, 9-ball and snooker), the snooker table data, a snooker match and how its strokes are read, AI levels, AI strategy, AI player |
+| `js/ui` | HUD, match panels, snooker scoreboard, coach panel, power bar, spin pad, cue stick, free camera, templates |
 | `js/audio` | sound |
 | `libs` | three.js r137, cannon-es |
 | `assets` | table model, ball textures, environment map, sounds, icons |
@@ -146,6 +180,11 @@ measurements:
 - Han (2005) for how balls rebound off the cushions
 - Marlow's measurements for the friction between two balls
 - WPA rules and equipment specs for the pockets, cushions, rack and the lag
+- the WPBSA Official Rules of Snooker for the snooker table, balls and rules
+- Collingwood (2022, Lancaster University) for how often professionals pot,
+  play safe and score, which the snooker computer levels are tuned to
+- Mathavan, Jackson and Parkin (2009, 2010), who measured snooker balls on
+  a snooker table by high-speed camera, for the snooker cloth and cushions
 
 ## Privacy
 The live site at pool.outerpixel.com sends a small usage ping to the
