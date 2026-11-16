@@ -128,9 +128,12 @@ class Lag {
         }
     }
 
-    /** The player's stroke releases the AI's. */
+    /** The player's stroke releases the AI's. One stroke each: the lag is
+        a shot in play until it is judged, so the player can't strike their
+        ball again while the AI's is still rolling. */
     onShotFired(){
         this.fired = true;
+        this.match.shotActive = true;
         this.settleDelay = 0.6;
         this.match.ai.releaseLag();
         this.ui.hide('placeBallBtn');
@@ -186,6 +189,7 @@ class Lag {
 
     resolve(){
         this.fired = false;
+        this.match.shotActive = false;
         const P = this.judge('player');
         const A = this.judge('ai');
 
