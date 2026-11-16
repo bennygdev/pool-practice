@@ -1,6 +1,6 @@
 import { Ball } from '../physics/Ball.js';
 import { MAX_IMPULSE } from '../physics/tuning.js';
-import { simulateShot, withResult } from '../physics/ShadowSim.js';
+import { withResult, SearchSims } from '../physics/ShadowSim.js';
 import { strengthFor } from '../physics/ClothPath.js';
 import { playableStroke, strokeComfort } from '../physics/CueReach.js';
 import { leaveValue } from './ShotOdds.js';
@@ -54,8 +54,9 @@ const MISS_SCORE = -0.3;
  * the best few, then the finalists re-run a tenth softer and harder. A
  * candidate whose object ball misses gets one aim correction from its
  * simulated departure (the object ball swings d/2R times as far as the cue
- * line); a correction that pots is reused at the same pace and side. One
- * simulation per step(), so the game keeps rendering.
+ * line); a correction that pots is reused at the same pace and side. Each
+ * step() plays its simulations for a few milliseconds (SearchSims), so the
+ * game keeps rendering.
  */
 class PositionSearch {
     /** `userElev` is the elevation the stick is raised to (the AI never
@@ -90,6 +91,7 @@ class PositionSearch {
         this.phase = 'centre';
         this.done = false;
         this.best = null;
+        this.sims = new SearchSims(game);
         // Aim that potted at a given pace and side, keyed `${power}|${x}`.
         this.aimFix = new Map();
 
@@ -125,9 +127,17 @@ class PositionSearch {
     static get FULL(){ return FULL; }
     static get QUICK(){ return QUICK; }
 
-    /** Simulate one candidate. Returns true while there is more to do. */
+    /** One frame's work on the candidates. Returns true while there is
+        more to do. */
     step(){
         if (this.done) return false;
+        return this.sims.step(() => this.nextWork());
+    }
+
+    /** The next piece of work: on to the next phase, a candidate's
+        simulation (its result read by `ran`), or the answer. False once
+        the search is over. */
+    nextWork(){
         const max = this.profile.maxSims;
         const c = this.queue.shift();
         if (!c || this.simulated >= max){
@@ -156,11 +166,15 @@ class PositionSearch {
         // The stroke along this aim (a corrected aim can move the stick).
         const st = this.stroke(c.aimDir, c.x, c.y);
         c.x = st.x; c.y = st.y; c.elev = st.elev;
-        const r = simulateShot(this.game, {
-            dir: c.aimDir, impulse: c.power * MAX_IMPULSE, spin: { x: c.x, y: c.y }, elev: c.elev },
-            this.profile.sim || {});
-        this.simulated++;
+        this.sims.play({ dir: c.aimDir, impulse: c.power * MAX_IMPULSE, spin: { x: c.x, y: c.y }, elev: c.elev },
+                       this.profile.sim || {}, r => this.ran(c, key, r));
+        return true;
+    }
 
+    /** Candidate `c`'s simulation `r` is in (`key` its pace and side): log
+        it, queue an aim correction for a near miss, score a pot. */
+    ran(c, key, r){
+        this.simulated++;
         const potted = this.pottedInPocket(r);
         this.tried.push({ x: c.x, y: c.y, power: c.power, pi: c.pi, potted, scratch: r.scratch,
                           scratchAt: r.scratch ? r.dropAt.get(0) || null : null, rest: r.cueRest });
@@ -168,7 +182,7 @@ class PositionSearch {
             const fix = this.correction(r);
             if (fix){
                 this.queue.unshift({ ...c, aimDir: fix, corrected: true });
-                return true;
+                return;
             }
         }
         if (!potted && c.corrected && !this.aimFix.has(key)){
@@ -181,7 +195,6 @@ class PositionSearch {
             const scored = this.score(c, r);
             this.results.push({ ...c, ...scored, rest: r.cueRest });
         }
-        return true;
     }
 
     /** The shot's ball went down in the pocket the shot is for. */
@@ -300,17 +313,17 @@ class PositionSearch {
         tenth out. A miss, scratch or snooker scores MISS_SCORE. */
     stepRobust(c){
         const f = c.of;
-        const r = simulateShot(this.game, {
-            dir: f.aimDir, impulse: c.power * MAX_IMPULSE, spin: { x: f.x, y: f.y }, elev: f.elev },
-            this.profile.sim || {});
-        this.simulated++;
-        const potted = this.pottedInPocket(r) && !r.scratch;
-        let leave = MISS_SCORE;
-        if (potted){
-            const left = this.next.length ? withResult(this.game, r, () => this.leave(r, f)) : null;
-            leave = left && left.reply ? left.worth : (this.next.length ? MISS_SCORE : 0);
-        }
-        f[c.side] = leave;
+        this.sims.play({ dir: f.aimDir, impulse: c.power * MAX_IMPULSE, spin: { x: f.x, y: f.y }, elev: f.elev },
+                       this.profile.sim || {}, r => {
+            this.simulated++;
+            const potted = this.pottedInPocket(r) && !r.scratch;
+            let leave = MISS_SCORE;
+            if (potted){
+                const left = this.next.length ? withResult(this.game, r, () => this.leave(r, f)) : null;
+                leave = left && left.reply ? left.worth : (this.next.length ? MISS_SCORE : 0);
+            }
+            f[c.side] = leave;
+        });
         return true;
     }
 

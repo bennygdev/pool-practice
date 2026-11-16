@@ -7,7 +7,7 @@ import { rest } from './ClothPath.js';
  * where everything finishes, then restore the table. Sound, pocketing and the
  * referee are muted meanwhile through `game.simEvents`, which collects the
  * events instead. A run takes up to ~0.1 s, so ShotRun can play one a slice
- * at a time.
+ * at a time and SearchSims spreads a search's runs across frames.
  */
 
 /** The real table, to put back exactly after a shadow simulation: all the
@@ -200,6 +200,50 @@ export class ShotRun {
         result.cueRest = restOf(cue);
         for (const b of game.balls){
             if (b.id > 0 && !b.fallen) result.objRest.set(b.id, restOf(b));
+        }
+    }
+}
+
+// How long one step() of a search plays its simulations (ms): most of a
+// frame at 60 frames a second, so the game keeps drawing at full rate while
+// the AI, the coach or the A key thinks.
+export const SEARCH_STEP_MS = 12;
+
+/**
+ * The simulations of a search that works one step() a frame (PositionSearch,
+ * EscapeSearch). Each step plays for about SEARCH_STEP_MS: the simulation in
+ * hand carries on (a ShotRun, paused part-way when the time is up, so a long
+ * shot never holds a frame up), and while time is left the search starts its
+ * next piece of work. Every simulation's result is the one simulateShot
+ * gives, and they come in the same order; only how they spread over the
+ * frames changes.
+ */
+export class SearchSims {
+    constructor(game){
+        this.game = game;
+        this.run = null;    // the simulation in hand
+        this.then = null;   // what to do with its result
+    }
+
+    /** Simulate `shot` (as simulateShot takes it, with its `opts`), then hand
+        the result to `then`. */
+    play(shot, opts, then){
+        this.run = new ShotRun(this.game, shot, opts);
+        this.then = then;
+    }
+
+    /** One step of a search whose next piece of work is `next()`, which
+        returns false once the search is over. True while there is more. */
+    step(next){
+        const until = performance.now() + SEARCH_STEP_MS;
+        for (;;){
+            if (this.run){
+                if (!this.run.advance(Math.max(1, until - performance.now()))) return true;
+                const { run, then } = this;
+                this.run = this.then = null;
+                then(run.result);
+            } else if (!next()) return false;
+            if (performance.now() >= until) return true;
         }
     }
 }

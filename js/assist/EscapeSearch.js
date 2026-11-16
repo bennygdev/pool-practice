@@ -4,7 +4,7 @@ import { MAX_IMPULSE, onTableChange } from '../physics/tuning.js';
 import { strike, ballCollision } from '../physics/Cloth.js';
 import { traceToBall, rest } from '../physics/ClothPath.js';
 import { playableStroke } from '../physics/CueReach.js';
-import { simulateShot, withResult } from '../physics/ShadowSim.js';
+import { withResult, SearchSims } from '../physics/ShadowSim.js';
 import { LEAVE_JUDGE, cueSigma, leaveValue } from './ShotOdds.js';
 import { isRed } from '../match/SnookerSpec.js';
 
@@ -117,7 +117,8 @@ export function isSnookered(game, ball){
  *      line and a little off it in aim and pace. A legal escape in a match
  *      is worth less by the pot chance it leaves the opponent.
  *
- * One power or one simulation per step(), so the game keeps rendering.
+ * Each step() works for a few milliseconds (a power of the sweep, or the
+ * simulations, SearchSims), so the game keeps rendering.
  */
 class EscapeSearch {
     /** `balls`: the balls to reach (the A key's one, or every legal ball).
@@ -153,12 +154,19 @@ class EscapeSearch {
         this.queue = [];
         this.done = false;
         this.best = null;
+        this.sims = new SearchSims(game);
     }
 
-    /** One power of the sweep, or one simulation. True while there is more
-        to do. */
+    /** One frame's work: powers of the sweep, then the simulations
+        (SearchSims). True while there is more to do. */
     step(){
         if (this.done) return false;
+        return this.sims.step(() => this.nextWork());
+    }
+
+    /** The next piece of work: one power of the sweep, one simulation, or
+        the answer. False once the search is over. */
+    nextWork(){
         if (this.powerIndex < POWERS.length){
             this.sweep(POWERS[this.powerIndex++]);
             if (this.powerIndex === POWERS.length) this.rank();
@@ -286,12 +294,16 @@ class EscapeSearch {
         return !this.railRule || r.railAfter || r.potted.length > 0;
     }
 
-    /** One real-physics run of a route. The run on the line also says what
-        it leaves. */
+    /** One real-physics run of a route (its result read by `ran`). */
     simulate(c){
         const st = this.stroke(c.theta);
-        const r = simulateShot(this.game, { dir: st.dir, impulse: c.power * MAX_IMPULSE,
-                                            spin: { x: st.x, y: st.y }, elev: st.elev });
+        this.sims.play({ dir: st.dir, impulse: c.power * MAX_IMPULSE, spin: { x: st.x, y: st.y }, elev: st.elev },
+                       {}, r => this.ran(c, r));
+    }
+
+    /** Route run `c`'s result `r`: legal or not; the run on the line also
+        says what it leaves. */
+    ran(c, r){
         const legal = this.legalResult(r);
         const route = c.route;
         route.runs.push(c.centre ? 2 * legal : +legal);
