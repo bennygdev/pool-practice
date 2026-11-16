@@ -1,16 +1,31 @@
-import { LAG_PERCENT } from '../match/Lag.js';
-import { advise, adviseEscape, advisePlan, thinkAhead, tipLabel } from '../assist/CoachAdvice.js';
+import { lagSetup } from '../match/Lag.js';
+import { tableView } from '../match/Rules.js';
+import { advise, adviseEscape, advisePlan, adviseFoulChoice, adviseBreakOff, thinkAhead, tipLabel }
+    from '../assist/CoachAdvice.js';
 import { EscapeSearch } from '../assist/EscapeSearch.js';
 import { drawSpinPad } from './SpinControl.js';
 
-const lagAdvice = () => [
-    'Lag: this one is all pace.',
-    `Straight up the table, off the far cushion and back. Around ${LAG_PERCENT}% power is the ` +
-    'length of the table and back — too soft and you die short, too hard and you ' +
-    'come off the near rail and lose ground. Keep it your side of the middle and ' +
-    'off the side cushions.',
-];
+// The lag's power is the table's own (Lag.lagSetup: 34% on pool, 40% on
+// snooker's longer table).
+const lagAdvice = game => {
+    const percent = lagSetup(game).percent;
+    return game.onSnooker ? [
+        'Lag: this one is all pace.',
+        `Straight up the table, off the top cushion and back. Around ${percent}% power is the ` +
+        'length of the table and back: too soft and you die short, too hard and you ' +
+        'come off the baulk cushion and lose ground. Keep it your side of the middle and ' +
+        'off the side cushions.',
+    ] : [
+        'Lag: this one is all pace.',
+        `Straight up the table, off the far cushion and back. Around ${percent}% power is the ` +
+        'length of the table and back — too soft and you die short, too hard and you ' +
+        'come off the near rail and lose ground. Keep it your side of the middle and ' +
+        'off the side cushions.',
+    ];
+};
 const CONFIDENCE = { good: 'high percentage', fair: 'makeable', risky: 'risky' };
+// The choices after the opponent's foul, as the coach's chip names them.
+const FOUL_CHOICE = { play: 'play on', playAgain: 'make them play again', replace: 'put the balls back' };
 // A pot chance to the nearest 5%, never shown as 0 or 100.
 const potPercent = p => `~${Math.min(99, Math.max(1, Math.round(p * 20) * 5))}%`;
 
@@ -42,7 +57,8 @@ class CoachPanel {
 
     show(){
         const gs = this.gs, mm = gs.matchManager;
-        if (!gs.canShoot){
+        const foul = this.foulChoice();
+        if (!gs.canShoot && !foul){
             gs.ui.log(mm.active && mm.turn === 'ai'
                 ? 'Coach: wait until the AI has finished its shot'
                 : 'Coach: wait for the table to settle');
@@ -53,11 +69,15 @@ class CoachPanel {
 
         // A lag has no target ball; only pace matters.
         if (mm.active && mm.phase === 'lag'){
-            this.showText(...lagAdvice());
+            this.showText(...lagAdvice(gs.game));
             return;
         }
 
-        const ctx = gs.adviceContext();
+        const ctx = this.context();
+        if (foul){
+            this.render(this.fromHand(foul.inHand, () => adviseFoulChoice(gs.advisor, ctx, foul)));
+            return;
+        }
         const advice = advise(gs.advisor, ctx);
         const userElev = gs.cueStick.enabled ? gs.cueStick.userElev : null;
         if (advice.kind === 'escape'){
@@ -66,6 +86,12 @@ class CoachPanel {
                 legal: ctx.targets, rules: ctx.rules, opponents: ctx.opponents, userElev,
             });
             this.work = { search, finish: s => adviseEscape(gs.advisor, s, ctx) };
+            this.showText(advice.headline, advice.detail);
+            return;
+        }
+        if (advice.kind === 'breakoffCheck'){
+            // The snooker break-off: its physics run, a frame later.
+            this.work = { search: advice.search, finish: s => adviseBreakOff(gs.advisor, s) };
             this.showText(advice.headline, advice.detail);
             return;
         }
@@ -79,6 +105,61 @@ class CoachPanel {
         this.render(advice);
     }
 
+    /** Snooker: the AI has fouled and the player is choosing what happens
+        (SnookerMatch's dialog): { options, freeBall, inHand, penalty }, or
+        null. */
+    foulChoice(){
+        const gs = this.gs, mm = gs.matchManager;
+        const sm = mm.active ? mm.snooker : null;
+        if (!sm || gs.state !== 'deciding') return null;
+        const p = sm.rules.pending;
+        if (!p || p.chooser !== 'player') return null;
+        const v = sm.lastVerdict || {};
+        return { options: p.options, freeBall: p.freeBall, inHand: p.inHand, penalty: v.penalty || 4 };
+    }
+
+    /** The advice context (GameState.adviceContext), on the snooker table
+        with what the rules say about the turn as `snookerState`: { inHand,
+        freeBall, onIds (the real ball on), needs (snookers required),
+        behind, left (points on the table), missCalled (a miss can be
+        called: nobody needs snookers before the stroke) }. */
+    context(){
+        const gs = this.gs, ctx = gs.adviceContext();
+        const rules = ctx.rules;
+        if (!gs.game.onSnooker || !rules || rules.id !== 'snooker') return ctx;
+        const mm = gs.matchManager, table = tableView(gs.game.balls);
+        if (!mm.active){
+            return { ...ctx, snookerState: { inHand: !!gs.practiceInHand, onIds: ctx.targets.map(b => b.id) } };
+        }
+        const on = rules.ballOn('player', table);
+        const needs = rules.snookersRequired('player', table);
+        return { ...ctx, snookerState: {
+            inHand: mm.ballInHand === 'player' || (rules.inHand && rules.striker === 'player')
+                    || !!(rules.pending && rules.pending.inHand),
+            freeBall: on.freeBall, onIds: on.ids, needs,
+            behind: rules.scores.ai - rules.scores.player, left: rules.pointsLeft(table),
+            missCalled: !needs && !rules.snookersRequired('ai', table),
+        } };
+    }
+
+    /** Run `fn` with the cue ball, if it is in hand off the table, on its
+        spot in the D, so the advice sees the shots from there. */
+    fromHand(inHand, fn){
+        const game = this.gs.game, cue = game.cueball;
+        if (!inHand || (cue.onTable && !cue.fallen)) return fn();
+        const at = cue.mesh.position.clone(), fallen = cue.fallen, onTable = cue.onTable;
+        const p = game.dSpot();
+        cue.mesh.position.set(p.x, at.y, p.z);
+        cue.fallen = false;
+        cue.onTable = true;
+        try { return fn(); }
+        finally {
+            cue.mesh.position.copy(at);
+            cue.fallen = fallen;
+            cue.onTable = onTable;
+        }
+    }
+
     /** Show `advice`: words, chips, the tip, and the plan drawn on the
         cloth. */
     render(advice){
@@ -86,6 +167,7 @@ class CoachPanel {
         this.reveal(advice.headline, advice.detail);
         if (advice.kind === 'pot') this.chip(`pot chance ${potPercent(advice.potChance)}`, advice.confidence);
         else if (advice.kind === 'safety') this.chip(`leaves them ${potPercent(advice.leftChance)}`, advice.confidence);
+        else if (advice.kind === 'foul') this.chip(FOUL_CHOICE[advice.choice], advice.confidence);
         else if (advice.confidence) this.chip(CONFIDENCE[advice.confidence], advice.confidence);
         if (advice.power !== undefined){
             this.chip(`power ~${Math.round(advice.power * 100)}%`);
@@ -94,15 +176,20 @@ class CoachPanel {
 
         // Pots are described, not drawn (that's the A key), apart from where
         // the cue ball should stop. Safeties and escapes are about where the
-        // balls finish, so those are drawn.
+        // balls finish, so those are drawn. A snooker break-off also marks
+        // where to place the cue ball in the D.
         if (advice.kind === 'pot') gs.shotLines.drawZones(advice);
         else gs.shotLines.drawAdvice(advice);
+        if (advice.placeAt){
+            gs.shotLines.addZone(advice.placeAt, 0x00ff88, 0.05, 0.3);
+            gs.shotLines.group.visible = true;
+        }
     }
 
     /** The tip to strike, on a small copy of the spin pad. */
     showTip(x, y){
         drawSpinPad(this.tipCanvas.getContext('2d'), this.tipCanvas.width, x, y, -1, 11);
-        this.tipLabel.textContent = `Tip: ${tipLabel(x, y)}`;
+        this.tipLabel.textContent = `Tip: ${tipLabel(x, y, this.gs.game.onSnooker)}`;
         this.tipCanvas.classList.remove('hide');
     }
 

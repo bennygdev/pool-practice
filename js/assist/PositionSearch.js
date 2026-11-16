@@ -4,6 +4,8 @@ import { simulateShot, withResult } from '../physics/ShadowSim.js';
 import { strengthFor } from '../physics/ClothPath.js';
 import { playableStroke, strokeComfort } from '../physics/CueReach.js';
 import { leaveValue } from './ShotOdds.js';
+import { snookerPotsLegal } from './EscapeSearch.js';
+import { isRed } from '../match/SnookerSpec.js';
 
 // The full search, for the player's A key. The AI's quicker set is below.
 // The pad's edge is the miscue limit, so the tips go all the way to it.
@@ -72,6 +74,11 @@ class PositionSearch {
         this.userElev = userElev;
         this.judge = judge;
         this.ahead = ahead;
+        // Snooker: a pot only counts when the stroke is legal (the ball on
+        // hit first, nothing else not on dropping); with a free ball, the
+        // real ball on (rule 12).
+        this.snooker = game.onSnooker;
+        this.freeOn = this.snooker && rules && rules.id === 'snooker' && rules.freeBall ? rules.ballOn().ids : null;
         const q = game.cueball.mesh.position;
         this.cueFrom = { x: q.x, z: q.z };
         this.queue = [];
@@ -180,6 +187,7 @@ class PositionSearch {
     /** The shot's ball went down in the pocket the shot is for. */
     pottedInPocket(r){
         if (!r.potted.includes(this.shot.ball.id)) return false;
+        if (this.snooker && !this.snookerLegal(r)) return false;
         const at = r.dropAt && r.dropAt.get(this.shot.ball.id);
         if (!at) return true;
         let nearest = null, best = Infinity;
@@ -188,6 +196,15 @@ class PositionSearch {
             if (d < best){ best = d; nearest = p; }
         }
         return nearest === this.shot.pocket;
+    }
+
+    /** Snooker: was the stroke in `r` legal for this pot? The cue ball hit
+        the shot's ball first (any red when it is a red), and only balls
+        that may drop with it dropped (EscapeSearch.snookerPotsLegal). */
+    snookerLegal(r){
+        const id = this.shot.ball.id, first = r.firstContact;
+        if (first !== id && !(isRed(id) && isRed(first))) return false;
+        return snookerPotsLegal(first, r.potted, this.freeOn);
     }
 
     /** The aim that would have sent the object ball down the pot line, from

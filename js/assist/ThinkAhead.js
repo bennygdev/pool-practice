@@ -3,6 +3,8 @@ import { MAX_IMPULSE } from '../physics/tuning.js';
 import { playableStroke, strokeComfort } from '../physics/CueReach.js';
 import { potChance, leaveValue, shotValue, WIN_VALUE } from './ShotOdds.js';
 import { PositionSearch } from './PositionSearch.js';
+import { isColour, isRed } from '../match/SnookerSpec.js';
+import { potWorth, snookerLeave, snookerNext, comesBack, respotPoint, freeBallOn } from './SnookerCoach.js';
 
 /**
  * Thinking ahead, the way a strong player runs a rack: "always think at
@@ -17,6 +19,14 @@ import { PositionSearch } from './PositionSearch.js';
  * and leave₃ what the third ball offers (ShotOdds.leaveValue, its best three
  * chances). Each 1 is a ball potted, so the worth reads as balls in a row.
  * Potting the game ball is worth WIN_VALUE.
+ *
+ * On the snooker table a pot is worth its points instead (in balls, see
+ * SnookerCoach.POINTS_PER_BALL) and there is no game ball: red, then any
+ * colour, then a red again, with each colour taken after a red put back on
+ * its spot for the leave that follows (SnookerCoach.snookerNext), and the
+ * last ball judged by points too (SnookerCoach.snookerLeave). So after a
+ * red the colour is picked by its value and by the position it gives on
+ * the next red.
  *
  * The plan is worked out on the closed-form rests (ShotAdvisor
  * .positionStrokes: cloth and cushions, other balls ignored). The shot on the
@@ -36,6 +46,11 @@ const ROOT_TIPS = [-1, -0.5, 0, 0.5, 1];
 const ROOT_MULTS = [1, 1.4, 1.9];
 // Later shots: the likeliest few direct and rail pots, with fewer strokes.
 const LATER_SHOTS = 3;
+// On the snooker table the colours after a red are told apart by points,
+// so each ball's likeliest pot counts and the best few by chance times
+// points are planned: the black stays in the plan when it is on at all.
+// Four is an estimate (more costs time, fewer drops good colours).
+const LATER_BALLS_SNOOKER = 4;
 const LATER_TIPS = [-1, 0, 1];
 const LATER_MULTS = [1, 1.5];
 // A cue ball left this close to a pocket risks the scratch (as in
@@ -59,8 +74,9 @@ class ThinkAhead {
         `shots` likeliest pots are planned. A stroke on the table below
         `minP` (in a match, the bar a pot must clear to be worth more than a
         safety) is only taken when no stroke clears it. `userElev` is the
-        stick's raise for the shadow search (null: no stick). */
-    constructor(advisor, ctx, { judge, shots = 3, minP = 0, userElev = null }){
+        stick's raise for the shadow search (null: no stick). `roots`: the
+        balls to start from, if not every target (the A key's aimed ball). */
+    constructor(advisor, ctx, { judge, shots = 3, minP = 0, userElev = null, roots = null }){
         this.advisor = advisor;
         this.game = advisor.game;
         this.judge = judge;
@@ -69,6 +85,14 @@ class ThinkAhead {
         this.rules = ctx.rules || null;
         const targets = ctx.targets;
         this.nextFor = ctx.nextFor || (ball => advisor.nextAfter({ ball }, targets, null));
+        this.snooker = this.game.onSnooker;
+        // Snooker with a free ball: the real ball on, whose value the free
+        // ball potted now takes (rule 12(a)(ii)).
+        this.freeOn = this.snooker ? freeBallOn(ctx) : null;
+        // Snooker: on a choice of colours after a red, so the colour potted
+        // now comes back on its spot (a free ball in the colours is handled
+        // by comesBack: the free ball comes back, the colour on stays down).
+        this.colourAfterRed = this.snooker && !this.freeOn && targets.length > 1 && targets.every(b => isColour(b.id));
         this.done = false;
         this.search = null;
         // The best stroke so far on each planned pot, and the best of all
@@ -80,7 +104,7 @@ class ThinkAhead {
 
         const mode = this.game.mode;
         // The pots on the table by their chance at the natural pace.
-        this.likeliest = advisor.assist.candidates(targets, true)
+        this.likeliest = advisor.assist.candidates(roots || targets, true)
             .map(shot => ({ shot, p: potChance(shot, judge, { pace: shot.power, mode }).p }))
             .sort((a, b) => b.p - a.p)
             .slice(0, shots);
@@ -90,7 +114,7 @@ class ThinkAhead {
             const strokes = advisor.positionStrokes(shot, ROOT_TIPS, ROOT_MULTS);
             // No cue-ball run to plan (frozen to the ball): the natural stroke.
             if (!strokes.length){
-                const worth = after.length ? p : p * WIN_VALUE;
+                const worth = this.snooker ? p * potWorth(shot.ball.id, this.freeOn) : after.length ? p : p * WIN_VALUE;
                 this.consider({ shot, after, p, y: 0, elev: 0, power: shot.power, pi: 0,
                                 rest: null, worth, plan: [], rank: worth });
             }
@@ -119,10 +143,10 @@ class ThinkAhead {
     judgeRoot({ shot, after, stroke: s }){
         const power = s.strength / MAX_IMPULSE;
         const p = potChance(shot, this.judge, { pace: power, y: s.y, elev: s.elev, mode: this.game.mode }).p;
-        let worth = p * WIN_VALUE, plan = [];
+        let worth = this.worth(p, shot.ball, null, true), plan = [];
         if (after.length){
-            const ahead = this.from(s.rest, [shot.ball], () => this.value(s.rest, after, DEPTH - 1));
-            worth = shotValue(p, ahead.value);
+            const ahead = this.from(s.rest, [shot.ball], () => this.value(s.rest, after, DEPTH - 1, shot.ball));
+            worth = this.worth(p, shot.ball, ahead.value, true);
             plan = ahead.plan;
         }
         this.consider({ shot, after, p, y: s.y, elev: s.elev, power, pi: s.pi, rest: s.rest, worth, plan,
@@ -140,31 +164,34 @@ class ThinkAhead {
         stroke on the likeliest pots, each worth its chance times (1 + what
         its leave is worth), or WIN_VALUE times for the game ball; at depth 0
         the shot the leave offers (leaveValue). The cue ball's mesh is at
-        `cue` and planned balls are off the table. Returns { value, plan },
-        the plan being the shots in order ({ shot, p, y, power, rest, last },
-        `last` for the game ball; the final one, judged only, is { shot, p }). */
-    value(cue, balls, depth){
+        `cue` and planned balls are off the table. `prev` is the ball potted
+        just before (on the snooker table it says what is on after each
+        ball). Returns { value, plan }, the plan being the shots in order
+        ({ shot, p, y, power, rest, last }, `last` for the game ball; the
+        final one, judged only, is { shot, p }). */
+    value(cue, balls, depth, prev = null){
         const game = this.game, mode = game.mode;
         const live = balls.filter(b => !b.fallen);
         if (depth <= 0){
-            const left = leaveValue(game, live, cue, this.judge);
+            const left = this.snooker ? snookerLeave(game, live, cue, this.judge)
+                                      : leaveValue(game, live, cue, this.judge);
             return { value: left.value, plan: left.best ? [{ shot: left.best.shot, p: left.best.p }] : [] };
         }
         const chance = (shot, power, y, elev) =>
             potChance(shot, this.judge, { pace: power, y, elev, mode }).p * strokeComfort(game, cue, shot.aimDir);
-        const likeliest = this.advisor.assist.candidates(live, false, undefined, false)
+        const scored = this.advisor.assist.candidates(live, false, undefined, false)
             .map(shot => {
                 const st = playableStroke(game, cue, shot.aimDir, 0, 0, 0);
                 return { shot, p: chance(shot, shot.power, st.y, st.elev) };
             })
-            .sort((a, b) => b.p - a.p)
-            .slice(0, LATER_SHOTS);
+            .sort((a, b) => b.p - a.p);
+        const likeliest = this.snooker ? this.byPoints(scored) : scored.slice(0, LATER_SHOTS);
         let best = { value: 0, rank: -Infinity, plan: [] };
         for (const { shot, p: natural } of likeliest){
-            const after = this.after(shot.ball);
+            const after = this.after(shot.ball, prev);
             const strokes = this.advisor.positionStrokes(shot, LATER_TIPS, LATER_MULTS);
             if (!strokes.length){
-                const v = after.length ? natural : natural * WIN_VALUE;
+                const v = this.snooker ? natural * potWorth(shot.ball.id) : after.length ? natural : natural * WIN_VALUE;
                 if (v > best.rank){
                     best = { value: v, rank: v,
                              plan: [{ shot, p: natural, y: 0, power: shot.power, rest: null, last: !after.length }] };
@@ -175,10 +202,11 @@ class ThinkAhead {
                 if (s.pocketed) continue;
                 const power = s.strength / MAX_IMPULSE;
                 const p = chance(shot, power, s.y, s.elev);
-                let v = p * WIN_VALUE, deeper = [];
+                let v = this.worth(p, shot.ball, null), deeper = [];
                 if (after.length){
-                    const ahead = this.from(s.rest, [shot.ball], () => this.value(s.rest, after, depth - 1));
-                    v = shotValue(p, ahead.value);
+                    const ahead = this.from(s.rest, [shot.ball],
+                                            () => this.value(s.rest, after, depth - 1, shot.ball), prev);
+                    v = this.worth(p, shot.ball, ahead.value);
                     deeper = ahead.plan;
                 }
                 const rank = v - this.fuss(s);
@@ -201,22 +229,78 @@ class ThinkAhead {
         return f;
     }
 
-    /** What is on once `ball` drops (planned balls already off the table). */
-    after(ball){
-        return this.nextFor(ball).filter(b => b !== ball && !b.fallen);
+    /** Snooker, once planned: what each colour offers after the red on the
+        table drops with the cue ball at `rest`, as the plan judges it, for
+        the coach to say why it took its colour. [{ ball, value, plan }],
+        best first; [] unless the plan starts with a red. */
+    colourOptions(rest){
+        const red = this.pick && this.pick.shot.ball;
+        if (!this.snooker || !red || !isRed(red.id) || !rest) return [];
+        return this.from(rest, [red], () => this.after(red).map(ball =>
+            ({ ball, ...this.value(rest, [ball], DEPTH - 1, red) })))
+            .sort((a, b) => b.value - a.value);
+    }
+
+    /** A pot's worth from its chance `p` and what follows (`ahead`, null
+        when nothing does): balls in a row, the game ball WIN_VALUE; on the
+        snooker table points (no game ball), a free ball potted now (`root`)
+        worth the ball on's. */
+    worth(p, ball, ahead, root = false){
+        if (this.snooker) return p * (potWorth(ball.id, root ? this.freeOn : null) + (ahead === null ? 0 : ahead));
+        return ahead === null ? p * WIN_VALUE : shotValue(p, ahead);
+    }
+
+    /** Snooker: of pots sorted by chance, each ball's likeliest, and of
+        those the best few by chance times points. */
+    byPoints(scored){
+        const seen = new Set();
+        const top = scored.filter(({ shot }) => !seen.has(shot.ball) && !!seen.add(shot.ball));
+        return top.sort((a, b) => b.p * potWorth(b.shot.ball.id) - a.p * potWorth(a.shot.ball.id))
+            .slice(0, LATER_BALLS_SNOOKER);
+    }
+
+    /** What is on once `ball` drops (planned balls already off the table).
+        On the snooker table, `prev` is the ball potted before it in the
+        plan, or null for the ball on the table now, whose next the rules
+        give (a colour that comes back stays among them). */
+    after(ball, prev = null){
+        if (!this.snooker) return this.nextFor(ball).filter(b => b !== ball && !b.fallen);
+        if (!prev) return this.nextFor(ball).filter(b => !b.fallen && (b !== ball || this.back(ball, null)));
+        return snookerNext(this.game, ball, prev);
+    }
+
+    /** Snooker: does `ball`, potted after `prev` (null: the ball on the
+        table now), go back on its spot? */
+    back(ball, prev){
+        return comesBack(this.game, ball, prev ? isRed(prev.id) : this.colourAfterRed);
     }
 
     /** Run `fn` with the cue ball at `spot` and `balls` off the table, then
-        put them back. */
-    from(spot, balls, fn){
+        put them back. On the snooker table a colour that comes back (potted
+        after `prev`, see back) goes on its spot instead. */
+    from(spot, balls, fn, prev = null){
         const cue = this.game.cueball.mesh.position;
         const saved = cue.clone();
-        const flags = balls.map(b => [b, b.fallen, b.onTable]);
+        const flags = balls.map(b => [b, b.fallen, b.onTable, this.snooker ? b.mesh.position.clone() : null]);
         cue.set(spot.x, Ball.RADIUS, spot.z);
-        for (const b of balls){ b.fallen = true; b.onTable = false; }
+        for (const b of balls){
+            if (this.snooker && this.back(b, prev)){
+                const at = respotPoint(this.game, b, spot);
+                b.mesh.position.set(at.x, Ball.RADIUS, at.z);
+                b.fallen = false;
+                b.onTable = true;
+            } else {
+                b.fallen = true;
+                b.onTable = false;
+            }
+        }
         try { return fn(); }
         finally {
-            for (const [b, fallen, onTable] of flags){ b.fallen = fallen; b.onTable = onTable; }
+            for (const [b, fallen, onTable, at] of flags){
+                b.fallen = fallen;
+                b.onTable = onTable;
+                if (at) b.mesh.position.copy(at);
+            }
             cue.copy(saved);
         }
     }
@@ -235,8 +319,8 @@ class ThinkAhead {
         const barred = pick.p >= this.minP;
         const ahead = (rest, c) => {
             const p = potChance(shot, this.judge, { pace: c.power, x: c.x, y: c.y, elev: c.elev, mode }).p;
-            const v = this.from(rest, [shot.ball], () => this.value(rest, pick.after, DEPTH - 1));
-            const worth = barred && p < this.minP ? -1 : shotValue(p, v.value);
+            const v = this.from(rest, [shot.ball], () => this.value(rest, pick.after, DEPTH - 1, shot.ball));
+            const worth = barred && p < this.minP ? -1 : this.worth(p, shot.ball, v.value, true);
             return { reply: v.plan.length ? v.plan[0].shot : null, worth, plan: v.plan, p };
         };
         this.search = new PositionSearch(this.game, pick.shot, pick.after, this.rules,

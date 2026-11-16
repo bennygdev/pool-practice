@@ -6,6 +6,9 @@ import { PROFILES } from '../match/AILevels.js';
 import { isSnookered, canBeSnookered } from './EscapeSearch.js';
 import { potChance, safetyLeft } from './ShotOdds.js';
 import { ThinkAhead } from './ThinkAhead.js';
+import { BAULK_X, D_RADIUS, PINK, BLACK, isRed, isColour, valueOf, ballName } from '../match/SnookerSpec.js';
+import { snookerZone, snookerCushion, isBreakOff, breakOffPlan, BreakOffCheck, leavesSnookered,
+         snookeringBall, thicknessWords, pointsWord } from './SnookerCoach.js';
 
 /**
  * The coach's advice: what to play from here (pot, position, safety, escape,
@@ -13,7 +16,37 @@ import { ThinkAhead } from './ThinkAhead.js';
  * English, with what to draw on the cloth. A pot is planned three balls
  * ahead (ThinkAhead): the tip and pace for this ball, why that tip, and the
  * balls after it.
+ *
+ * On the snooker table the same plans are told in snooker words (balls by
+ * colour, pockets as players name them, baulk and the spots for places),
+ * and a few things are snooker's own: the break-off, the colour to take
+ * after a red, safeties judged by the red they leave, the foul and a miss,
+ * the free ball, the choice after the opponent's foul and snookers
+ * required. `ctx.snookerState` carries what the rules say about the turn
+ * (see CoachPanel.context).
  */
+
+// Snooker words or pool words: set from game.onSnooker by each entry point
+// (advise, advisePlan, adviseEscape, adviseFoulChoice), read by the
+// describing helpers below. The exported helpers take it as an argument.
+let snookerWords = false;
+/** The separator pool text uses (an em dash) and the snooker text's colon. */
+const dash = snooker => snooker ? ':' : ' —';
+
+// The numbers below are estimates, set by judgement and checked on a few
+// test positions, not measured.
+// Snooker safeties weighed by what they leave (they come ranked by a
+// quick look at distance, so more are weighed than on pool).
+const SNOOKER_SAFETIES = 12;
+// A leave that snookers the opponent is worth this much pot chance in the
+// ranking, and much more when the striker needs snookers.
+const SNOOKER_BONUS = 0.05, SNOOKER_NEEDED_BONUS = 1;
+// Each metre (up to 3) between the cue ball and the nearest ball the
+// opponent is on is worth this much pot chance: a long pot is a hard pot.
+const DISTANCE_BONUS = 0.02;
+// With snookers needed, a pot this likely is still played; below it a
+// snooker is laid if one is on.
+const NEEDED_POT = 0.7;
 
 // Everything is judged for an experienced player: the hard AI's accuracy
 // (2 to 5 years in) and its brain's bars for when to shoot (shootP) and
@@ -43,6 +76,17 @@ export function advise(advisor, ctx){
         return { kind: 'none', headline: 'Nothing legal to shoot at.', detail: '' };
     }
 
+    // Snooker: the break-off from the D, never a smash into the pack. Its
+    // physics run is a long job: the caller steps it (adviseBreakOff)
+    // unless this layout's is remembered.
+    const snk = snookerState(advisor, ctx);
+    if (snk && isBreakOff(advisor.game, snk.inHand)){
+        const plan = breakOffPlan(advisor.game, { simulate: false });
+        if (plan.rest) return describeBreakOff(plan);
+        return { kind: 'breakoffCheck', search: new BreakOffCheck(advisor.game),
+                 headline: 'Break-off: playing it out…', detail: '' };
+    }
+
     if (tableOpen){
         // One legal ball only (9-ball's 1): the break has to go through it.
         const brk = advisor.planBreak(targets.length === 1 ? targets[0] : null);
@@ -51,25 +95,34 @@ export function advise(advisor, ctx){
 
     const rule = shootRule(advisor.game.mode);
     const easiest = easiestPot(advisor, targets);
+    const needs = snk ? snk.needs : 0;
 
     // With no pot up to the bar, a safety that holds the opponent under
     // safeGood is the play. Safeties are costly, so only work them out when
     // they could matter. The bar is for the easiest pot, not the one the
-    // plan takes: a harder pot for position is the plan's call.
-    const safety = matchPlay && (!easiest || easiest.p < rule.shootP)
-        ? safestSafety(advisor, targets, opponents, rules, rule.safeties) : null;
+    // plan takes: a harder pot for position is the plan's call. Needing
+    // snookers, look for one whatever the pot.
+    const safety = matchPlay && (!easiest || easiest.p < rule.shootP || needs > 0)
+        ? safestSafety(advisor, targets, opponents, rules, rule.safeties, snk) : null;
+
+    // Snookers needed: lay one rather than take a pot that is no sure thing.
+    if (needs > 0 && safety && safety.snookers && (!easiest || easiest.p < NEEDED_POT)){
+        return describeSafety(safety, easiest, snk);
+    }
 
     if (easiest){
-        if (safety && safety.left.p < rule.safeGood) return describeSafety(safety, easiest);
+        if (safety && safety.left.p < rule.safeGood) return describeSafety(safety, easiest, snk);
         return { kind: 'think', safety, easiest, headline: 'Thinking three balls ahead…',
                  detail: 'Playing out the strokes on this ball and the next two.' };
     }
 
     // No pot: a safety beats an escape whenever there is one.
-    if (safety) return describeSafety(safety, null);
+    if (safety) return describeSafety(safety, null, snk);
 
     if (canBeSnookered(matchPlay, rules) && targets.every(b => isSnookered(advisor.game, b))){
-        return { kind: 'escape', targets, headline: 'Snookered — working out the way out…', detail: '' };
+        return { kind: 'escape', targets,
+                 headline: `Snookered${dash(!!snk)} working out the way out…`,
+                 detail: '' };
     }
 
     const spray = advisor.planSpray(targets);
@@ -77,10 +130,29 @@ export function advise(advisor, ctx){
     return lastResort(advisor, targets);
 }
 
+/** The snooker turn as the rules see it (ctx.snookerState, with what is
+    missing filled in), or null on the pool tables. Also sets which words
+    the describing helpers use. */
+function snookerState(advisor, ctx){
+    snookerWords = advisor.game.onSnooker;
+    if (!snookerWords) return null;
+    const s = ctx.snookerState || {};
+    return { inHand: !!s.inHand, freeBall: !!s.freeBall, onIds: s.onIds || ctx.targets.map(b => b.id),
+             needs: s.needs || 0, behind: s.behind || 0, left: s.left || 0,
+             match: !!ctx.matchPlay, missCalled: s.missCalled !== false };
+}
+
+/** The coach's answer once the break-off's physics run started on
+    advise's 'breakoffCheck' result is done. */
+export function adviseBreakOff(advisor, search){
+    snookerWords = advisor.game.onSnooker;
+    return describeBreakOff(search.best);
+}
+
 /** The coach's answer once the escape search started on advise's 'escape'
     result is done: its route, or the foul to accept. */
 export function adviseEscape(advisor, search, ctx){
-    if (search.best) return describeEscape(search.best, ctx.rules);
+    if (search.best) return describeEscape(search.best, ctx.rules, snookerState(advisor, ctx));
     return lastResort(advisor, ctx.targets);
 }
 
@@ -100,17 +172,18 @@ export function thinkAhead(advisor, ctx, userElev = null){
 export function advisePlan(advisor, plan, advice, ctx){
     const { targets, opponents = [], matchPlay = false, rules = null } = ctx;
     const rule = shootRule(advisor.game.mode);
+    const snk = snookerState(advisor, ctx);
     let safety = advice.safety;
     const best = plan.best;
-    if (!best) return safety ? describeSafety(safety, null) : lastResort(advisor, targets);
+    if (!best) return safety ? describeSafety(safety, null, snk) : lastResort(advisor, targets);
     const position = { ...best, next: best.plan.length ? best.plan[0].shot : null };
     const odds = potOdds(advisor.game, best.shot, position);
     if (matchPlay && odds.p < rule.shootP){
-        if (!safety) safety = safestSafety(advisor, targets, opponents, rules, rule.safeties);
-        if (safety && safety.left.p < rule.safeGood) return describeSafety(safety, { shot: best.shot, p: odds.p });
+        if (!safety) safety = safestSafety(advisor, targets, opponents, rules, rule.safeties, snk);
+        if (safety && safety.left.p < rule.safeGood) return describeSafety(safety, { shot: best.shot, p: odds.p }, snk);
     }
     return describePot({ shot: best.shot, position, odds, plan, easiest: advice.easiest },
-                       safety, matchPlay, rule, advisor);
+                       safety, matchPlay, rule, advisor, snk);
 }
 
 /** Nothing reachable: hit a legal ball through whatever is in the way. */
@@ -118,7 +191,7 @@ function lastResort(advisor, targets){
     const desperate = advisor.planSpray(targets, false);
     if (desperate) return describeSpray(desperate, true);
     return { kind: 'none', headline: 'No legal shot found.',
-             detail: 'Nothing reachable — hit the safest ball you can and accept the foul.' };
+              detail: `Nothing reachable${dash(snookerWords)} hit the safest ball you can and accept the foul.` };
 }
 
 /** The hard AI's rule for when to shoot (AILevels brain), with its Heyball
@@ -143,8 +216,10 @@ function easiestPot(advisor, targets){
 /** Of the advisor's best `count` safeties, the one that leaves the opponent
     the lowest pot chance for an experienced player, with what it leaves
     ({ p, shot }) as `left`. 9-ball: a safety that leaves both balls short
-    of a cushion is a foul. */
-function safestSafety(advisor, targets, opponents, rules, count){
+    of a cushion is a foul. On the snooker table (`snk`) see
+    safestSnookerSafety. */
+function safestSafety(advisor, targets, opponents, rules, count, snk = null){
+    if (snk) return safestSnookerSafety(advisor, targets, opponents, snk);
     let list = advisor.safetyCandidates(targets, opponents);
     if (rules && rules.requiresRailAfterContact) list = list.filter(s => s.railOk);
     let best = null;
@@ -153,6 +228,49 @@ function safestSafety(advisor, targets, opponents, rules, count){
         if (!best || left.p < best.left.p) best = { ...s, left };
     }
     return best;
+}
+
+/** Snooker: of the advisor's snooker safeties (thin and full contacts),
+    the one that leaves the opponent least: the lowest pot chance on the
+    ball they are on next, a little better for the cue ball far from those
+    balls, and better again for leaving them snookered (far better when
+    snookers are needed). With a free ball, leaving them snookered behind
+    the free ball is a foul (rule 12(b)), so those are dropped. Adds
+    `snookers` (they would be snookered) and `far` (metres from the cue
+    ball to their nearest ball). */
+function safestSnookerSafety(advisor, targets, opponents, snk){
+    const game = advisor.game;
+    const oppIds = opponents.map(b => b.id);
+    let best = null;
+    for (const s of advisor.snookerSafeties(targets, opponents).slice(0, SNOOKER_SAFETIES)){
+        const left = safetyLeft(game, s, opponents, EXPERIENCED);
+        const moved = { 0: s.cueRest, [s.ball.id]: s.objRest };
+        const snookers = leavesSnookered(game, oppIds, moved);
+        if (snookers && snk.freeBall && !snk.onIds.includes(s.ball.id) && freeBallSnookers(game, s, oppIds)) continue;
+        let far = Infinity;
+        for (const b of opponents){
+            const p = b === s.ball ? s.objRest : b.mesh.position;
+            far = Math.min(far, Math.hypot(p.x - s.cueRest.x, p.z - s.cueRest.z));
+        }
+        const rank = left.p - DISTANCE_BONUS * Math.min(far, 3)
+                   - (snookers ? (snk.needs > 0 ? SNOOKER_NEEDED_BONUS : SNOOKER_BONUS) : 0);
+        if (!best || rank < best.rank) best = { ...s, left, snookers, far, rank };
+    }
+    if (best && best.snookers){
+        best.behind = snookeringBall(game, oppIds, { 0: best.cueRest, [best.ball.id]: best.objRest });
+    }
+    if (best) best.onWords = opponents.every(b => isRed(b.id)) ? 'red' : opponents.map(b => ballName(b.id)).join(' or ');
+    return best;
+}
+
+/** Rule 12(b)(ii): after playing the free ball, is the opponent left
+    snookered by it (it alone hides every ball on)? Not a foul when the
+    pink and black are the only object balls left. */
+function freeBallSnookers(game, safety, oppIds){
+    const up = game.balls.filter(b => b.id > 0 && b.onTable && !b.fallen).map(b => b.id);
+    if (up.every(id => id === PINK || id === BLACK)) return false;
+    const behind = snookeringBall(game, oppIds, { 0: safety.cueRest, [safety.ball.id]: safety.objRest });
+    return behind === safety.ball;
 }
 
 /** `shot` played the way the coach says (the position's pace and tip, from
@@ -167,9 +285,17 @@ function potOdds(game, shot, position){
 
 /* ---------- Plain-English description ---------- */
 
+/** A ball as the advice names it: its number on pool ("5", as in "the
+    5"), its colour on snooker ("red", "black"). */
+function nameOf(id){
+    return snookerWords ? ballName(id) : `${id}`;
+}
+
 /** Name a pocket the way a player would: foot end (+x, the rack) or head
-    end, left/right looking up the table from the head. */
+    end, left/right looking up the table from the head. Snooker pockets
+    have their own names ("top right pocket", AimAssist). */
 function pocketLabel(pocket){
+    if (snookerWords) return pocket.name;
     const end = pocket.x > 0 ? 'foot' : 'head';
     const side = pocket.z > 0 ? 'right' : 'left';
     return pocket.corner ? `${end}-${side} corner` : `${side} middle pocket`;
@@ -188,6 +314,7 @@ function cutSide(shot){
 
 /** Roughly where on the table a point is, in words. */
 function zoneLabel(p){
+    if (snookerWords) return snookerZone(p);
     const end = p.x > Table.LENGTH / 4 ? 'the foot end'
               : p.x < -Table.LENGTH / 4 ? 'the head end'
               : 'mid-table';
@@ -201,17 +328,19 @@ function zoneLabel(p){
 /** A cushion a ball meets at `p` (on its rail line), named as pockets are:
     the foot cushion (the rack end) or the head, left or right side looking
     up from the head. */
-export function cushionLabel(p){
+export function cushionLabel(p, snooker = snookerWords){
+    if (snooker) return snookerCushion(p);
     if (Math.abs(p.x) === RAIL_X) return p.x > 0 ? 'foot cushion' : 'head cushion';
     return p.z > 0 ? 'right side cushion' : 'left side cushion';
 }
 
 /** An escape's route in words: "kick off the foot cushion, then the right
     side cushion onto the 3", or a thin hit past the ball in the way. */
-export function escapeRoute(esc){
+export function escapeRoute(esc, snooker = snookerWords){
+    const name = snooker ? ballName(esc.ball.id) : `${esc.ball.id}`;
     return esc.rails
-        ? `kick off the ${esc.cushions.map(cushionLabel).join(', then the ')} onto the ${esc.ball.id}`
-        : `clip the ${esc.ball.id} past the ball in the way`;
+        ? `kick off the ${esc.cushions.map(p => cushionLabel(p, snooker)).join(', then the ')} onto the ${name}`
+        : `clip the ${name} past the ball in the way`;
 }
 
 /** A chance (0-1) as "nearly every time" or "about 7 times in 10". */
@@ -230,12 +359,15 @@ export function spinLabel(y){
 }
 
 /** The whole tip position in words: height as spinLabel has it, plus
-    the side, from the shooter's point of view (+x is right). */
-export function tipLabel(x, y){
+    the side, from the shooter's point of view (+x is right). Snooker
+    players call side "right-hand side", pool players "right english". */
+export function tipLabel(x, y, snooker = snookerWords){
     const height = spinLabel(y);
     const ax = Math.abs(x);
     if (ax < 0.2) return height;
-    const side = `${ax > 0.5 ? 'plenty of' : 'a touch of'} ${x > 0 ? 'right' : 'left'} english`;
+    const amount = ax > 0.5 ? 'plenty of' : 'a touch of';
+    const side = snooker ? `${amount} ${x > 0 ? 'right' : 'left'}-hand side`
+                           : `${amount} ${x > 0 ? 'right' : 'left'} english`;
     return height === 'centre ball' ? side : `${height} with ${side}`;
 }
 
@@ -252,9 +384,9 @@ function aCut(deg){
 /** A pot in a few words: "a 15° cut on the 5 into the right middle pocket"
     (without the pocket when `pocket` is false). */
 function potPhrase(shot, pocket = true){
-    const id = shot.ball.id, into = pocket ? ` into the ${pocketLabel(shot.pocket)}` : '';
+    const id = nameOf(shot.ball.id), into = pocket ? ` into the ${pocketLabel(shot.pocket)}` : '';
     if (shot.bank) return `a bank on the ${id}${into}`;
-    if (shot.rail) return `the ${id} along the rail${into}`;
+    if (shot.rail) return snookerWords ? `the ${id} along the cushion${into}` : `the ${id} along the rail${into}`;
     if (shot.cutDeg <= 4) return `the ${id} dead straight${into}`;
     return `${aCut(shot.cutDeg)} on the ${id}${into}`;
 }
@@ -299,7 +431,7 @@ function departureLine(spin, id, cutDeg){
 /** What the tip (shown on the panel's pad) does to the cue ball, and where
     it should stop. */
 function tipParagraph(shot, position){
-    const id = shot.ball.id;
+    const id = nameOf(shot.ball.id);
     const lines = [];
     if (position.pi > 0) lines.push('Hit it firmer than the pot alone needs, to carry the cue ball there.');
     lines.push(departureLine(contactSpin(shot, position), id, shot.cutDeg));
@@ -318,7 +450,7 @@ function tipParagraph(shot, position){
     the chosen stroke's pot chance. Null when the plan wasn't simulated. */
 function whyParagraph(advisor, shot, position, search, chance){
     if (!search || !position.searched) return null;
-    const id = shot.ball.id;
+    const id = nameOf(shot.ball.id);
     const same = (a, b) => a.x === b.x && a.y === b.y && a.power === b.power;
     const resultOf = t => search.results.find(r => same(r, t)) || null;
     const chosen = resultOf(position);
@@ -348,7 +480,7 @@ function whyParagraph(advisor, shot, position, search, chance){
         if (!mine || next.p < mine.p - 0.1) return `${where}, leaving ${leave}`;
         const row = typeof r.p === 'number' ? ballsInRow(r.p, r.plan) : null;
         if (row !== null && row < chosenRow - 0.15){
-            const after = r.plan[1] ? `the ${r.plan[1].shot.ball.id}` : 'the ball after';
+            const after = r.plan[1] ? `the ${nameOf(r.plan[1].shot.ball.id)}` : 'the ball after';
             return `${where}: ${leave}, but from there ${after} is harder (about ${row.toFixed(1)} balls ` +
                    `in a row on average, instead of ${chosenRow.toFixed(1)})`;
         }
@@ -397,12 +529,13 @@ function whyParagraph(advisor, shot, position, search, chance){
 
 /** The run: this ball and the ones after it, with the chance an
     experienced player pots them all, and an easier first pot passed up. */
-function runParagraph(shot, chance, position, easiest){
+function runParagraph(shot, chance, position, easiest, firstPoints = valueOf(shot.ball.id)){
     const steps = position.plan;
     if (!steps.length) return null;
-    const parts = [`the ${shot.ball.id} now`];
+    const snooker = snookerWords;
+    const parts = [`the ${nameOf(shot.ball.id)} now`];
     steps.forEach((s, i) => {
-        let part = `then the ${s.shot.ball.id} into the ${pocketLabel(s.shot.pocket)}`;
+        let part = `then the ${nameOf(s.shot.ball.id)} into the ${pocketLabel(s.shot.pocket)}`;
         if (i === 0 && s.rest && steps.length > 1) part += ` with ${tipLabel(0, s.y)} to the faint ring`;
         if (s.last) part += ' to finish';
         parts.push(part);
@@ -410,42 +543,121 @@ function runParagraph(shot, chance, position, easiest){
     let all = chance;
     for (const s of steps) all *= s.p;
     const count = ['both', 'all three', 'all four'][steps.length - 1] || `all ${steps.length + 1}`;
+    // Snooker counts points: each ball's value times the chance of getting
+    // that far.
+    let points = chance * firstPoints, reach = chance;
+    for (const s of steps){ reach *= s.p; points += reach * valueOf(s.shot.ball.id); }
+    const average = snooker ? `about ${points < 9.5 ? points.toFixed(1) : Math.round(points)} points on average`
+                            : `about ${ballsInRow(chance, steps).toFixed(1)} balls in a row on average`;
     const lines = [`Thinking ahead: ${parts.join(', ')}. An experienced player pots ${count} ${timesInTen(all)} ` +
-                   `(about ${ballsInRow(chance, steps).toFixed(1)} balls in a row on average).`];
+                   `(${average}).`];
     // The easiest pot (at its natural pace) when it beats this one: another
     // ball, another pocket, or this very pot played plainly.
     if (easiest && easiest.p > chance + 0.05){
         const e = easiest.shot;
-        if (e.ball !== shot.ball){
-            lines.push(`The ${e.ball.id} is an easier pot (${timesInTen(easiest.p)}), but starting with the ` +
-                       `${shot.ball.id} sets up the next balls better.`);
+        if (snooker && e.ball !== shot.ball && isRed(e.ball.id) && isRed(shot.ball.id)){
+            lines.push(`Another red is an easier pot (${timesInTen(easiest.p)}), but this one sets up the ` +
+                       'next balls better.');
+        } else if (e.ball !== shot.ball){
+            lines.push(`The ${nameOf(e.ball.id)} is an easier pot (${timesInTen(easiest.p)}), but starting with the ` +
+                       `${nameOf(shot.ball.id)} sets up the next balls better.`);
         } else if (e.pocket !== shot.pocket || !!e.bank !== !!shot.bank){
             lines.push(`The ${pocketLabel(e.pocket)} is the easier pocket (${timesInTen(easiest.p)}), but ` +
                        'this one sets up the next balls better.');
         } else {
-            lines.push(`Played plainly, the ${shot.ball.id} goes ${timesInTen(easiest.p)}; this stroke costs ` +
+            lines.push(`Played plainly, the ${nameOf(shot.ball.id)} goes ${timesInTen(easiest.p)}; this stroke costs ` +
                        'a little of that, but it sets up the next balls.');
         }
     }
     return lines.join(' ');
 }
 
-function describePot({ shot, position, odds, plan = null, easiest = null }, safety, matchPlay, rule, advisor = null){
+/** Snooker, a red now and a colour planned after it: which colour and why,
+    by its points and the position it gives on the next red, against the
+    best colour worth more (`options`: ThinkAhead.colourOptions). */
+function colourParagraph(game, shot, position, options){
+    const step = position.plan[0];
+    if (!isRed(shot.ball.id) || !step || !isColour(step.shot.ball.id)) return null;
+    const colour = step.shot.ball, name = ballName(colour.id);
+    const red = position.plan[1] || null;
+    const redWords = red ? `the next red goes ${timesInTen(red.p)}` : 'no red is clearly on';
+    let near = Infinity;
+    if (step.rest){
+        for (const b of game.balls){
+            if (isRed(b.id) && b !== shot.ball && b.onTable && !b.fallen){
+                near = Math.min(near, Math.hypot(b.mesh.position.x - step.rest.x, b.mesh.position.z - step.rest.z));
+            }
+        }
+    }
+    const take = `Then take the ${name} (${timesInTen(step.p)}): ${pointsWord(colour.id)}`;
+    const lines = [near < 0.6 && red ? `${take}, and the cue ball stays near the reds (${redWords}).`
+                                     : `${take}, and from there ${redWords}.`];
+    const higher = options.filter(o => valueOf(o.ball.id) > valueOf(colour.id))
+        .sort((a, b) => valueOf(b.ball.id) - valueOf(a.ball.id))[0];
+    if (higher){
+        const more = valueOf(higher.ball.id) - valueOf(colour.id);
+        const pot = higher.plan[0], after = higher.plan[1];
+        const why = !pot || higher.value <= 0 ? 'there is no pot on it from where the red leaves you'
+            : pot.p < step.p - 0.1 ? `it goes only ${timesInTen(pot.p)} from where the red leaves you`
+            : (after ? after.p : 0) < (red ? red.p : 0) - 0.1
+                ? (after ? `from it the next red goes only ${timesInTen(after.p)}` : 'from it no red is clearly on')
+                : 'this way more points come on average';
+        lines.push(`The ${ballName(higher.ball.id)} is worth ${more} more, but ${why}.`);
+    }
+    return lines.join(' ');
+}
+
+/** Snooker extras for a pot: the free ball, and snookers needed. */
+function snookerPotLines(shot, snk){
+    const lines = [];
+    if (snk.freeBall && !snk.onIds.includes(shot.ball.id)){
+        const on = snk.onIds.length === 1 && !isRed(snk.onIds[0]) ? snk.onIds[0] : null;
+        lines.push(`Free ball: aim at the ${ballName(shot.ball.id)} to nominate it. It counts as ` +
+                   (on ? `the ${ballName(on)} (${pointsWord(on)}) and goes back on its spot; you stay on the ${ballName(on)}.`
+                       : 'a red (1 point) and goes back on its spot, then you are on a colour.'));
+    }
+    if (snk.needs > 0) lines.push(neededLine(snk) + ' Pot what you can, then look to lay a snooker.');
+    return lines.length ? lines.join(' ') : null;
+}
+
+/** "You need 2 snookers: 31 behind with 27 left on the table." */
+function neededLine(snk){
+    return `You need ${snk.needs} snooker${snk.needs === 1 ? '' : 's'}: ${snk.behind} behind with ` +
+           `${snk.left} left on the table.`;
+}
+
+function describePot({ shot, position, odds, plan = null, easiest = null }, safety, matchPlay, rule, advisor = null,
+                     snk = null){
     const chance = odds.p;
     const pocket = pocketLabel(shot.pocket);
     const side = cutSide(shot);
     const cut = shot.cutDeg;
     // The pace the position search settled on, not the bare pot pace.
     const pct = Math.round((position ? position.power : shot.power) * 100);
+    const id = nameOf(shot.ball.id);
 
     let headline;
-    if (shot.bank) headline = `Bank the ${shot.ball.id} into the ${pocket}.`;
-    else if (shot.rail) headline = `Run the ${shot.ball.id} down the rail into the ${pocket}.`;
-    else headline = `Pot the ${shot.ball.id} in the ${pocket}.`;
+    if (snk){
+        // Fifteen reds look alike: say which one, and the colour planned
+        // after it.
+        const reds = advisor.game.balls.filter(b => isRed(b.id) && b.onTable && !b.fallen).length;
+        const which = isRed(shot.ball.id) && reds > 1 ? `the red ${zoneLabel(shot.ball.mesh.position)},` : `the ${id}`;
+        const step = position && position.plan && position.plan[0];
+        const then = step && isRed(shot.ball.id) && isColour(step.shot.ball.id) ? `, then the ${nameOf(step.shot.ball.id)}` : '';
+        headline = shot.bank ? `Bank ${which} into the ${pocket}${then}.`
+                 : shot.rail ? `Run ${which} along the cushion into the ${pocket}${then}.`
+                 : `Pot ${which} into the ${pocket}${then}.`;
+    }
+    else if (shot.bank) headline = `Bank the ${id} into the ${pocket}.`;
+    else if (shot.rail) headline = `Run the ${id} down the rail into the ${pocket}.`;
+    else headline = `Pot the ${id} in the ${pocket}.`;
 
     const lines = [];
     if (cut <= 4){
-        lines.push(`Dead straight — ~${pct}% power.`);
+        lines.push(`Dead straight${dash(!!snk)} ~${pct}% power.`);
+    } else if (snk){
+        lines.push(`Cut it ${cut}° to the ${side} (strike the ${side === 'right' ? 'left' : 'right'} ` +
+                   `side of the ball) at ~${pct}% power.`);
     } else {
         lines.push(`Cut it ${cut}° to the ${side} — strike the ${side === 'right' ? 'left' : 'right'} ` +
                    `side of the ball — at ~${pct}% power.`);
@@ -454,7 +666,8 @@ function describePot({ shot, position, odds, plan = null, easiest = null }, safe
         lines.push('It goes off the cushion first, so aim at the mirrored pocket, not the pocket.');
     }
     if (shot.rail){
-        lines.push('Hugging the cushion: aim it along the rail into the jaw, not at the hole.');
+        lines.push(snk ? 'Hugging the cushion: aim it along the cushion into the jaw, not at the hole.'
+                       : 'Hugging the cushion: aim it along the rail into the jaw, not at the hole.');
     }
 
     if (odds.margin !== null){
@@ -481,8 +694,17 @@ function describePot({ shot, position, odds, plan = null, easiest = null }, safe
         const why = advisor && whyParagraph(advisor, shot, { ...position, plan: steps }, plan && plan.search, chance);
         if (why) paragraphs.push(why);
     }
-    const run = runParagraph(shot, chance, { ...position, plan: steps }, easiest);
+    if (snk && position && plan && plan.colourOptions){
+        const colour = colourParagraph(advisor.game, shot, { ...position, plan: steps }, plan.colourOptions(position.rest));
+        if (colour) paragraphs.push(colour);
+    }
+    // A free ball scores the ball on's points (rule 12(c)).
+    const free = snk && snk.freeBall && !snk.onIds.includes(shot.ball.id);
+    const run = runParagraph(shot, chance, { ...position, plan: steps }, easiest,
+                             free ? valueOf(snk.onIds[0]) : valueOf(shot.ball.id));
     if (run) paragraphs.push(run);
+    const extra = snk && snookerPotLines(shot, snk);
+    if (extra) paragraphs.push(extra);
 
     return {
         kind: 'pot', shot, position, potChance: chance,
@@ -503,7 +725,8 @@ function describePot({ shot, position, odds, plan = null, easiest = null }, safe
     };
 }
 
-function describeSafety(safety, pot){
+function describeSafety(safety, pot, snk = null){
+    if (snk) return describeSnookerSafety(safety, pot, snk);
     const lines = [];
     lines.push(`Play the ${safety.ball.id} at ~${powerPct(safety.impulse)}% power — a full, ` +
                'straight hit, no pot attempt.');
@@ -539,14 +762,68 @@ function describeSafety(safety, pot){
     };
 }
 
-function describeEscape(esc, rules = null){
-    const id = esc.ball.id;
+/** Snooker safety advice: thin the red back to baulk, hide the cue ball
+    behind a colour, judged by the pot it leaves the opponent. */
+function describeSnookerSafety(safety, pot, snk){
+    const name = nameOf(safety.ball.id);
+    const thin = Math.abs(safety.thin || 0) >= 0.6;
+    const pct = powerPct(safety.impulse);
+    const left = safety.left;
+    let headline;
+    if (safety.snookers) headline = safety.behind ? `Play safe: leave them snookered behind the ${nameOf(safety.behind.id)}.`
+                                                  : 'Play safe: leave them snookered.';
+    else if (safety.cueRest.x < BAULK_X) headline = `Play safe: ${thin ? 'thin' : 'hit'} the ${name} and bring the cue ball back to baulk.`;
+    else headline = `Play safe: ${thin ? 'thin' : 'play'} the ${name} and leave the cue ball ${zoneLabel(safety.cueRest)}.`;
+
+    const lines = [];
+    const thick = thicknessWords(safety.thin || 0);
+    lines.push(thick === 'full ball'
+        ? `Hit the ${name} full at ~${pct}% power, centre ball, no pot attempt.`
+        : `Hit the ${name} ${thick === 'a thin edge' ? 'on a thin edge' : `about ${thick}`}, on its ${safety.side} side, ` +
+          `at ~${pct}% power, centre ball, no pot attempt.`);
+    lines.push(`The cue ball should finish ${zoneLabel(safety.cueRest)} and the ${name} ${zoneLabel(safety.objRest)}.`);
+    if (snk.freeBall && !snk.onIds.includes(safety.ball.id)){
+        lines.push(`Free ball: aim at the ${name} to nominate it; it counts as the ball on. You may not leave them ` +
+                   'snookered behind it (rule 12).');
+    }
+    if (safety.snookers){
+        lines.push(`That leaves them snookered: no ${safety.onWords} can be hit full in a straight line.`);
+    } else if (left.shot){
+        lines.push(`Their best pot from there is ${potPhrase(left.shot)}, which an experienced player makes ` +
+                   `${timesInTen(left.p)}.`);
+    } else {
+        lines.push('That leaves them nothing to pot: they have to play safe as well.');
+    }
+    if (snk.needs > 0) lines.push(neededLine(snk) + (safety.snookers ? ' A snooker is what wins it from here.' : ''));
+    if (pot){
+        lines.push(`You could take ${potPhrase(pot.shot)} instead, but an experienced player pots it only ` +
+                   `${timesInTen(pot.p)}, and a miss leaves them in.`);
+    }
+    return {
+        kind: 'safety', shot: safety, leftChance: left.p,
+        confidence: left.p < 0.2 ? 'good' : 'fair',
+        headline,
+        detail: lines.join(' '),
+        aimDir: safety.dir,
+        spinY: 0,
+        power: safety.impulse / MAX_IMPULSE,
+        cuePath: safety.cuePath,
+        objectPath: safety.objectPath,
+        ghost: safety.cuePath[1],
+        cueRest: safety.cueRest,
+        objRest: safety.objRest,
+    };
+}
+
+function describeEscape(esc, rules = null, snk = null){
+    const id = nameOf(esc.ball.id);
     const pct = Math.round(esc.power * 100);
     const tip = tipLabel(esc.x, esc.y);
     const lines = [];
+    const on = snk ? (isRed(esc.ball.id) ? 'red' : 'ball on') : 'legal ball';
     lines.push(esc.rails
-        ? `Every straight line to a legal ball is blocked. Send the cue ball off the ` +
-          `${esc.cushions.map(cushionLabel).join(', then the ')} at ~${pct}% power with ${tip}.`
+        ? `Every straight line to a ${on} is blocked. Send the cue ball off the ` +
+          `${esc.cushions.map(p => cushionLabel(p)).join(', then the ')} at ~${pct}% power with ${tip}.`
         : `The straight line is mostly blocked, but there is a gap: clip the edge of the ${id} ` +
           `at ~${pct}% power with ${tip}.`);
     lines.push(`It makes a legal hit${rules && rules.requiresRailAfterContact ? ' (with a cushion after it)' : ''} ` +
@@ -555,11 +832,20 @@ function describeEscape(esc, rules = null){
         lines.push(`The cue ball should settle around ${zoneLabel(esc.cueRest)}` +
                    (esc.objRest ? ` and the ${id} around ${zoneLabel(esc.objRest)}.` : '.'));
     }
-    lines.push('Making contact is the whole job here — miss it and it is a foul with ball in hand against you.');
+    if (snk){
+        lines.push('Making contact is the whole job here: miss it and it is a foul, at least 4 points to them.');
+        // Foul and a miss (rule 14): when snookered the referee judges
+        // whether the attempt was a fair one, and none is called when
+        // someone needs snookers before or because of the foul.
+        if (snk.match && snk.missCalled){
+            lines.push(`If you miss, the referee can call a foul and a miss; they may then have the balls put back ` +
+                       'and make you play it again.');
+        }
+    } else lines.push('Making contact is the whole job here — miss it and it is a foul with ball in hand against you.');
     return {
         kind: 'escape', shot: esc,
         confidence: esc.chance >= 0.9 ? 'good' : esc.chance >= 0.6 ? 'fair' : 'risky',
-        headline: `Snookered — ${escapeRoute(esc)}.`,
+        headline: `Snookered${dash(!!snk)} ${escapeRoute(esc)}.`,
         detail: lines.join(' '),
         aimDir: esc.dir,
         spinX: esc.x,
@@ -574,6 +860,19 @@ function describeEscape(esc, rules = null){
 }
 
 function describeSpray(spray, desperate){
+    if (snookerWords){
+        return { ...describeSprayPool(spray, desperate),
+                 headline: desperate ? `Nothing legal is reachable: accept the foul on the ${nameOf(spray.ball.id)}.`
+                                     : `No pot and no safety: hit the ${nameOf(spray.ball.id)} firmly.`,
+                 detail: desperate ? 'There is no clear line and no way round onto a ball on, so this is damage ' +
+                                     'limitation: hit through and give away as little as you can.'
+                                   : 'Nothing constructive is on. Make sure of hitting it: a miss gives away at ' +
+                                     'least 4 points.' };
+    }
+    return describeSprayPool(spray, desperate);
+}
+
+function describeSprayPool(spray, desperate){
     return {
         kind: 'spray', shot: spray,
         confidence: 'risky',
@@ -617,4 +916,88 @@ function describeBreak(brk, rules = null){
         ghost: brk.cuePath[1],
         cueRest: null,
     };
+}
+
+/** The snooker break-off (SnookerCoach.breakOffPlan) in words. */
+function describeBreakOff(b){
+    const colour = b.sign > 0 ? 'yellow' : 'green', hand = b.sign > 0 ? 'right' : 'left';
+    const cm = Math.round((D_RADIUS - Math.abs(b.spot.z)) * 100);
+    const lines = [
+        `Place the cue ball in the D between the brown and the ${colour}, about ${cm} cm in from the ${colour} ` +
+        'spot and just behind the baulk line (the green ring).',
+        `Aim at the end red of the back row on the ${colour} side and just clip its outside edge (${thicknessWords(b.thin)}: ` +
+        `the cue ball's line passes ${Math.round(b.thin * 100)}% of a ball's width outside the red's centre), with a touch ` +
+        `of ${hand}-hand side, at ~${Math.round(b.power * 100)}% power (about ${b.speed.toFixed(1)} m/s).`,
+        `The cue ball runs off the top cushion and the ${hand} side cushion and back down the table to baulk, ` +
+        'and the reds stay packed.',
+    ];
+    if (b.legal) lines.push(`Played exactly, the cue ball finishes ${snookerZone(b.rest)}.`);
+    lines.push('Too thin and you miss the red (a foul, 4 points to them); too full and you split the reds for them.');
+    return {
+        kind: 'breakoff', shot: b,
+        confidence: 'good',
+        headline: 'Break-off: clip the end red and bring the cue ball back to baulk.',
+        detail: lines.join(' '),
+        aimDir: b.dir,
+        spinX: b.x,
+        spinY: 0,
+        power: b.power,
+        cuePath: b.route,
+        objectPath: null,
+        ghost: b.contact,
+        cueRest: b.rest,
+        placeAt: b.spot,
+    };
+}
+
+/**
+ * Snooker, after the opponent's foul: which of the choices the referee
+ * offers (`foul.options`: 'play' on, 'playAgain' to make them play again,
+ * 'replace' to have the balls put back after a miss) suits the player,
+ * from the position the foul left. `ctx` is the player's turn as if they
+ * play on (with `foul.freeBall`, any ball counts as the ball on). Play on
+ * when the table gives a good pot (an experienced player's bar) or a safety
+ * that holds them; after a miss, put them back when it does not; else make
+ * the offender play again from a poor position. Returns { kind: 'foul',
+ * choice, headline, detail }.
+ */
+export function adviseFoulChoice(advisor, ctx, foul){
+    const rule = shootRule(advisor.game.mode);
+    const { targets, opponents = [], rules = null } = ctx;
+    const snk = snookerState(advisor, ctx);
+    const easiest = targets.length ? easiestPot(advisor, targets) : null;
+    const lines = [`${foul.penalty} points to you.`];
+    let choice, headline;
+    const pot = easiest ? `${potPhrase(easiest.shot)} (an experienced player pots it ${timesInTen(easiest.p)})` : null;
+    if (easiest && easiest.p >= rule.shootP){
+        choice = 'play';
+        headline = foul.freeBall ? 'Play on and take the free ball.' : 'Play on: there is a good pot.';
+        lines.push(`From here you have ${pot}.`);
+        if (foul.freeBall && !snk.onIds.includes(easiest.shot.ball.id)){
+            lines.push(`Free ball: aim at the ${ballName(easiest.shot.ball.id)} to nominate it; it counts as the ball on ` +
+                       'and goes back on its spot.');
+        }
+    } else if (foul.options.includes('replace')){
+        choice = 'replace';
+        headline = 'Put the balls back and make them play it again.';
+        lines.push(pot ? `The best pot from here is only ${pot}.` : 'Nothing is on to pot from here.');
+        lines.push('It was a foul and a miss, so they have to try that shot again, and another miss is more ' +
+                   'points to you.');
+    } else {
+        const safety = safestSafety(advisor, targets, opponents, rules, rule.safeties, snk);
+        if (safety && safety.left.p < rule.safeGood){
+            choice = 'play';
+            headline = 'Play on and play safe.';
+            lines.push((pot ? `The best pot is only ${pot}, ` : 'Nothing is on to pot, ') +
+                       `but a safety off the ${nameOf(safety.ball.id)} leaves them about ` +
+                       `${Math.round(safety.left.p * 100)}% to pot.`);
+            if (foul.freeBall) lines.push('With the free ball you may not leave them snookered behind it.');
+        } else {
+            choice = 'playAgain';
+            headline = 'Make them play again from there.';
+            lines.push((pot ? `The best pot is only ${pot}` : 'Nothing is on to pot') +
+                       ' and no safety holds them, so let them play this position.');
+        }
+    }
+    return { kind: 'foul', choice, headline, detail: lines.join(' '), confidence: choice === 'play' ? 'good' : 'fair' };
 }

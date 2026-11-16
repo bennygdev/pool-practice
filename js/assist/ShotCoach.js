@@ -1,3 +1,13 @@
+import { Table } from '../physics/Table.js';
+import { ballName } from '../match/SnookerSpec.js';
+
+// A ball that came within this of the pocket's aim point and stayed up
+// rattled in the jaws (pool tables). The snooker table's pockets are
+// smaller, so there it is the same share of the pocket's hole.
+const RATTLE = 0.12;
+const cornerHole = mode => Table.layout(mode).pockets.find(p => p.sx !== 0).holeRadius;
+const rattleOn = mode => Table.isSnooker(mode) ? RATTLE * cornerHole(mode) / cornerHole('billiards') : RATTLE;
+
 /**
  * After a missed pot, says whether it was pace or angle. Only speaks when the
  * first object ball moved was clearly heading for a pocket, and not after a
@@ -81,21 +91,24 @@ class ShotCoach {
         // Settled and the ball didn't drop.
         this.watching = null;
         const t = c.target;
-        const name = `${ball.id} ball`;
-        if (c.minDist < 0.12){
-            this.ui.log(`${name} rattled the ${t.pocket.name} — try a touch less power`);
+        // Snooker names the ball by its colour, with no dashes in the words.
+        const snooker = this.game.onSnooker;
+        const name = snooker ? `The ${ballName(ball.id)}` : `${ball.id} ball`;
+        const dash = snooker ? ':' : ' —';
+        if (c.minDist < rattleOn(this.game.mode)){
+            this.ui.log(`${name} rattled the ${t.pocket.name}${snooker ? ': try' : ' — try'} a touch less power`);
         } else if (t.ang <= 2.5){
             const travelled = Math.hypot(p.x - c.start.x, p.z - c.start.z);
             this.ui.log(travelled < t.dist - 0.1
-                ? `${name} — right line, not enough power`
-                : `${name} — so close, a hair off the ${t.pocket.name}`);
+                ? `${name}${dash} right line, not enough power`
+                : `${name}${dash} so close, a hair off the ${t.pocket.name}`);
         } else {
             // Fuller or thinner, measured against the cue ball's travel.
             const cueDir = this.game.cueball.shotDir;
             const pocketDot = t.px * cueDir.x + t.pz * cueDir.z;
             const departDot = c.dir.x * cueDir.x + c.dir.z * cueDir.z;
             const hint = pocketDot > departDot ? 'hit it fuller' : 'hit it thinner';
-            this.ui.log(`${name} missed the ${t.pocket.name} by ~${Math.round(t.ang)}° — power looked fine, ${hint}`);
+            this.ui.log(`${name} missed the ${t.pocket.name} by ~${Math.round(t.ang)}°${snooker ? ':' : ' —'} power looked fine, ${hint}`);
         }
     }
 }

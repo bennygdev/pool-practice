@@ -6,6 +6,7 @@ import { traceToBall, rest } from '../physics/ClothPath.js';
 import { playableStroke } from '../physics/CueReach.js';
 import { simulateShot, withResult } from '../physics/ShadowSim.js';
 import { LEAVE_JUDGE, cueSigma, leaveValue } from './ShotOdds.js';
+import { isRed } from '../match/SnookerSpec.js';
 
 let D;
 onTableChange(() => { D = Ball.RADIUS * 2; });
@@ -30,6 +31,9 @@ const TRIALS = 32;
 // OFF σ either side of it in aim and in pace.
 const FINALISTS = 4;
 const OFF = 1.5;
+// Snooker: routes this close to the surest hit count as sure enough to
+// choose between by what they leave (an estimate, not measured).
+const SNOOKER_HIT_SLACK = 0.1;
 
 /** Fixed standard-normal pairs (Halton points through Box-Muller). */
 const NORMALS = (() => {
@@ -47,10 +51,20 @@ const NORMALS = (() => {
     return out;
 })();
 
+/** Snooker: may `potted` drop on a stroke whose first contact was
+    `first`? After a red, only reds; after a colour, only that colour; after
+    a nominated free ball (not among `freeOn`, the real ball on), it and the
+    ball on. */
+export function snookerPotsLegal(first, potted, freeOn = null){
+    if (freeOn && !freeOn.includes(first)) return potted.every(id => id === first || freeOn.includes(id));
+    const red = isRed(first);
+    return potted.every(id => red ? isRed(id) : id === first);
+}
+
 /** Only a game with a ball you must hit can snooker you: a match, or
-    practice 9-ball (in free practice any ball will do). */
+    practice 9-ball or snooker (in free practice any ball will do). */
 export function canBeSnookered(matchPlay, rules){
-    return matchPlay || !!(rules && rules.id === '9ball');
+    return matchPlay || !!(rules && (rules.id === '9ball' || rules.id === 'snooker'));
 }
 
 /** Is `ball` snookered from where the cue ball sits: its full-ball line
@@ -120,6 +134,10 @@ class EscapeSearch {
         this.legalIds = legal.map(b => b.id);
         this.railRule = !!(rules && rules.requiresRailAfterContact);
         this.eightBall = !!(rules && rules.id === '8ball');
+        this.snooker = game.onSnooker;
+        // Snooker with a free ball (rule 12): the real ball on, which may
+        // drop along with the free ball.
+        this.freeOn = this.snooker && rules && rules.id === 'snooker' && rules.freeBall ? rules.ballOn().ids : null;
         this.opponents = opponents;
         this.userElev = userElev;
         const q = game.cueball.mesh.position;
@@ -259,6 +277,10 @@ class EscapeSearch {
     /** Is simulateShot result `r` a legal shot for the shooter? */
     legalResult(r){
         if (r.scratch || !this.legalIds.includes(r.firstContact)) return false;
+        // Snooker: only balls on may drop, reds after a red, the colour hit
+        // after a colour (rule 11: potting a ball not on is a foul); after a
+        // nominated free ball, it and the ball on (rule 12(d), (e)).
+        if (this.snooker) return snookerPotsLegal(r.firstContact, r.potted, this.freeOn);
         // The 8 down before it is the shooter's ball loses the game.
         if (this.eightBall && !this.legalIds.includes(8) && r.potted.includes(8)) return false;
         return !this.railRule || r.railAfter || r.potted.length > 0;
@@ -289,7 +311,10 @@ class EscapeSearch {
     /** Of the routes whose line is legal in the real physics, the best
         chance less what it leaves the opponent. The chance is half the
         analytic one, half the real runs (the one on the line counted
-        twice). */
+        twice). On the snooker table a miss is a foul and a miss (the balls
+        can be put back for another try), so hitting the ball on comes
+        first: of the routes within SNOOKER_HIT_SLACK of the surest, the one
+        that leaves the opponent least. */
     finish(){
         this.done = true;
         let top = null;
@@ -299,6 +324,11 @@ class EscapeSearch {
             r.hitChance = 0.5 * r.chance + 0.5 * real;
             r.value = r.hitChance * (1 - r.oppP);
             if (!top || r.value > top.value) top = r;
+        }
+        if (top && this.snooker){
+            const surest = Math.max(...this.routes.filter(r => r.legal).map(r => r.hitChance));
+            top = this.routes.filter(r => r.legal && r.hitChance >= surest - SNOOKER_HIT_SLACK)
+                .reduce((a, b) => b.oppP < a.oppP || (b.oppP === a.oppP && b.hitChance > a.hitChance) ? b : a);
         }
         if (!top) return false;
         const st = this.stroke(top.theta);

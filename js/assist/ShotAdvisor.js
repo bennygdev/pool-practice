@@ -5,10 +5,17 @@ import { ballCollision } from '../physics/Cloth.js';
 import { cueAt, strengthFor, spinVector, rest as clothRest } from '../physics/ClothPath.js';
 import { playableStroke, strokeComfort } from '../physics/CueReach.js';
 import { leaveValue, potChance, shotValue } from './ShotOdds.js';
+import { comesBack, respotPoint } from './SnookerCoach.js';
 
 let D;
 onTableChange(() => { D = Ball.RADIUS * 2; });
 const STILL = { x: 0, y: 0, z: 0 };
+// Snooker safeties: how far beside the object ball's centre the cue ball's
+// line passes, in ball widths (0 full ball, 0.85 a thin edge), either side,
+// and the paces tried (share of a full stroke) on the long table. Both are
+// estimates that cover a club player's safeties, not measured.
+const SNOOKER_SAFETY_LINES = [0, -0.5, 0.5, -0.7, 0.7, -0.85, 0.85];
+const SNOOKER_SAFETY_PACES = [0.2, 0.3, 0.42, 0.55];
 
 /**
  * The shot brain shared by the AI and the coach, always at full strength: it
@@ -84,8 +91,15 @@ class ShotAdvisor {
             if (style === 'analytic' && next.length){
                 const saved = cue.mesh.position.clone();
                 const wasFallen = shot.ball.fallen;
+                const ballAt = shot.ball.mesh.position.clone();
                 cue.mesh.position.set(rx, Ball.RADIUS, rz);
-                shot.ball.fallen = true; // it will be in the pocket
+                // It will be in the pocket; a snooker colour that comes back
+                // (the next ball on is a red, or the yellow after the last
+                // red) is on its spot instead.
+                if (this.game.onSnooker && comesBack(this.game, shot.ball, next.some(b => b.id <= shot.ball.id))){
+                    const at = respotPoint(this.game, shot.ball, { x: rx, z: rz });
+                    shot.ball.mesh.position.set(at.x, Ball.RADIUS, at.z);
+                } else shot.ball.fallen = true;
                 if (judge){
                     const left = leaveValue(this.game, next, { x: rx, z: rz }, judge);
                     reply = left.best && left.best.shot;
@@ -97,6 +111,7 @@ class ShotAdvisor {
                     if (reply) score += 3 * reply.score * comfort;
                 }
                 shot.ball.fallen = wasFallen;
+                shot.ball.mesh.position.copy(ballAt);
                 cue.mesh.position.copy(saved);
             }
             if (score > best.score){
@@ -283,6 +298,71 @@ class ShotAdvisor {
         }
         candidates.sort((a, b) => b.score - a.score);
         return candidates;
+    }
+
+    /** Snooker safeties, roughly best first: full and thin centre-ball hits
+        (SNOOKER_SAFETY_LINES ball widths beside each reachable ball on, at
+        SNOOKER_SAFETY_PACES of a full stroke), both balls run out on the
+        cloth (other balls ignored), the opponent's balls being
+        `opponents`. Ranked by a quick look: the cue ball far from the
+        nearest ball they are on (a long pot is a hard one) and the object
+        ball, if it is one of theirs, on a cushion. Each carries `thin` (the
+        line's offset, ball widths) and `side` (the side of the object ball
+        the cue ball meets, seen from the cue ball). The coach then weighs
+        the best by the pot they leave (CoachAdvice). */
+    snookerSafeties(targets, opponents){
+        const assist = this.assist;
+        const cue = this.game.cueball;
+        const Q = { x: cue.mesh.position.x, z: cue.mesh.position.z };
+        const mouths = Table.mouths(this.game.mode);
+        const out = [];
+        for (const ball of targets){
+            if (ball.fallen) continue;
+            const C = { x: ball.mesh.position.x, z: ball.mesh.position.z };
+            const wx = C.x - Q.x, wz = C.z - Q.z, d = Math.hypot(wx, wz);
+            if (d < D + 0.01) continue;
+            for (const off of SNOOKER_SAFETY_LINES){
+                // The cue ball's line turned so it passes `off` ball widths
+                // beside C; it meets the ball `reach` along.
+                const a = Math.asin(Math.max(-1, Math.min(1, off * D / d)));
+                const c = Math.cos(a), s = Math.sin(a);
+                const u = { x: (wx * c - wz * s) / d, z: (wx * s + wz * c) / d };
+                const reach = d * c - Math.sqrt(Math.max(0, D * D - d * d * s * s));
+                if (assist.sweepBlocked(Q, u, reach, [cue, ball])) continue;
+                const G = { x: Q.x + u.x * reach, z: Q.z + u.z * reach };
+                // Seen from the cue ball, the object ball's centre right of
+                // the line means the cue ball meets its left side.
+                const side = u.x * (C.z - Q.z) - u.z * (C.x - Q.x) > 0 ? 'left' : 'right';
+                for (const pace of SNOOKER_SAFETY_PACES){
+                    const at = cueAt(pace * MAX_IMPULSE, { x: 0, y: 0 }, reach);
+                    if (!at || at.v < 0.2) continue;
+                    const hit = ballCollision(G, { x: u.x * at.v, y: 0, z: u.z * at.v },
+                                              spinVector(u.x, u.z, at.wR), C, STILL, STILL);
+                    if (!hit) continue;
+                    const ob = clothRest(C, hit.v2, hit.w2, mouths);
+                    const cu = clothRest(G, hit.v1, hit.w1, mouths);
+                    if (ob.pocketed || cu.pocketed) continue;
+                    const cueRest = { x: cu.x, z: cu.z }, objRest = { x: ob.x, z: ob.z };
+                    let far = Infinity;
+                    for (const b of opponents){
+                        if (b.fallen) continue;
+                        const p = b === ball ? objRest : b.mesh.position;
+                        far = Math.min(far, Math.hypot(p.x - cueRest.x, p.z - cueRest.z));
+                    }
+                    // An object ball of theirs left on a cushion (within
+                    // 5 cm) is worth 0.3 m more distance: both estimates.
+                    const onCushion = Math.min(RAIL_X - Math.abs(ob.x), RAIL_Z - Math.abs(ob.z)) < 0.05;
+                    out.push({
+                        kind: 'safety', ball, dir: u, impulse: pace * MAX_IMPULSE, errMult: 1,
+                        railOk: ob.rails > 0 || cu.rails > 0, thin: off, side, cueRest, objRest,
+                        cuePath: [Q, G], objectPath: [C, objRest],
+                        score: Math.min(far, 3) + (opponents.includes(ball) && onCushion ? 0.3 : 0),
+                    });
+                }
+            }
+        }
+        out.sort((a, b) => b.score - a.score);
+        return out;
     }
 
     /** Where a full centre-ball safety hit on the ball at C from `d` away
