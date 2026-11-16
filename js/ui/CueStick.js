@@ -137,14 +137,12 @@ class CueStick {
         this.gapLabel.textContent = `Cue distance: ${(this.tipGap * 100).toFixed(1)} cm`;
     }
 
-    /** Whether a shot can be lined up (in a match, not until the last shot
-        has been judged). */
+    /** Whether a shot can be lined up: the game's own test for every way of
+        shooting (GameState.canShoot), so the stick can never strike while the
+        aim line is frozen, e.g. in snooker practice before the last stroke
+        has been judged. The stroke never asks this mid-strike. */
     get aiming() {
-        const gs = this.gameState;
-        return gs.state === 'playing' && this.game.cueball.onTable &&
-               this.game.cueball.isSleeping &&
-               (!gs.freeCam.enabled || (this.manualAim && !gs.placeMode)) &&
-               !(gs.matchManager && gs.matchManager.active && gs.matchManager.shotActive);
+        return this.gameState.canShoot;
     }
 
     /** Manual-cue mode is on and actually driving the aim. */
