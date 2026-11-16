@@ -97,10 +97,16 @@ export const PROFILES = {
 //                 cue ball's side cushion), `power` of a full stroke. Picked
 //                 by trial in this game's physics, not from a source: a sweep
 //                 over the four, the best played 12-16 times with each
-//                 level's error. With its own error pro comes back to baulk
-//                 about 10 times in 12 and never misses the red; hard plays
-//                 fuller (no misses in 16, back to baulk 1 in 4); medium and
-//                 easy fuller and softer still.
+//                 level's error. A miss of the reds comes mostly from the
+//                 tip error: side pushes the cue ball off its line, about
+//                 5.2° of aim per unit of side. Pro (16 Nov 2026, the line
+//                 eased from 0.85 to 0.8, the power from 0.58 to 0.57, after
+//                 0.85 missed the pack about once in 200): with its own error
+//                 back to baulk 78% of 182 tries, no in-offs, and its line can
+//                 turn 0.2° before it misses, about once in 3,400 break-offs.
+//                 Hard plays fuller (margin 0.82°, a miss about once in
+//                 8,000); medium (a miss about once in 15) and easy fuller
+//                 and softer still.
 //   foulChoice    after the opponent's foul: 'simple' always plays on;
 //                 'basic' puts the balls back after a miss from a snooker;
 //                 'judged' weighs the table each way. `maxReplace`: misses
@@ -167,7 +173,7 @@ const SNOOKER = {
               snooker: { pick: 'think', shots: 5, belief: 1, shootP: 0.5, safeGood: 0.4, safeties: 16,
                          judge: { aimErrDeg: 0.06, powerErr: 0.04, tipErr: 0.03 },
                          search: 'quick', checkPath: true, laySnookers: true,
-                         breakOff: { z: 0.08, thin: 0.85, side: -0.25, power: 0.58 },
+                         breakOff: { z: 0.08, thin: 0.8, side: -0.25, power: 0.57 },
                          foulChoice: 'judged', maxReplace: 6, concede: [3, 2, 2], maxBreak: true } },
 };
 
