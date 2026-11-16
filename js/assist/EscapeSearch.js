@@ -17,6 +17,10 @@ const STILL = { x: 0, y: 0, z: 0 };
 const SWEEP_STEP = 0.25 * Math.PI / 180;
 const POWERS = [0.25, 0.4, 0.55, 0.75];
 const MAX_RAILS = 3;
+// Aims traced in one piece of the sweep's work (a few ms on a busy table),
+// so a step can stop between pieces and the frame never waits on a whole
+// power.
+const SWEEP_PIECE = 120;
 // Snookered: the full-ball line is blocked, or less than this share of the
 // ball can be hit straight. A blocker this close to a line still blocks it.
 const VISIBLE_MIN = 0.5;
@@ -117,8 +121,8 @@ export function isSnookered(game, ball){
  *      line and a little off it in aim and pace. A legal escape in a match
  *      is worth less by the pot chance it leaves the opponent.
  *
- * Each step() works for a few milliseconds (a power of the sweep, or the
- * simulations, SearchSims), so the game keeps rendering.
+ * Each step() works for a few milliseconds (pieces of the sweep and the
+ * chances, then the simulations, SearchSims), so the game keeps rendering.
  */
 class EscapeSearch {
     /** `balls`: the balls to reach (the A key's one, or every legal ball).
@@ -148,7 +152,8 @@ class EscapeSearch {
             .map(b => ({ x: b.mesh.position.x, z: b.mesh.position.z, ball: b }));
         this.mouths = Table.mouths(game.mode);
         this.strokes = new Map();
-        this.powerIndex = 0;
+        // Steps 1 and 2 below, a piece at a time.
+        this.analysis = this.analyse();
         this.windows = [];
         this.routes = [];
         this.queue = [];
@@ -157,20 +162,19 @@ class EscapeSearch {
         this.sims = new SearchSims(game);
     }
 
-    /** One frame's work: powers of the sweep, then the simulations
+    /** One frame's work: the sweep and the chances, then the simulations
         (SearchSims). True while there is more to do. */
     step(){
         if (this.done) return false;
         return this.sims.step(() => this.nextWork());
     }
 
-    /** The next piece of work: one power of the sweep, one simulation, or
-        the answer. False once the search is over. */
+    /** The next piece of work: a piece of the sweep or the chances, one
+        simulation, or the answer. False once the search is over. */
     nextWork(){
-        if (this.powerIndex < POWERS.length){
-            this.sweep(POWERS[this.powerIndex++]);
-            if (this.powerIndex === POWERS.length) this.rank();
-            return true;
+        if (this.analysis){
+            if (!this.analysis.next().done) return true;
+            this.analysis = null;
         }
         const c = this.queue.shift();
         if (!c) return this.finish();
@@ -205,12 +209,23 @@ class EscapeSearch {
         return tr.hit.ball.id * 10 + tr.rails;
     }
 
+    /** Steps 1 and 2 (a generator, a piece of work per yield): the sweep at
+        every power, then each window's chance. */
+    *analyse(){
+        for (const power of POWERS) yield* this.sweep(power);
+        yield* this.rank();
+    }
+
     /** Every aim at `power`; runs that take the same route become windows,
-        their edges refined by bisection. */
-    sweep(power){
+        their edges refined by bisection. A generator: it yields after every
+        SWEEP_PIECE aims and after each window. */
+    *sweep(power){
         const n = Math.round(2 * Math.PI / SWEEP_STEP);
         const keys = new Array(n);
-        for (let i = 0; i < n; i++) keys[i] = this.route(i * SWEEP_STEP, power);
+        for (let i = 0; i < n; i++){
+            keys[i] = this.route(i * SWEEP_STEP, power);
+            if ((i + 1) % SWEEP_PIECE === 0) yield;
+        }
         // Start the scan where no route runs, so none wraps past zero.
         const start = keys.findIndex(r => r < 0);
         if (start < 0) return; // every aim reaches one; not a snooker
@@ -231,6 +246,7 @@ class EscapeSearch {
             const ball = this.balls.find(b => b.id === Math.floor(key / 10));
             this.windows.push({ power, ball, rails: key % 10, lo, hi, theta: (lo + hi) / 2 });
             k = j;
+            yield;
         }
     }
 
@@ -250,8 +266,9 @@ class EscapeSearch {
     }
 
     /** Each window's chance by the analytic model; the best few distinct
-        routes go on to the real physics. */
-    rank(){
+        routes go on to the real physics. A generator: it yields after each
+        window. */
+    *rank(){
         for (const w of this.windows){
             const sigma = cueSigma(KICK_JUDGE, w.power);
             let legal = 0;
@@ -260,6 +277,7 @@ class EscapeSearch {
             }
             w.chance = legal / TRIALS;
             w.sigma = sigma;
+            yield;
         }
         // Best first; on a tie, fewer cushions, then softer.
         const order = [...this.windows].sort((a, b) =>
