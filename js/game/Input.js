@@ -24,6 +24,9 @@ class Input {
         on('diffProBtn', () => gs.startMatch('pro'));
         on('gameEightBtn', () => gs.setMatchGame('8ball'));
         on('gameNineBtn', () => gs.setMatchGame('9ball'));
+        // On the snooker table the game is snooker; the frames choice.
+        on('gameSnookerBtn', () => {});
+        for (const n of [1, 3, 5]) on(`frames${n}Btn`, () => gs.setSnookerFrames(n));
         on('tableSnookerBtn', () => gs.setTableMode('snooker'));
         on('tableBilliardsBtn', () => gs.setTableMode('billiards'));
         on('tableSnooker12Btn', () => gs.setTableMode('snooker12'));
@@ -37,6 +40,11 @@ class Input {
         on('msgMenuBtn', () => gs.exitToMenu());
         on('rematchBtn', () => gs.startMatch(gs.matchManager.difficulty));
         on('playAgainBtn', () => gs.rackAgain());
+        // A snooker match: the next frame, and claiming or conceding one.
+        const snooker = action => () => { if (gs.matchManager.snooker) action(gs.matchManager.snooker); };
+        on('nextFrameBtn', snooker(s => s.nextFrame()));
+        on('claimBtn', snooker(s => s.playerClaim()));
+        on('concedeBtn', snooker(s => s.playerConcede()));
 
         // The left-hand column.
         on('coachBtn', () => gs.coachPanel.toggle());
@@ -185,7 +193,7 @@ class Input {
     click(e){
         const gs = this.gs;
         if (gs.state !== 'playing' || gs.freeCam.enabled) return;
-        if (e.target.closest('button, #helpModal, .gamelog, #spinControl')) return;
+        if (e.target.closest('button, #helpModal, .gamelog, #spinControl, #snookerHud, #snookerAsk')) return;
 
         if (gs.charging){
             gs.releaseShot();

@@ -63,7 +63,6 @@
     <div id="mainMenu" class="menu hide">
       <h1>Pool Practice</h1>
       <button type="button" id="menuMatchBtn">Match vs AI</button>
-      <div id="menuMatchHint">Snooker matches vs the AI are coming soon</div>
       <button type="button" id="menuPracticeBtn">Free Practice</button>
       <div id="tableChoice">
         <span>Table</span>
@@ -79,6 +78,14 @@
         <span>Game</span>
         <button type="button" id="gameEightBtn" class="active">8-ball</button>
         <button type="button" id="gameNineBtn">9-ball</button>
+        <button type="button" id="gameSnookerBtn">Snooker</button>
+      </div>
+      <!-- Snooker table only -->
+      <div id="framesChoice">
+        <span>Frames</span>
+        <button type="button" id="frames1Btn">Best of 1</button>
+        <button type="button" id="frames3Btn">Best of 3</button>
+        <button type="button" id="frames5Btn">Best of 5</button>
       </div>
       <button type="button" id="diffEasyBtn">Easy</button>
       <button type="button" id="diffMediumBtn">Medium</button>
@@ -87,10 +94,15 @@
       <div id="lagOption">
         <label><input type="checkbox" id="lagChk" checked> Lag for the break</label>
         <span id="lagHelp" tabindex="0" role="note" aria-label="What lagging is">?<span
-          class="tip">You and the AI roll a ball each off the far cushion at the same
+          class="tip"><span class="poolTip">You and the AI roll a ball each off the far cushion at the same
           moment. Closest to the near rail breaks. Crossing the middle, touching a side
           cushion, missing the far cushion or hitting it twice all lose the lag.
-          Switch it off to always break yourself.</span></span>
+          Switch it off to always break yourself.</span><span class="snookerTip">You and the AI
+          roll a ball each from the baulk line off the top cushion at the same moment. Closest
+          to the baulk cushion wins and chooses who breaks off; after that the break-off
+          alternates each frame. Crossing the middle, touching a side cushion, missing the top
+          cushion or hitting it twice all lose the lag. Switch it off to break off the first
+          frame yourself.</span></span></span>
       </div>
       <button type="button" id="diffBackBtn" class="menuBack">&#8592; Back</button>
     </div>
@@ -106,6 +118,31 @@
         <div class="groupLabel">Open table</div>
         <div class="ballRow"></div>
       </div>
+    </div>
+
+    <!-- Snooker scoreboard (match and practice) -->
+    <div id="snookerHud" class="hide">
+      <div id="snkBoard">
+        <div id="snkYou" class="snkSide"><span class="snkName">You</span><span class="snkScore">0</span></div>
+        <div id="snkFrames"></div>
+        <div id="snkAi" class="snkSide"><span class="snkScore">0</span><span class="snkName">AI</span></div>
+      </div>
+      <div id="snkInfo"></div>
+      <div id="snkBadges">
+        <span id="snkFreeBall" class="snkBadge hide">Free ball</span>
+        <span id="snkWarning" class="snkBadge snkWarn hide">One more miss loses the frame</span>
+      </div>
+      <div id="snkActions">
+        <button type="button" id="claimBtn" class="hide">Claim the frame</button>
+        <button type="button" id="concedeBtn" class="hide">Concede frame</button>
+      </div>
+    </div>
+
+    <!-- A snooker choice: who breaks off, or what to do after a foul -->
+    <div id="snookerAsk" class="hide" role="dialog" aria-modal="false" aria-labelledby="askTitle">
+      <h3 id="askTitle"></h3>
+      <div id="askBody"></div>
+      <div id="askButtons"></div>
     </div>
 
     <!-- 9-ball strip -->
@@ -156,6 +193,8 @@
         <li>Spin — click the cue ball (bottom-right) or pick Follow / Stop / Draw</li>
         <li>Match fouls (scratch, wrong ball first, hitting nothing) — opponent gets ball in hand: press Place Ball (P) and drag the cue ball</li>
         <li>Lag for the break — you and the AI roll a ball each off the far cushion at the same moment; closest to the near rail breaks. Crossing the middle, touching a side cushion, missing the far cushion or hitting it twice all lose the lag</li>
+        <li>Snooker match (the Snooker table, then Match vs AI): best of 1, 3 or 5 frames under the official rules. The scoreboard shows the scores, your break, the ball on (the ball you must hit first: a red, then a colour, then a red again; with the reds gone the colours in order, yellow to black), the points left and how many snookers a player needs. After a red, the colour you aim at is the one you nominate. A foul gives the other player at least 4 points and the choice to play on or make the fouler play again; after a foul and a miss (not hitting the ball on when you could have) they can also have every ball put back. A foul that leaves you snookered gives you a free ball: any ball counts as the ball on. With the cue ball in hand, place it in the D. You can concede once someone needs snookers, and claim the frame with only the black left and more than 7 ahead</li>
+        <li>Rack Snooker (practice on the Snooker table): the snooker rules without an opponent: pot a red, then any colour, which comes back on its spot, then a red again; the scoreboard shows the ball on and your break. An in-off puts the cue ball in hand in the D</li>
         <li>Break shots only — the power bar opens up to 150%, marked with a tick where normal full power sits</li>
         <li>B or the Timed Break button — the break's power bar becomes a needle sweeping nested zones: blue 100%, yellow 135%, orange 165%, red 200%. Miss every window and the break is a flat 100%, so the extra power is a gamble, not a gift. The AI plays the same meter, and the better the difficulty the more often it buries the red</li>
         <li>Perfect Rack / Random Rack button — a perfect rack puts every ball exactly on its spot, so the same break spreads the same way every time. A random rack moves each ball a few thousandths of a millimetre off its spot, far too little to see, and no two breaks spread alike. Takes effect on the next rack</li>
@@ -241,6 +280,7 @@
       <div id="messageButtons">
         <button type="button" id="playAgainBtn" class="hide">Play again</button>
         <button type="button" id="rematchBtn" class="hide">Try again</button>
+        <button type="button" id="nextFrameBtn" class="hide">Next frame</button>
         <button type="button" id="msgMenuBtn" class="hide">Exit to menu</button>
       </div>
     </div>

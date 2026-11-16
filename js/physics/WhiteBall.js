@@ -4,6 +4,11 @@ import { Ball } from './Ball.js';
 import { MAX_TIP } from './tuning.js';
 import { strike, squirtAngle, throwDeg } from './Cloth.js';
 
+// A ball the cue ball meets again more than this many physics substeps
+// (about 10 ms) after it last met it is a fresh contact (off a cushion, say)
+// and is logged again; closer than that it is the same impact chattering.
+const RECONTACT_STEPS = 5;
+
 /**
  * The cue ball: a Ball that can be struck (Cloth.strike: the tip's contact
  * point sets its speed and spin) and draws the aiming guides while it waits
@@ -35,14 +40,35 @@ class WhiteBall extends Ball {
 
         // First object ball touched since the strike, for the foul rules.
         this.firstContactId = null;
+        // Every ball touched since the last real strike (never a shadow
+        // simulation's): { id, step }, `step` counting physics substeps from
+        // the strike (0 = the first), a ball listed again each time it is met
+        // afresh. The snooker referee wants every ball of the first impact,
+        // and to tell a ball the cue ball was resting against from one it
+        // went on to hit (or came back to).
+        this.touched = [];
+        this.lastMet = new Map();   // id -> the last substep it was met
+        this.strikeStep = 0;
 
         this.rigidBody.addEventListener('collide', (e) => this.onCollide(e));
     }
 
     onCollide(e){
-        if (this.firstContactId !== null) return;
+        if (this.firstContactId !== null && this.game.simEvents) return;
         const hitBall = this.game.balls.find(b => b.rigidBody === e.body && b !== this);
-        if (hitBall) this.firstContactId = hitBall.id;
+        if (!hitBall) return;
+        if (this.firstContactId === null) this.firstContactId = hitBall.id;
+        this.noteContact(hitBall.id);
+    }
+
+    /** Log a ball touched in a real stroke (see `touched`). Also told of the
+        contacts that happen inside a cluster burst (BallContacts). */
+    noteContact(id){
+        if (this.game.simEvents) return;
+        const step = this.game.world.stepnumber - this.strikeStep;
+        const last = this.lastMet.get(id);
+        this.lastMet.set(id, step);
+        if (last === undefined || step - last > RECONTACT_STEPS) this.touched.push({ id, step });
     }
 
     setSpin(x, y){
@@ -209,6 +235,11 @@ class WhiteBall extends Ball {
         this.rigidBody.velocity.set(v.x, 0, v.z);
         this.rigidBody.angularVelocity.set(w.x, w.y, w.z);
         this.firstContactId = null;
+        if (!this.game.simEvents){
+            this.touched = [];
+            this.lastMet = new Map();
+            this.strikeStep = this.game.world.stepnumber;
+        }
         this.shotDir.copy(dir);
     }
 
@@ -218,12 +249,21 @@ class WhiteBall extends Ball {
         this.hit(strength, elevation);
     }
 
-    /** Scratched: back to its start (the head spot, or the D on the
-        snooker table), at rest. */
+    /** Scratched: back to its start on a pool table (the head spot), at
+        rest. On the snooker table an in-off (the cue ball going into a
+        pocket) drops into the pocket like any ball and stays there until
+        every ball has stopped, so it can't run into the balls still
+        rolling; it then comes back in hand in the D. */
     onEnterHole(){
+        if (this.game.onSnooker && !this.game.simEvents){
+            // Ball.onEnterHole shows it in the pocket (its 'balldrop' for
+            // the cue ball is ignored); the referee hears of the in-off.
+            super.onEnterHole();
+            this.game.onPocketed({ event: 'whitedrop' });
+            return;
+        }
         const v = this.rigidBody.velocity;
         if (this.game.sound && !this.game.simEvents) this.game.sound.pocket(Math.hypot(v.x, v.y, v.z));
-
         this.rigidBody.velocity = new CANNON.Vec3(0);
         this.rigidBody.angularVelocity = new CANNON.Vec3(0);
         this.rigidBody.position.copy(this.startPosition);

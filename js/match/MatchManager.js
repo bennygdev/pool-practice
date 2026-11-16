@@ -3,12 +3,16 @@ import { Lag } from './Lag.js';
 import { Ball } from '../physics/Ball.js';
 import { Table } from '../physics/Table.js';
 import { tableView } from './Rules.js';
+import { SnookerMatch } from './SnookerMatch.js';
+import { BAULK_X, D_RADIUS } from './SnookerSpec.js';
 import { renderGroupPanel } from '../ui/MatchHud.js';
 
 /**
- * A match against the AI, 8-ball or 9-ball: turns, ball in hand and settle
- * timing, with the lag for the break (Lag.js) first. The game's own rules
- * come from the rules object passed to start() (Rules.js).
+ * A match against the AI, 8-ball, 9-ball or snooker: turns, ball in hand
+ * and settle timing, with the lag for the break (Lag.js) first. The game's
+ * own rules come from the rules object passed to start() (Rules.js,
+ * SnookerRules.js); a snooker match's frames, strokes and verdicts are
+ * SnookerMatch's (`this.snooker`, null in pool).
  */
 class MatchManager {
     constructor(game, gameState){
@@ -24,6 +28,7 @@ class MatchManager {
         this.ballInHand = null;   // 'player' | 'ai' | null
         this.phase = 'play';      // 'lag' | 'play'
         this.rules = null;        // set by start()
+        this.snooker = null;      // a snooker match (SnookerMatch)
         this.lag = new Lag(this);
 
         document.getElementById('aiDifficulty').onchange =
@@ -47,10 +52,12 @@ class MatchManager {
         if (this.active) this.ui.log(`AI difficulty: ${level}`);
     }
 
-    start(difficulty, lag = true, rules){
+    /** `opts.bestOf`: frames in a snooker match (1, 3 or 5). */
+    start(difficulty, lag = true, rules, opts = {}){
         this.active = true;
         this.rules = rules;
         this.rules.reset();
+        this.snooker = rules.id === 'snooker' ? new SnookerMatch(this, opts.bestOf || 1) : null;
         this.setDifficulty(difficulty);
         this.isBreak = true;
         this.shotActive = false;
@@ -59,7 +66,8 @@ class MatchManager {
         this.aiDelay = 0;
         document.body.classList.add('match');
         this.updateHud();
-        this.ui.log(`${rules.name} match vs AI (${difficulty})`);
+        const frames = this.snooker && this.snooker.bestOf > 1 ? `, best of ${this.snooker.bestOf} frames` : '';
+        this.ui.log(`${rules.name} match vs AI (${difficulty})${frames}`);
         if (lag) this.lag.start();
         else this.startBreak('player');
     }
@@ -74,9 +82,10 @@ class MatchManager {
         return this.game.balls.filter(b => ids.includes(b.id) && !b.fallen);
     }
 
-    /** Placement limits: a 9-ball break goes behind the head string; ball in
-        hand goes anywhere. */
+    /** Placement limits: a 9-ball break goes behind the head string, the
+        snooker cue ball in hand in the D; pool ball in hand goes anywhere. */
     placementBounds(){
+        if (this.active && this.snooker) return { d: { x: BAULK_X, z: 0, r: D_RADIUS } };
         if (this.active && this.isBreak && this.rules.breakInKitchen && this.turn === 'player'){
             return { xMax: -Table.LENGTH / 4 };
         }
@@ -90,6 +99,10 @@ class MatchManager {
         this.phase = 'play';
         this.ai.cancel();
         this.game.lagBall.removeFromTable();
+        if (this.snooker){
+            this.snooker.abort();
+            this.snooker = null;
+        }
         document.body.classList.remove('match');
     }
 
@@ -107,8 +120,13 @@ class MatchManager {
         if (ball.id > 0) ev.railBalls.add(ball.id);
     }
 
-    /** Lag settled (or skipped): rack the game and hand `who` the break. */
-    startBreak(who){
+    /** Lag settled (`lagged`) or skipped: rack the game and hand `who` the
+        break. In snooker the lag's winner chooses who breaks off. */
+    startBreak(who, lagged = false){
+        if (this.snooker){
+            this.snooker.afterLag(who, lagged);
+            return;
+        }
         this.phase = 'play';
         this.isBreak = true;
         this.shotActive = false;
@@ -168,6 +186,7 @@ class MatchManager {
 
     /** Everything the AI needs to plan a turn. */
     aiContext(){
+        if (this.snooker) return this.snooker.aiContext();
         return {
             targets: this.targetsFor('ai'),
             opponents: this.targetsFor('player'),
@@ -180,6 +199,10 @@ class MatchManager {
     onShotFired(by){
         if (this.phase === 'lag'){
             this.lag.onShotFired();
+            return;
+        }
+        if (this.snooker){
+            this.snooker.onShotFired(by);
             return;
         }
         // Call out the AI's timed break, as for the player's.
@@ -227,19 +250,23 @@ class MatchManager {
             this.lag.update(dt);
             return;
         }
+        if (this.snooker) this.snooker.update();
 
         if (this.aiDelay > 0 && !this.shotActive && this.turn === 'ai'
             && this.gameState.state === 'watching'){
             this.aiDelay -= dt;
             if (this.aiDelay <= 0){
+                // In snooker the AI may claim or concede the frame instead.
+                if (this.snooker && !this.snooker.aiTurnStart()) return;
                 if (this.ballInHand === 'ai'){
                     this.ballInHand = null;
                     this.ai.chooseBallInHand(this.aiContext());
-                    this.ui.log('The AI places the cue ball');
+                    this.ui.log(this.snooker ? 'The AI places the cue ball in the D' : 'The AI places the cue ball');
                 } else if (this.isBreak){
                     this.ai.placeForBreak(this.rules);
                 }
                 this.ai.beginTurn(this.aiContext());
+                if (this.snooker) this.snooker.onAiPlanned();
             }
         }
 
@@ -253,6 +280,10 @@ class MatchManager {
     }
 
     resolveShot(){
+        if (this.snooker){
+            this.snooker.resolve();
+            return;
+        }
         this.shotActive = false;
         const shooter = this.turn;
         const ev = this.shotEvents;
@@ -313,6 +344,12 @@ class MatchManager {
 
     updateHud(){
         if (!this.rules) return;
+        if (this.snooker){
+            // The snooker scoreboard replaces the group panels.
+            this.ui.hide('matchHud');
+            this.snooker.renderHud();
+            return;
+        }
         const table = this.tableView();
         if (this.rules.id === '9ball'){
             // One shared rack: the strip's name tabs show the turn.

@@ -10,10 +10,11 @@ class CameraModes {
         this.placeButton = document.getElementById('placeBallBtn');
     }
 
-    /** Free look is allowed in any mode and on either turn, except mid-stroke. */
+    /** Free look is allowed in any mode and on either turn, except mid-stroke
+        (and while a snooker choice waits, to look the table over first). */
     canEnterFreeCam(){
         const gs = this.gs;
-        if (gs.state !== 'playing' && gs.state !== 'watching' && gs.state !== 'cleared') return false;
+        if (!['playing', 'watching', 'cleared', 'deciding'].includes(gs.state)) return false;
         return !gs.charging && !gs.cueStick.pulling;
     }
 
@@ -32,8 +33,9 @@ class CameraModes {
         const gs = this.gs;
         gs.shotLines.clear();
         this.freeCam.enable(mode);
-        // A 9-ball break is placed behind the head string; otherwise anywhere.
-        this.freeCam.setBounds(gs.matchManager.placementBounds());
+        // A 9-ball break is placed behind the head string, the snooker cue
+        // ball in hand in the D; otherwise anywhere.
+        this.freeCam.setBounds(gs.placementBounds());
         gs.ui.show('freecamControls');
         // The fly pad takes the spin pad's place.
         gs.ui.hide('mobileControls');
@@ -120,19 +122,21 @@ class CameraModes {
         }
         if (!this.canPlaceCueBall()){
             gs.ui.log(gs.matchManager.active
-                ? 'The cue ball only moves with ball in hand, or when placing your break'
+                ? (gs.matchManager.snooker ? 'The cue ball only moves when it is in hand in the D'
+                                           : 'The cue ball only moves with ball in hand, or when placing your break')
                 : 'Wait for the cue ball to settle');
             return;
         }
         // Already up in the air on a look-around: just pick the ball up.
         if (fc.enabled){
             fc.mode = 'place';
-            fc.setBounds(gs.matchManager.placementBounds());
+            fc.setBounds(gs.placementBounds());
         } else {
             this.enterCam('place');
         }
         this.refreshButtons();
-        gs.ui.log('Ball in hand — drag the cue ball where you want it, then exit to confirm');
+        gs.ui.log(fc.bounds.d ? 'Cue ball in hand: drag it anywhere in the D, then exit to confirm'
+                              : 'Ball in hand — drag the cue ball where you want it, then exit to confirm');
     }
 
     /** Manual cue: the camera flies free while the stick is aimed by hand. */

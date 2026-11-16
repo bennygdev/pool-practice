@@ -846,7 +846,7 @@ body{
   padding: 5px 15px;
 }
 
-#tableChoice, #gameChoice{
+#tableChoice, #gameChoice, #framesChoice{
   display: flex;
   align-items: center;
   gap: 8px;
@@ -854,38 +854,38 @@ body{
   font-size: 14px;
   color: #ccc;
 }
-#gameChoice{ margin: 0 0 16px; }
+#gameChoice, #framesChoice{ margin: 0 0 16px; }
 
-#tableChoice button, #gameChoice button{
+#tableChoice button, #gameChoice button, #framesChoice button{
   width: auto;
   padding: 7px 16px;
   font-size: 14px;
   background-color: rgba(255, 255, 255, 0.12);
 }
 
-#tableChoice button:hover, #gameChoice button:hover{
+#tableChoice button:hover, #gameChoice button:hover, #framesChoice button:hover{
   border: 3px solid #fff;
   padding: 4px 13px;
 }
 
-#tableChoice button.active, #gameChoice button.active{
+#tableChoice button.active, #gameChoice button.active, #framesChoice button.active{
   background-color: #0a7d4f;
 }
 
-/* The snooker table (body.snookerTable): no snooker match yet, and the
-   pool games' buttons don't apply. */
+/* The snooker table (body.snookerTable): the pool games' buttons don't
+   apply, and a match there is snooker, with a frames choice. */
 .menu button:disabled{
   opacity: 0.45;
   cursor: not-allowed;
   pointer-events: none;
 }
-#menuMatchHint{
-  display: none;
-  margin-top: -8px;
-  font-size: 13px;
-  color: #ccc;
-}
-body.snookerTable #menuMatchHint{ display: block; }
+#gameSnookerBtn, #framesChoice, #lagHelp .snookerTip{ display: none; }
+body.snookerTable #gameEightBtn,
+body.snookerTable #gameNineBtn,
+body.snookerTable #lagHelp .poolTip{ display: none; }
+body.snookerTable #gameSnookerBtn{ display: inline-block; cursor: default; }
+body.snookerTable #framesChoice{ display: flex; }
+body.snookerTable #lagHelp .snookerTip{ display: inline; }
 body.snookerTable #play9Btn,
 body.snookerTable #timedBtn{ display: none; }
 
@@ -1202,6 +1202,163 @@ body.match #coachPanel{
     font-size: 11px;
     padding: 4px 6px;
   }
+}
+
+/* ---------- Snooker scoreboard and choices ---------- */
+#snookerHud{
+  position: absolute;
+  top: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 12px 8px;
+  border-radius: 12px;
+  background: rgba(20, 20, 20, 0.62);
+  color: #eaeaea;
+  z-index: 12;
+  max-width: calc(100vw - 260px);
+}
+#snkBoard{
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+}
+#snookerHud.practice #snkBoard{ display: none; }
+.snkSide{
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 110px;
+  padding: 4px 12px;
+  border-radius: 8px;
+  background-color: rgba(40, 40, 40, 0.45);
+  opacity: 0.55;
+  transition: opacity 0.3s, background-color 0.3s;
+}
+#snkYou{ justify-content: space-between; }
+#snkAi{ justify-content: space-between; }
+.snkSide.active{
+  background-color: rgba(20, 125, 45, 0.8);
+  opacity: 1;
+}
+.snkName{ font-size: 14px; font-weight: 600; }
+.snkScore{ font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }
+#snkFrames{
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 0 6px;
+  font-size: 13px;
+  color: #ccc;
+  white-space: nowrap;
+}
+.snkFrameScore{ font-size: 15px; font-weight: 700; color: #fff; }
+.snkBestOf{ font-size: 10px; opacity: 0.8; }
+#snkInfo{
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 5px 12px;
+  font-size: 12px;
+}
+.snkChip{
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+.snkDot{
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.45);
+  box-sizing: border-box;
+}
+#snkBadges{ display: flex; gap: 6px; }
+#snkBadges:not(:has(.snkBadge:not(.hide))){ display: none; }
+.snkBadge{
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: #0a7d4f;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.6px;
+  text-transform: uppercase;
+}
+.snkBadge.snkWarn{ background: #b52222; }
+#snkActions{ display: flex; gap: 8px; }
+#snkActions:not(:has(button:not(.hide))){ display: none; }
+#snkActions button{
+  padding: 5px 12px;
+  border: none;
+  border-radius: 7px;
+  font-size: 12px;
+  color: #fff;
+  background-color: #555;
+  cursor: pointer;
+}
+#claimBtn{ background-color: #0a7d4f; }
+#snkActions button:hover{ outline: 2px solid #fff !important; }
+
+#snookerAsk{
+  position: absolute;
+  left: 50%;
+  bottom: 70px;
+  transform: translateX(-50%);
+  box-sizing: border-box;
+  width: min(92vw, 470px);
+  padding: 12px 16px 14px;
+  border-radius: 12px;
+  background: rgba(16, 18, 24, 0.9);
+  border: 1px solid #3a3f4b;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.55);
+  color: #e6e6e6;
+  z-index: 25;
+  text-align: left;
+}
+#askTitle{ margin: 0 0 6px; font-size: 17px; }
+#askBody p{ margin: 4px 0; font-size: 13px; line-height: 1.4; }
+#askButtons{
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+#askButtons button{
+  flex: 1 1 auto;
+  padding: 9px 12px;
+  border: none;
+  border-radius: 8px;
+  font-size: 14px;
+  color: #fff;
+  background-color: #444;
+  cursor: pointer;
+}
+#askButtons button.primary{ background-color: #123ecd; }
+#askButtons button:hover{ outline: 2px solid #fff !important; }
+#nextFrameBtn{ background-color: #0a7d4f; }
+
+@media (max-width: 700px) {
+  #snookerHud{ top: 46px; max-width: calc(100vw - 130px); padding: 4px 8px 6px; }
+  .snkSide{ min-width: 80px; padding: 3px 8px; }
+  .snkScore{ font-size: 18px; }
+  #snkInfo{ font-size: 11px; gap: 3px 8px; }
+  #snookerAsk{ bottom: 60px; }
+}
+/* Phones: beside the sidebar instead of over it. In practice it sits on
+   the top row next to Exit; in a match below the AI difficulty, with the
+   help button and the coach moved down out of its way. */
+@media (max-width: 600px) {
+  #snookerHud{ top: 8px; left: 70px; right: 8px; transform: none; max-width: none; }
+  body.match #snookerHud{ top: 46px; left: 124px; }
+  .snkSide{ min-width: 0; flex: 1; gap: 6px; }
+  #snkFrames{ padding: 0 2px; }
+  body.match.snookerTable #helpBtn{ top: 150px; }
+  body.match.snookerTable #coachPanel{ top: 180px; max-height: 40vh; }
 }
 
 /* ---------- 9-ball strip ---------- */

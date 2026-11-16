@@ -12,7 +12,7 @@ import { PottedBalls } from '../scene/PottedBalls.js';
 import { GameState } from './GameState.js';
 import { SoundManager } from '../audio/SoundManager.js';
 import { EightBallRules, looseSpots } from '../match/Rules.js';
-import { BAULK_X, D_RADIUS, REDS, COLOURS, ballInfo, isRed, snookerRack } from '../match/SnookerSpec.js';
+import { BAULK_X, D_RADIUS, REDS, COLOURS, ballInfo, isRed, snookerRack, inD } from '../match/SnookerSpec.js';
 
 // The orbit camera on each table: where it starts (behind the head or baulk
 // end, then pulled in to maxDistance from the cue ball) and how close and
@@ -29,6 +29,10 @@ const VIEWS = { snooker: POOL_VIEW, billiards: POOL_VIEW, snooker12: SNOOKER_VIE
 // line halfway between the brown and yellow spots, where most players break
 // off from.
 const CUE_START_IN_D = { x: BAULK_X, z: D_RADIUS / 2 };
+// Spots tried, nearest that start first, when the cue ball goes in hand in
+// the D and the start is taken: a grid this fine (a quarter of a snooker
+// ball) across the D.
+const D_GRID = 0.0066;
 
 /**
  * The app: renderer, camera and scene, the physics world with the table and
@@ -39,6 +43,8 @@ class Game {
         this.mode = 'snooker';
         // Random rack: every rack a hair off perfect (looseSpots).
         this.randomRack = false;
+        // Called after every real physics substep while set (render).
+        this.stepWatch = null;
 
         // Before the balls, which play their sounds through it.
         this.sound = new SoundManager();
@@ -204,6 +210,54 @@ class Game {
         }
         ball.placeAt(x, 0);
         return { x, z: 0 };
+    }
+
+    /** Where the cue ball goes in hand on the snooker table (placed by hand
+        on or inside the D): its start spot if no ball is in the way, else
+        the nearest free spot in the D. */
+    dSpot() {
+        const R = Ball.RADIUS;
+        const clear = (x, z) => this.balls.every(b => b === this.cueball || b.fallen || !b.onTable ||
+            Math.hypot(b.mesh.position.x - x, b.mesh.position.z - z) >= 2 * R + 0.002);
+        if (clear(CUE_START_IN_D.x, CUE_START_IN_D.z)) return { ...CUE_START_IN_D };
+        const spots = [];
+        for (let x = BAULK_X; x >= BAULK_X - D_RADIUS; x -= D_GRID) {
+            for (let z = -D_RADIUS; z <= D_RADIUS; z += D_GRID) {
+                if (inD(x, z)) spots.push({ x, z, d: Math.hypot(x - CUE_START_IN_D.x, z - CUE_START_IN_D.z) });
+            }
+        }
+        spots.sort((a, b) => a.d - b.d);
+        const free = spots.find(p => clear(p.x, p.z));
+        return free ? { x: free.x, z: free.z } : { ...CUE_START_IN_D };
+    }
+
+    /** The cue ball in hand on the snooker table: at rest on dSpot(). */
+    cueInD() {
+        const p = this.dSpot();
+        this.cueball.placeAt(p.x, p.z);
+        return p;
+    }
+
+    /** Every ball on the table (the cue ball included) as id -> { x, z }. */
+    positions() {
+        const out = {};
+        for (const b of this.balls) {
+            if (b.onTable && !b.fallen) out[b.id] = { x: b.rigidBody.position.x, z: b.rigidBody.position.z };
+        }
+        return out;
+    }
+
+    /** Put the balls exactly where `positions` (id -> { x, z }) has them,
+        at rest, potted ones back out of the pockets; a ball it leaves out
+        comes off the table. For putting the balls back after a foul and a
+        miss on the snooker table. */
+    placeBalls(positions) {
+        for (const b of this.balls) {
+            const p = positions[b.id];
+            if (p) b.placeAt(p.x, p.z);
+            else b.removeFromTable();
+        }
+        this.contacts.clear();
     }
 
     /** Aim direction as a yaw angle: the orbit camera's azimuth, or the
@@ -415,6 +469,9 @@ class Game {
             this.world.step(FIXED);
             for (const ball of this.balls) ball.stepPhysics(FIXED);
             if (this.lagBall.onTable) this.lagBall.stepPhysics(FIXED);
+            // Reads the balls after each real substep (the snooker referee's
+            // watch on a stroke); never a shadow simulation's.
+            if (this.stepWatch) this.stepWatch();
             this.physicsAccumulator -= FIXED;
         }
         // Visual sync only.

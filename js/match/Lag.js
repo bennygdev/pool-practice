@@ -1,5 +1,6 @@
 import { Table } from '../physics/Table.js';
 import { RAIL_X } from '../physics/tuning.js';
+import { BAULK_X } from './SnookerSpec.js';
 import { gauss } from './gauss.js';
 
 // The lag (WPA 3.2): both players roll a ball from the head string, one either
@@ -22,6 +23,38 @@ const LAG_SKILL = {
 
 /** The lag's ideal power in %, for the hints. */
 export const LAG_PERCENT = 34;
+
+// The same lag on the snooker table: from the baulk line off the top cushion
+// and back, nearest the baulk cushion wins and chooses who breaks off (the
+// rulebook leaves who goes first to a lot or any way the players agree,
+// rule 3(a)). The roll there and back is 6.32 m against pool's 4.36 m, so
+// the balls start pool's 15 cm times that further from the centre line
+// (the same aim error then crosses the middle) and keep pool's aim errors.
+const SNOOKER_LAG_Z = 0.22;
+// The pace, measured in this game's physics (a scratch lab rolling one ball
+// at each strength): the ideal is ~0.503 N·s (40%, the lighter ball needs
+// less than pool's 0.512), each 1% short costs ~22 cm and each 1% long
+// ~11 cm (the snooker cushion gives back more at a creep, so leaning long
+// pays less than on pool). Each level keeps pool's power and aim errors and
+// its lean (pool's impulse over pool's ideal), so it wins the lag against
+// each other level within 2 in 100 of its pool rate and fouls as often
+// (easy about 1 in 40); its lags finish about twice as far from the cushion
+// as on pool, the roll being longer.
+const SNOOKER_LAG_SKILL = {
+    easy:   { impulse: 0.469, powerErr: 0.18,  aimDeg: 1.10 },
+    medium: { impulse: 0.496, powerErr: 0.11,  aimDeg: 0.55 },
+    hard:   { impulse: 0.507, powerErr: 0.06,  aimDeg: 0.25 },
+    pro:    { impulse: 0.509, powerErr: 0.025, aimDeg: 0.10 },
+};
+const SNOOKER_LAG_PERCENT = 40;
+
+/** The lag as played on `game`'s table: where the balls start (x on the
+    long centre line, z either side), the levels' strokes and the ideal
+    power in %. */
+export function lagSetup(game){
+    if (game.onSnooker) return { x: BAULK_X, z: SNOOKER_LAG_Z, skill: SNOOKER_LAG_SKILL, percent: SNOOKER_LAG_PERCENT };
+    return { x: -Table.LENGTH / 4, z: LAG_Z, skill: LAG_SKILL, percent: LAG_PERCENT };
+}
 
 /**
  * The lag for the break, while the match is in its 'lag' phase: the player
@@ -50,9 +83,9 @@ class Lag {
         this.time = 0;
 
         this.game.clearTable();
-        const x = -Table.LENGTH / 4;   // on the head string
-        this.game.cueball.placeAt(x, LAG_Z);
-        this.game.lagBall.placeAt(x, -LAG_Z);
+        const setup = lagSetup(this.game);   // on the head string, or the baulk line
+        this.game.cueball.placeAt(setup.x, setup.z);
+        this.game.lagBall.placeAt(setup.x, -setup.z);
 
         const fresh = () => ({ foot: 0, side: 0, lastFoot: -1, crossed: false, potted: false });
         this.players = { player: fresh(), ai: fresh() };
@@ -61,12 +94,18 @@ class Lag {
 
         // Open dead straight: a straight line is too fine to find by dragging.
         match.gameState.aim.along(LAG_AIM);
-        this.ui.log('Lag for the break — roll off the far cushion and stop as close ' +
-                    'to the near rail as you can, without crossing the middle');
-        this.ui.log(`Around ${LAG_PERCENT}% power is the length of the table and back (K for the coach)`);
+        if (this.game.onSnooker){
+            this.ui.log('Lag for the break: roll off the top cushion and stop as close to the baulk ' +
+                        'cushion as you can, without crossing the middle. The winner chooses who breaks off');
+            this.ui.log(`Around ${setup.percent}% power is the length of the table and back`);
+        } else {
+            this.ui.log('Lag for the break — roll off the far cushion and stop as close ' +
+                        'to the near rail as you can, without crossing the middle');
+            this.ui.log(`Around ${LAG_PERCENT}% power is the length of the table and back (K for the coach)`);
+        }
 
         // Both strokes come through together when the player plays theirs.
-        const skill = LAG_SKILL[match.difficulty] || LAG_SKILL.medium;
+        const skill = setup.skill[match.difficulty] || setup.skill.medium;
         const err = gauss() * skill.aimDeg * Math.PI / 180;
         match.ai.addressLag(this.game.lagBall,
             { x: Math.cos(err), z: Math.sin(err) },
@@ -156,11 +195,12 @@ class Lag {
             while (dp < 4 && (P.dist * 100).toFixed(dp) === (A.dist * 100).toFixed(dp)) dp++;
         }
         const cm = d => `${(d * 100).toFixed(dp)} cm`;
+        const rail = this.game.onSnooker ? 'baulk cushion' : 'rail';
 
         if (P.foul) this.ui.log(`Your lag: no good — ${P.foul}`);
-        else this.ui.log(`Your lag: ${cm(P.dist)} off the rail`);
+        else this.ui.log(`Your lag: ${cm(P.dist)} off the ${rail}`);
         if (A.foul) this.ui.log(`The AI's lag: no good — ${A.foul}`);
-        else this.ui.log(`The AI's lag: ${cm(A.dist)} off the rail`);
+        else this.ui.log(`The AI's lag: ${cm(A.dist)} off the ${rail}`);
 
         if (P.foul && A.foul){
             this.ui.log('Both lags lost — lag again');
@@ -175,10 +215,9 @@ class Lag {
         }
 
         const winner = P.foul ? 'ai' : A.foul ? 'player' : (P.dist < A.dist ? 'player' : 'ai');
-        this.ui.log(winner === 'player'
-            ? 'You win the lag — your break'
-            : 'The AI wins the lag and breaks');
-        this.match.startBreak(winner);
+        if (this.match.snooker) this.ui.log(winner === 'player' ? 'You win the lag' : 'The AI wins the lag');
+        else this.ui.log(winner === 'player' ? 'You win the lag — your break' : 'The AI wins the lag and breaks');
+        this.match.startBreak(winner, true);
     }
 }
 

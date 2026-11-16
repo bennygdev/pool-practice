@@ -113,6 +113,8 @@ import {
  * - touchingMoved (snooker): ids of touching balls the stroke moved (a push
  *   stroke). Defaults to a touching ball that was reported as the first
  *   contact and moved (positions) or went in.
+ * - touchingHit (snooker): touching balls the cue ball left and then came
+ *   back to hit (off a cushion, say): real contacts, kept in firstContacts.
  * - offTable (snooker): ids forced off the table (0 = the cue ball).
  * - jumped (snooker): the cue ball made a jump shot as def. 20 has it.
  * - impossible (snooker): no way at all to hit the ball on (rule
@@ -869,7 +871,8 @@ export class SnookerRules {
         };
         const pushed = ev.touchingMoved ? unique(ev.touchingMoved)
             : touching.filter(id => raw.includes(id) && movedOrGone(id));
-        const contacts = raw.filter(id => id > 0 && (!touching.includes(id) || pushed.includes(id)));
+        const rehit = unique(ev.touchingHit || []);
+        const contacts = raw.filter(id => id > 0 && (!touching.includes(id) || pushed.includes(id) || rehit.includes(id)));
         const nominated = ev.nominated !== undefined && ev.nominated !== null ? ev.nominated : snap.nominated;
         return { before, after, onBefore, onAfter, potted, objOff, inOff, cueGone,
                  touching, pushed, contacts, nominated,
@@ -1123,7 +1126,7 @@ export class SnookerRules {
             if (lead < -valueOf(BLACK)){
                 const winner = other(this.striker);
                 return this.endFrame(v, winner, shooter,
-                    `Only the black is left and ${nameOf(winner).toLowerCase()} ${verb(winner, 'lead')} by more than 7. ${this.scoreLine()}`);
+                    `Only the black is left and ${toWhom(winner)} ${verb(winner, 'lead')} by more than 7. ${this.scoreLine()}`);
             }
             if (lead > valueOf(BLACK)){
                 v.mayClaim = true;

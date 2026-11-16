@@ -148,7 +148,12 @@ class AIPlayer {
         const search = this.search;
         const best = search.best;
         this.search = null;
-        if (!best) return;
+        if (!best){
+            // A full search (three cushions) found no way out: the snooker
+            // referee takes the ball on as impossible to hit (no miss).
+            if (search instanceof EscapeSearch && search.maxRails >= 3) this.plan.noEscape = true;
+            return;
+        }
         let dir = best.aimDir;
         if (search instanceof EscapeSearch){
             const miss = gauss() * this.profile.escape.errDeg * Math.PI / 180;
@@ -159,6 +164,9 @@ class AIPlayer {
             ...this.basePlan, dir: { x: dir.x, z: dir.z },
             impulse: best.power * MAX_IMPULSE, spinX: best.x, spinY: best.y,
         });
+        // The ball the escape goes for (the snooker referee's nominated ball
+        // and good attempt).
+        if (search instanceof EscapeSearch) this.plan.escapeBall = best.ball;
         this.game.gameState.spinControl.setSpin(this.plan.spinX, this.plan.spinY);
     }
 

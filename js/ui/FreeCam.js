@@ -1,6 +1,7 @@
 import * as THREE from '../../libs/three137/three.module.js';
 import { Ball } from '../physics/Ball.js';
 import { WALL_X, WALL_Z, onTableChange } from '../physics/tuning.js';
+import { clampToD } from '../match/SnookerStroke.js';
 
 const UP = new THREE.Vector3(0, 1, 0);
 const MAX_PITCH = Math.PI / 2 - 0.05;
@@ -65,15 +66,20 @@ class FreeCam {
 
     /** Where a dragged ball may go. Any side left out of `b` falls back to
         the cushion line; the match passes { xMax } to keep a 9-ball break
-        behind the head string. */
+        behind the head string, and on the snooker table { d: { x, z, r } }
+        for the cue ball in hand: the D, the half circle of radius r on the
+        baulk side of the baulk line (x), centred on (x, z). */
     setBounds(b) {
         this.bounds = { xMin: -WALL_X, xMax: WALL_X, zMin: -WALL_Z, zMax: WALL_Z, ...(b || {}) };
     }
 
     clampToBounds(x, z) {
         const b = this.bounds;
-        return { x: Math.max(b.xMin, Math.min(b.xMax, x)),
-                 z: Math.max(b.zMin, Math.min(b.zMax, z)) };
+        x = Math.max(b.xMin, Math.min(b.xMax, x));
+        z = Math.max(b.zMin, Math.min(b.zMax, z));
+        // Back over the baulk line, then in onto the curve of the D.
+        if (b.d) return clampToD(x, z, b.d);
+        return { x, z };
     }
 
     enable(mode = 'inspect') {

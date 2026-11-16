@@ -319,6 +319,8 @@ class BallContacts {
             if (cue.firstContactId === null && (a === cue || b === cue)){
                 cue.firstContactId = (a === cue ? b : a).id;
             }
+            // Every ball the cue ball meets, for the snooker referee.
+            if (a === cue || b === cue) cue.noteContact((a === cue ? b : a).id);
             if (game.simEvents || !game.sound) continue;
             const ka = group[i].id, kb = group[j].id;
             game.sound.collision('ball', speed, ka < kb ? `${ka}-${kb}` : `${kb}-${ka}`);

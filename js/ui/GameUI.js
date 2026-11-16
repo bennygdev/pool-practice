@@ -8,7 +8,8 @@ const PRACTICE_ONLY = ['modeBtn', 'placeBallBtn', 'catalogBtn', 'templatesBtn', 
 const SHARED_HUD = ['gamelog', 'helpBtn', 'exitBtn', 'cueBtn', 'ghostBtn', 'parallelBtn', 'coachBtn',
                     'freecamBtn', 'timedBtn', 'rackBtn', 'mobileControls', 'spinControl'];
 const ALL_HUD = [...SHARED_HUD, ...PRACTICE_ONLY, 'helpModal', 'coachPanel', 'ballCatalog', 'templatesMenu',
-                 'cuePanel', 'freecamControls', 'cancelBtn', 'matchHud', 'nineHud', 'aiDiffWrap'];
+                 'cuePanel', 'freecamControls', 'cancelBtn', 'matchHud', 'nineHud', 'aiDiffWrap',
+                 'snookerHud', 'snookerAsk'];
 
 /** The DOM side of the game: showing and hiding panels, the log, the
     end-of-game banner, and the power bar. */
@@ -45,7 +46,8 @@ class GameUI {
     }
 
     /** Full-screen end-of-game banner. `buttons` picks what it offers:
-        re-rack for practice, rematch / exit to menu for a match. */
+        re-rack for practice, rematch / exit to menu for a match, the next
+        frame of a snooker match. */
     showMessage(title, body, buttons){
         const message = document.getElementById('message');
         message.children[0].textContent = title;
@@ -56,7 +58,7 @@ class GameUI {
 
     hideMessage(){
         this.hide('message');
-        ['playAgainBtn', 'rematchBtn', 'msgMenuBtn'].forEach(id => this.hide(id));
+        ['playAgainBtn', 'rematchBtn', 'nextFrameBtn', 'msgMenuBtn'].forEach(id => this.hide(id));
     }
 
     /** Hide every in-game element. */
