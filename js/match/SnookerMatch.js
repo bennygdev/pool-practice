@@ -2,7 +2,7 @@ import { Ball } from '../physics/Ball.js';
 import { Table } from '../physics/Table.js';
 import { MAX_TIP } from '../physics/tuning.js';
 import { squirtAngle } from '../physics/Cloth.js';
-import { isRed, inD, snookerRack, ballName } from './SnookerSpec.js';
+import { inD, snookerRack, ballName } from './SnookerSpec.js';
 import { touchingBalls } from './SnookerRules.js';
 import { firstOnPath, nomineeFor, firstImpact, ballsOn, offTableIds } from './SnookerStroke.js';
 
@@ -16,10 +16,6 @@ const cap = s => s[0].toUpperCase() + s.slice(1);
 const PUSH_CHECK_STEPS = 10;
 // A ball moved if it ended up more than 0.1 mm away (the rules' own test).
 const MOVE_TOL = 1e-4;
-// The stand-in AI concedes once it needs more than this many snookers with
-// no more than this many reds left (the real snooker AI will decide better).
-const AI_CONCEDE_SNOOKERS = 2;
-const AI_CONCEDE_REDS = 3;
 
 /**
  * A snooker match against the AI (WPBSA rules, refereed by SnookerRules):
@@ -38,7 +34,7 @@ const AI_CONCEDE_REDS = 3;
  * ball on when the striker could have, after which the balls may be put
  * back and the stroke played again.
  *
- * The hooks the AI (and a later snooker AI) use: aiContext() for its turn
+ * The hooks the AI (SnookerStrategy) uses: aiContext() for its turn
  * (`ctx.snooker` set), aiFoulChoice(v) after the player fouls, and
  * aiTurnStart() to claim or concede the frame before planning.
  */
@@ -59,6 +55,8 @@ class SnookerMatch {
         // whether that stroke was the break-off.
         this.lastVerdict = null;
         this.lastWasBreak = false;
+        // The AI's nomination follows its plan once its thinking is done.
+        match.ai.onPlanned = () => { if (match.snooker === this && !this.over) this.onAiPlanned(); };
     }
 
     /** Frames needed to win the match. */
@@ -68,6 +66,7 @@ class SnookerMatch {
 
     /** Clear up: the match is being left. */
     abort(){
+        this.match.ai.onPlanned = null;
         this.game.stepWatch = null;
         this.shot = null;
         this.hud.hide();
@@ -406,10 +405,12 @@ class SnookerMatch {
         this.touchingNote(v.next, v.touching);
     }
 
-    /** The stand-in AI's answer to the player's foul: the balls put back
-        after a miss, else play on (a free ball included). */
+    /** The AI's answer to the player's foul, by its level
+        (SnookerStrategy.foulChoice): play on (a free ball included), make
+        the player play again, or put the balls back after a miss. */
     aiFoulChoice(v){
-        return v.options.includes('replace') ? 'replace' : 'play';
+        const choice = this.match.ai.strategy.snooker.foulChoice(v, this, 'ai');
+        return v.options.includes(choice) ? choice : 'play';
     }
 
     /** The player chooses after the AI's foul. The table stays in view. */
@@ -481,18 +482,19 @@ class SnookerMatch {
 
     /* ---------- The AI ---------- */
 
-    /** Before the AI plans: it claims the frame when it may, and concedes
-        when far too far behind. False when that ended the frame. */
+    /** Before the AI plans: it claims the frame or concedes it when its
+        level would (SnookerStrategy.turnStart). False when that ended the
+        frame. */
     aiTurnStart(){
         const rules = this.rules, table = this.match.tableView();
-        if (rules.mayClaim('ai')){
+        const act = this.match.ai.strategy.snooker.turnStart(rules, table, 'ai');
+        if (act === 'claim'){
             const end = rules.claim('ai');
             this.ui.log('The AI claims the frame');
             this.endFrame(end.winner, end.detail);
             return false;
         }
-        const reds = table.filter(b => b.onTable && isRed(b.id)).length;
-        if (rules.snookersRequired('ai', table) > AI_CONCEDE_SNOOKERS && reds <= AI_CONCEDE_REDS){
+        if (act === 'concede' && rules.mayConcede(table)){
             const end = rules.concede('ai');
             this.ui.log('The AI concedes the frame');
             this.endFrame(end.winner, `${end.detail} ${rules.scoreLine()}`);
@@ -501,9 +503,10 @@ class SnookerMatch {
         return true;
     }
 
-    /** What the AI plans from (AIStrategy.snookerPlan): the balls on less any
+    /** What the AI plans from (SnookerStrategy.plan): the balls on less any
         the cue ball rests against (they must not move), and `snooker`:
-        { breakOff, awayFrom (when every ball on touches the cue ball) }. */
+        { breakOff, awayFrom (when every ball on touches the cue ball),
+        missed (misses in a row it is replaying), who (its seat) }. */
     aiContext(){
         const mm = this.match;
         const all = mm.targetsFor('ai');
@@ -516,7 +519,7 @@ class SnookerMatch {
             nextFor: ball => mm.nextFor('ai', ball),
             rules: this.rules,
             snooker: { breakOff: mm.isBreak, awayFrom: free.length ? null : (all[0] || null),
-                       missed: this.missesBy('ai') },
+                       missed: this.missesBy('ai'), who: 'ai' },
         };
     }
 

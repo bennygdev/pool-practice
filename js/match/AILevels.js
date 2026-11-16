@@ -65,3 +65,120 @@ export const PROFILES = {
               escape: { chance: 1, rails: 3, errDeg: 0 },
               brain: { shots: 6, shootP: 0.7, safeGood: 0.45, safeties: 10, belief: 1 } },
 };
+
+// The same levels on the snooker table (SnookerStrategy plays them). The aim
+// errors are tuned to the doc's pot-success targets below, in AI-against-AI
+// frames: they come out 2 to 8 times smaller than their pool namesakes',
+// as the table is longer and its pockets take a smaller share of the ball.
+// The pool fields mean what they mean above; `snooker` holds the snooker
+// choices:
+//   pick          'random' any pot it sees; 'easiest' the likeliest, colours
+//                 weighed a little by value; 'think' plans the break three
+//                 balls ahead (ThinkAhead), the colour by value and position.
+//   position      'easiest' only: 'safe' keeps the cue ball out of the
+//                 pockets, 'analytic' plays for a shot on the next ball.
+//   shots         pots planned ahead ('think').
+//   judge         the error a leave is judged with: a little worse
+//                 than the level's own, so it keeps the cue ball where the
+//                 next pot is comfortable, not merely possible.
+//   shootP        below this pot chance (its own, times `belief`) it plays a
+//                 safety, if one leaves the opponent less than `safeGood`.
+//   search        'think': 'quick' plays the planned pot out in the shadow
+//                 physics (a quick set, one simulation a frame); null plays
+//                 the plan's own stroke.
+//   safeties      safeties weighed by what they leave (0: by eye, how far
+//                 the cue ball ends from the balls on); `checkPath` skips
+//                 those whose cue ball would run into another ball.
+//   laySnookers   when it needs snookers, its safeties go for a snooker.
+//   breakOff      the opening stroke from the D: `z` where in the D (the
+//                 baulk line, metres to the yellow side), `thin` how far the
+//                 line passes outside the end red's centre in ball widths (1
+//                 would just miss it), `side` (spin-pad units, + toward the
+//                 cue ball's side cushion), `power` of a full stroke. Picked
+//                 by trial in this game's physics, not from a source: a sweep
+//                 over the four, the best played 12-16 times with each
+//                 level's error. With its own error pro comes back to baulk
+//                 about 10 times in 12 and never misses the red; hard plays
+//                 fuller (no misses in 16, back to baulk 1 in 4); medium and
+//                 easy fuller and softer still.
+//   foulChoice    after the opponent's foul: 'simple' always plays on;
+//                 'basic' puts the balls back after a miss from a snooker;
+//                 'judged' weighs the table each way. `maxReplace`: misses
+//                 in a row it makes the opponent replay before playing on.
+//   concede       snookers needed at which it concedes, with more than 3
+//                 reds left, with 1 to 3, and in the colours (0: never).
+//   maxBreak      plays on for a maximum (147) instead of claiming.
+// Targets (doc section 9, from the pros' and MySnookerStats' numbers): pot
+// success easy 30-40%, medium 50-60%, hard 70-80%, pro ~90% (long pots
+// ~60%); positional success (a pot followed by another) under 40, 40-60,
+// 60-75 and 85-90; each level beating the one below in about 80% of frames.
+// Measured in AI-against-AI frames (test/ai.browser.js snookerFrames, 5-12
+// frames a level per pairing):
+//   met:     hard ~70% pot success and ~60% positional; pro ~91% pot
+//            success, long pots ~64%, safety success ~80%; easy 30-33% pot
+//            success against easy, positional ~5-20%.
+//   not met: easy pots ~23% against medium; medium ~49% pot success and
+//            ~35-42% positional; pro positional 72-85% (85 against pro)
+//            and no century seen.
+//   ladder:  not met. Medium won 8 of 8 frames against easy, hard 11 of 12
+//            against medium, pro 5 of 5 against hard: with these gaps in pot
+//            success, a frame of dozens of pots almost always goes to the
+//            better player.
+const SNOOKER = {
+    // A beginner: goes for one of the two likeliest pots it sees, whatever
+    // the value; just hits a red when nothing looks on; looks for a way out
+    // of a snooker half the time; always plays on after a foul.
+    easy:   { aimErrDeg: 0.09, powerErr: 0.16, tipErr: 0.12, bihSamples: 6, think: 1.3,
+              safetyPool: 4, safetyErrMult: 1.3, sprayChance: 0.7,
+              escape: { chance: 0.5, rails: 1, errDeg: 6 },
+              snooker: { pick: 'random', shootP: 0, safeGood: 0, safeties: 0, laySnookers: false,
+                         breakOff: { z: 0.146, thin: 0.5, side: 0, power: 0.52 },
+                         foulChoice: 'simple', maxReplace: 0, concede: [0, 0, 3], maxBreak: false } },
+    // Three months to a year: the likeliest pot, colours a little by value,
+    // a shot on the next ball in mind; a safety by eye when nothing is on;
+    // escapes off two cushions; puts the balls back after a miss from a
+    // snooker.
+    medium: { aimErrDeg: 0.065, powerErr: 0.08, tipErr: 0.08, bihSamples: 30, think: 1.1,
+              safetyPool: 3, safetyErrMult: 1.6, sprayChance: 0,
+              escape: { chance: 1, rails: 2, errDeg: 2 },
+              snooker: { pick: 'easiest', position: 'analytic', shootP: 0.12, safeGood: 0.3, safeties: 0, laySnookers: false,
+                         judge: { aimErrDeg: 0.12, powerErr: 0.08, tipErr: 0.08 },
+                         breakOff: { z: 0.146, thin: 0.6, side: -0.25, power: 0.45 },
+                         foulChoice: 'basic', maxReplace: 2, concede: [4, 3, 2], maxBreak: false } },
+    // Two to five years: plans red, colour, red three balls ahead
+    // (ThinkAhead) believing itself a little better than it is, plays its
+    // stroke out in the shadow physics (the quick set), plays real safeties
+    // judged by what they leave, lays snookers when it needs them, escapes
+    // off three cushions, chooses after a foul by the table.
+    hard:   { aimErrDeg: 0.043, powerErr: 0.05, tipErr: 0.04, bihSamples: 60, think: 1.0,
+              safetyPool: 2, safetyErrMult: 1.2, sprayChance: 0,
+              escape: { chance: 1, rails: 3, errDeg: 1.2 },
+              snooker: { pick: 'think', shots: 3, belief: 0.7, shootP: 0.3, safeGood: 0.3, safeties: 10,
+                         judge: { aimErrDeg: 0.08, powerErr: 0.05, tipErr: 0.04 },
+                         search: 'quick', checkPath: true, laySnookers: true,
+                         breakOff: { z: 0.146, thin: 0.65, side: -0.25, power: 0.5 },
+                         foulChoice: 'judged', maxReplace: 4, concede: [3, 2, 2], maxBreak: true } },
+    // A top player: the same plan with five pots weighed and its stroke
+    // played out in the shadow physics, escapes as found, the best
+    // break-off.
+    pro:    { aimErrDeg: 0.016, powerErr: 0.025, tipErr: 0.01, bihSamples: 120, think: 0.8,
+              safetyPool: 1, safetyErrMult: 1, sprayChance: 0,
+              escape: { chance: 1, rails: 3, errDeg: 0 },
+              snooker: { pick: 'think', shots: 5, belief: 1, shootP: 0.5, safeGood: 0.4, safeties: 16,
+                         judge: { aimErrDeg: 0.06, powerErr: 0.04, tipErr: 0.03 },
+                         search: 'quick', checkPath: true, laySnookers: true,
+                         breakOff: { z: 0.08, thin: 0.85, side: -0.25, power: 0.58 },
+                         foulChoice: 'judged', maxReplace: 6, concede: [3, 2, 2], maxBreak: true } },
+};
+
+/** Each level's snooker profile: its pool profile with the snooker numbers
+    on top. Pool's brain and position play are not used on the snooker
+    table (SnookerStrategy plans the position itself). */
+export const SNOOKER_PROFILES = Object.fromEntries(Object.entries(SNOOKER).map(
+    ([level, s]) => [level, { ...PROFILES[level], brain: null, position: 'none', ...s }]));
+
+/** The profile `level` plays with on table `mode`. */
+export function profileFor(level, mode){
+    if (mode === 'snooker12') return SNOOKER_PROFILES[level] || SNOOKER_PROFILES.medium;
+    return PROFILES[level] || PROFILES.medium;
+}

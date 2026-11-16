@@ -75,9 +75,13 @@ class ThinkAhead {
         `minP` (in a match, the bar a pot must clear to be worth more than a
         safety) is only taken when no stroke clears it. `userElev` is the
         stick's raise for the shadow search (null: no stick). `roots`: the
-        balls to start from, if not every target (the A key's aimed ball). */
-    constructor(advisor, ctx, { judge, shots = 3, minP = 0, userElev = null, roots = null }){
+        balls to start from, if not every target (the A key's aimed ball).
+        `search`: the shadow search's settings (the A key's full search by
+        default; the AI passes a quicker set so it never holds up the game,
+        or null to play the plan's own stroke). */
+    constructor(advisor, ctx, { judge, shots = 3, minP = 0, userElev = null, roots = null, search = SEARCH }){
         this.advisor = advisor;
+        this.searchSet = search;
         this.game = advisor.game;
         this.judge = judge;
         this.minP = minP;
@@ -311,7 +315,7 @@ class ThinkAhead {
     refine(){
         if (this.pickOverBar) this.pick = this.pickOverBar;
         const pick = this.pick;
-        if (!pick || !pick.after.length || !pick.rest) return this.finish();
+        if (!pick || !pick.after.length || !pick.rest || !this.searchSet) return this.finish();
         // The stroke's own chance from here (the pot is still on the table),
         // then the leave from where the simulation left the cue ball. With
         // the plan over the bar, a stroke under it is no option.
@@ -324,7 +328,7 @@ class ThinkAhead {
             return { reply: v.plan.length ? v.plan[0].shot : null, worth, plan: v.plan, p };
         };
         this.search = new PositionSearch(this.game, pick.shot, pick.after, this.rules,
-                                         SEARCH, this.userElev, this.judge, ahead);
+                                         this.searchSet, this.userElev, this.judge, ahead);
         return true;
     }
 

@@ -9,7 +9,7 @@ import { PositionSearch } from '../assist/PositionSearch.js';
 import { EscapeSearch } from '../assist/EscapeSearch.js';
 import { PACE_ERR_GAIN, LEAVE_JUDGE } from '../assist/ShotOdds.js';
 import { gauss } from './gauss.js';
-import { PROFILES } from './AILevels.js';
+import { PROFILES, profileFor } from './AILevels.js';
 import { AIStrategy } from './AIStrategy.js';
 
 const PULLBACK_TIME = 1.0;    // seconds for the eased backswing
@@ -28,6 +28,9 @@ class AIPlayer {
         this.strategy = new AIStrategy(this);
         this.state = 'idle';  // idle | think | meter | pullback | pause | hold | strike
         this.onShot = null;   // set by MatchManager, fires as the tip lands
+        // Set by a snooker match: the plan changed after thinking (the
+        // nominated ball may have too).
+        this.onPlanned = null;
         this.plan = null;
         // Pro's shadow search or any level's escape search, and the plan
         // before execution error so the search's answer gets fresh error.
@@ -51,8 +54,9 @@ class AIPlayer {
         return this.game.gameState.advisor;
     }
 
+    /** The level, played by the table's own profile (AILevels). */
     setDifficulty(level){
-        this.profile = PROFILES[level] || PROFILES.medium;
+        this.profile = profileFor(level, this.game.mode);
     }
 
     get busy(){
@@ -127,7 +131,11 @@ class AIPlayer {
         const base = this.strategy.choosePlan(ctx);
         if (!base) return null;
         this.basePlan = { ...base, dir: { ...base.dir } };
-        if (base.kind === 'escape'){
+        if (base.think){
+            // Snooker: still being worked out over the next frames
+            // (SnookerStrategy); the plan stands in until it answers.
+            this.search = base.think;
+        } else if (base.kind === 'escape'){
             this.search = new EscapeSearch(this.game, base.targets, {
                 legal: ctx.targets, rules: ctx.rules, opponents: this.profile.brain ? ctx.opponents : [],
                 userElev: 0, maxRails: this.profile.escape.rails,
@@ -146,6 +154,10 @@ class AIPlayer {
         answer the stand-in plan is played (no escape: the foul). */
     adoptSearch(){
         const search = this.search;
+        if (search.snookerTurn){
+            this.adoptSnooker(search);
+            return;
+        }
         const best = search.best;
         this.search = null;
         if (!best){
@@ -168,6 +180,18 @@ class AIPlayer {
         // and good attempt).
         if (search instanceof EscapeSearch) this.plan.escapeBall = best.ball;
         this.game.gameState.spinControl.setSpin(this.plan.spinX, this.plan.spinY);
+        if (this.onPlanned) this.onPlanned();
+    }
+
+    /** Snooker's thinking is done (SnookerStrategy): play its plan with
+        fresh execution error. */
+    adoptSnooker(think){
+        this.search = null;
+        const plan = think.result();
+        this.basePlan = { ...plan, dir: { ...plan.dir } };
+        this.plan = this.applyError({ ...plan, dir: { ...plan.dir } });
+        this.game.gameState.spinControl.setSpin(this.plan.spinX, this.plan.spinY);
+        if (this.onPlanned) this.onPlanned();
     }
 
     /** Execution error: rotate the aim, scale the power and nudge the tip. On
