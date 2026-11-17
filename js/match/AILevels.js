@@ -21,8 +21,11 @@
 //                 played out for position; below `shootP` it plays a safety
 //                 that leaves the opponent less than `safeGood`, weighing
 //                 `safeties` of them; `belief` scales the error it thinks it
-//                 has (below 1 is overconfident). `heyball` overrides any of
-//                 these on the heyball table.
+//                 has (below 1 is overconfident). `plan: 'rack'` plans the
+//                 whole rack instead (RackPlan: the order of the balls left,
+//                 the shot on the table played for position three balls
+//                 ahead and judged by the rest of the rack). `heyball`
+//                 overrides any of these on the heyball table.
 //   breakTiming   σ of where it stops the timed-break needle (the red window
 //                 is ±0.023 wide: easy finds it 6% of the time, pro ~94%).
 //   escape        snookered, how well it gets out: `chance` that it looks for
@@ -58,12 +61,13 @@ export const PROFILES = {
               escape: { chance: 1, rails: 3, errDeg: 1.5 },
               brain: { shots: 3, shootP: 0.5, safeGood: 0.35, safeties: 4, belief: 0.7,
                        heyball: { shootP: 0.25, safeGood: 0.25 } } },
-    // Pots ~92%: the full brain, shadow-searched position, safe below 70%.
+    // Pots ~92-94%: the full brain, the whole rack planned (RackPlan) and its
+    // stroke shadow-searched, safe below 70%.
     pro:    { aimErrDeg: 0.03, powerErr: 0.03, think: 0.8, pickRandom: false,
               minPotScore: 0, sprayChance: 0, safetyPool: 1, safetyErrMult: 1,
               bihSamples: 160, position: 'sim', tipErr: 0.02, breakTiming: 0.012,
               escape: { chance: 1, rails: 3, errDeg: 0 },
-              brain: { shots: 6, shootP: 0.7, safeGood: 0.45, safeties: 10, belief: 1 } },
+              brain: { shots: 6, shootP: 0.7, safeGood: 0.45, safeties: 10, belief: 1, plan: 'rack' } },
 };
 
 // The same levels on the snooker table (SnookerStrategy plays them). The aim

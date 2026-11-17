@@ -20,9 +20,11 @@ table.
   again), or start from one of 6 drills: the line-up, clearing the colours,
   long pots, the long blue, the black off its spot and the break-off.
 - **Play the computer**: 8-ball, 9-ball or snooker at four levels, from
-  beginner to pro, with an optional lag for the break. In pool a foul gives
-  the other player ball in hand. Snooker matches are best of 1, 3 or 5
-  frames under the official rules, with a scoreboard, the choice after a
+  beginner to pro, with an optional lag for the break. The pool pro plans
+  the whole rack: the order of its balls, the key ball before the game ball
+  and position three balls ahead. In pool a foul gives the other player
+  ball in hand. Snooker matches are best of 1, 3 or 5 frames under the
+  official rules, with a scoreboard, the choice after a
   foul (play on or make the fouler play again), the cue ball in hand in the
   D after an in-off, free balls, foul and a miss, and the re-spotted black.
 - **Aiming aids**: shot suggestion, ghost ball, parallel aim and aim lines.
@@ -165,7 +167,7 @@ how a snooker stroke is read, and the snooker coach's planning helpers.
 | `js/game` | game loop, state, input, cameras, aiming, the A and G keys, ball setup, lesson mode |
 | `js/scene` | the table as you see it: lamps, table model, playing surfaces, potted balls in the pockets |
 | `js/physics` | balls, cue strike and spin, cue reach (what the stick can hit past rails and balls), cloth, ball-on-ball and cushion models, pockets, table, shadow simulation, tuning constants |
-| `js/assist` | aim assist, bank shots, shot lines, shot advisor, coach advice, thinking ahead (the coach's plan for the next balls), position search, snooker escape, shot odds (pot chances for the AI and the A key), the snooker coach's helpers, ghost ball, parallel aim |
+| `js/assist` | aim assist, bank shots, shot lines, shot advisor, coach advice, thinking ahead (the coach's plan for the next balls), the rack plan (the pool pro's run-out order), position search, snooker escape, shot odds (pot chances for the AI and the A key), the snooker coach's helpers, ghost ball, parallel aim |
 | `js/match` | match flow, the lag, rules (8-ball, 9-ball and snooker), the snooker table data, a snooker match and how its strokes are read, AI levels, AI strategy, AI player |
 | `js/ui` | HUD, match panels, snooker scoreboard, coach panel, power bar, spin pad, cue stick, free camera, templates |
 | `js/audio` | sound |

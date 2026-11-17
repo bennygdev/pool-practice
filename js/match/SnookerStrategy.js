@@ -873,7 +873,7 @@ class SnookerThink {
         this.strategy = strategy;
         this.view = { ctx: strategy.ctx, who: strategy.who, touch: strategy.touch, snookered: strategy.snookered };
         this.flow = flow;
-        this.snookerTurn = true;
+        this.turn = true;
         this.done = false;
         this.final = null;
     }

@@ -3,6 +3,8 @@ import { Table } from '../physics/Table.js';
 import { playableStroke } from '../physics/CueReach.js';
 import { LEAVE_JUDGE, potChance, shotValue, safetyLeft, WIN_VALUE } from '../assist/ShotOdds.js';
 import { isSnookered } from '../assist/EscapeSearch.js';
+import { RackPlan } from '../assist/RackPlan.js';
+import { ContactSearch } from '../assist/ContactSearch.js';
 import { SnookerStrategy } from './SnookerStrategy.js';
 
 /**
@@ -91,7 +93,15 @@ class AIStrategy {
                 const safe = this.brainSafety(targets, opponents, rules);
                 if (safe) return safe.plan;
             }
-            return advisor.planSpray(targets) || advisor.planSpray(targets, false);
+            const spray = advisor.planSpray(targets) || advisor.planSpray(targets, false);
+            // In 8-ball the pro tries strokes through the shadow simulation
+            // first (lastResort): a blast with the 8 hanging in a pocket's
+            // jaws often takes the cue ball in after it. The spray stands
+            // in until the search answers.
+            if (spray && this.brain.plan === 'rack' && rules && rules.id === '8ball'){
+                return { ...spray, think: new PoolThink(this.lastResort(targets, opponents, spray)) };
+            }
+            return spray;
         }
 
         if (Math.random() >= this.profile.sprayChance){
@@ -107,7 +117,8 @@ class AIStrategy {
         played out for position with leaves judged by the chances they
         offer; each worth its chance times the ball plus its leave (the game
         ball outweighs any leave). A pot it can't back (below `shootP`) gives
-        way to a safety that leaves the opponent less. */
+        way to a safety that leaves the opponent less. A brain with `plan:
+        'rack'` (pro) plans the whole rack instead (rackTurn). */
     brainPlan({ targets, opponents = [], tableOpen = false, nextFor = null, rules = null }){
         const game = this.game, advisor = this.advisor, mode = game.mode;
         const brain = this.brain;
@@ -119,6 +130,10 @@ class AIStrategy {
             // A packed rack is broken, whatever bank a ball in it might offer.
             const b = advisor.planBreak(targets.length === 1 ? targets[0] : null);
             if (b) return b;
+        }
+        if (brain.plan === 'rack'){
+            const turn = this.rackTurn({ targets, opponents, nextFor, rules }, self);
+            if (turn) return turn;
         }
 
         const shots = game.gameState.aimAssist.candidates(targets, true)
@@ -149,6 +164,67 @@ class AIStrategy {
             spinY: pos.y,
             shot: s,
         };
+    }
+
+    /** A brain that plans the whole rack (pro): RackPlan works out the run
+        over the next frames, the likeliest pot standing in meanwhile (its
+        ball and pace, centre ball; banks only when nothing else is on).
+        Null with no pot on the table. */
+    rackTurn(ctx, self){
+        const game = this.game, mode = game.mode;
+        let top = null;
+        for (const s of game.gameState.aimAssist.candidates(ctx.targets)){
+            const p = potChance(s, self, { pace: s.power, mode, searched: true }).p;
+            if (!top || p > top.p) top = { s, p };
+        }
+        if (!top) return null;
+        const s = top.s;
+        const stand = { dir: { x: s.aimDir.x, z: s.aimDir.z }, impulse: s.power * MAX_IMPULSE, errMult: 1,
+                        spinX: 0, spinY: 0, shot: s };
+        return { ...stand, think: new PoolThink(this.rackFlow(ctx, self, stand)) };
+    }
+
+    /** The planned turn (a generator for PoolThink): the plan's pot, or a
+        safety when its pot chance (the level's own) is under `shootP` and a
+        safety leaves the opponent less. With no plan in 8-ball (every pot
+        it played out loses the game, RackPlan.refused, or every stroke it
+        planned takes the cue ball in too), a safety, else the last resort:
+        the stand-in pot could lose the game. */
+    *rackFlow(ctx, self, stand){
+        const brain = this.brain, game = this.game;
+        const plan = new RackPlan(this.advisor, ctx, { judge: LEAVE_JUDGE, shots: brain.shots, userElev: 0 });
+        while (plan.step()) yield 'frame';
+        const best = plan.best;
+        if (!best && plan.eightBall){
+            yield 'frame';
+            const safe = this.brainSafety(ctx.targets, ctx.opponents, ctx.rules);
+            if (safe) return safe.plan;
+            return yield* this.lastResort(ctx.targets, ctx.opponents, stand);
+        }
+        if (!best) return stand;
+        const p = potChance(best.shot, self, { pace: best.power, x: best.x, y: best.y, elev: best.elev,
+                                              mode: game.mode, searched: best.searched }).p;
+        if (p < brain.shootP){
+            yield 'frame';
+            const safe = this.brainSafety(ctx.targets, ctx.opponents, ctx.rules);
+            if (safe && safe.oppP < Math.min(brain.safeGood, p)) return safe.plan;
+        }
+        return { dir: { x: best.aimDir.x, z: best.aimDir.z }, impulse: best.power * MAX_IMPULSE, errMult: 1,
+                 spinX: best.x, spinY: best.y, shot: best.shot };
+    }
+
+    /** The pro's last resort with no pot and no safety (a generator for
+        PoolThink): the best plain stroke ContactSearch finds through the
+        shadow simulation, the one that neither loses the game nor fouls if
+        there is one; `stand` when no legal ball is in reach. */
+    *lastResort(targets, opponents, stand){
+        const s = new ContactSearch(this.game, targets, opponents);
+        yield 'frame';
+        while (s.step()) yield 'frame';
+        const b = s.best;
+        if (!b) return stand;
+        return { kind: 'contact', ball: b.ball, dir: b.dir, impulse: b.power * MAX_IMPULSE, errMult: 1,
+                 spinX: b.x, spinY: b.y };
     }
 
     /** A brain's safety: of the advisor's best few, ranked by the pot
@@ -205,6 +281,43 @@ class AIStrategy {
         const side = Math.random() < 0.5 ? -1 : 1;
         const off = rules && rules.id === '9ball' ? RAIL_Z - 0.1 : 0.13 + 0.04 * Math.random();
         return { x: -Table.LENGTH / 4, z: side * off };
+    }
+}
+
+// Work a planned turn does in one frame (ms) between its own pieces.
+const STEP_MS = 10;
+
+/**
+ * A pool turn worked out over several frames while the AI sights its shot
+ * (the pro's whole-rack plan). The turn is a generator (AIStrategy
+ * .rackFlow): each step() runs it until it asks for a new frame or has used
+ * STEP_MS, and its return value is the plan. AIPlayer steps it and plays
+ * result().
+ */
+class PoolThink {
+    constructor(flow){
+        this.flow = flow;
+        this.turn = true;
+        this.done = false;
+        this.final = null;
+    }
+
+    step(){
+        if (this.done) return false;
+        const t0 = performance.now();
+        for (;;){
+            const r = this.flow.next();
+            if (r.done){
+                this.final = r.value;
+                this.done = true;
+                return false;
+            }
+            if (r.value === 'frame' || performance.now() - t0 > STEP_MS) return true;
+        }
+    }
+
+    result(){
+        return this.final;
     }
 }
 

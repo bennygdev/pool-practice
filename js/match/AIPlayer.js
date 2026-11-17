@@ -132,8 +132,9 @@ class AIPlayer {
         if (!base) return null;
         this.basePlan = { ...base, dir: { ...base.dir } };
         if (base.think){
-            // Snooker: still being worked out over the next frames
-            // (SnookerStrategy); the plan stands in until it answers.
+            // Snooker, and the pro's whole-rack plan in pool: still being
+            // worked out over the next frames (SnookerStrategy, AIStrategy
+            // .rackFlow); the plan stands in until it answers.
             this.search = base.think;
         } else if (base.kind === 'escape'){
             this.search = new EscapeSearch(this.game, base.targets, {
@@ -154,8 +155,8 @@ class AIPlayer {
         answer the stand-in plan is played (no escape: the foul). */
     adoptSearch(){
         const search = this.search;
-        if (search.snookerTurn){
-            this.adoptSnooker(search);
+        if (search.turn){
+            this.adoptTurn(search);
             return;
         }
         const best = search.best;
@@ -183,11 +184,12 @@ class AIPlayer {
         if (this.onPlanned) this.onPlanned();
     }
 
-    /** Snooker's thinking is done (SnookerStrategy): play its plan with
-        fresh execution error. */
-    adoptSnooker(think){
+    /** A turn's thinking is done (SnookerThink, PoolThink): play its plan with
+        fresh execution error. Cut short with no plan yet, the stand-in plays. */
+    adoptTurn(think){
         this.search = null;
         const plan = think.result();
+        if (!plan) return;
         this.basePlan = { ...plan, dir: { ...plan.dir } };
         this.plan = this.applyError({ ...plan, dir: { ...plan.dir } });
         this.game.gameState.spinControl.setSpin(this.plan.spinX, this.plan.spinY);

@@ -298,22 +298,36 @@ class PositionSearch {
     }
 
     /** The finalists: the best few results so far, each re-run a tenth
-        softer and a tenth harder at the same aim and tip. */
+        softer and a tenth harder at the same aim and tip. A profile with
+        `aimErr` (radians) also re-runs each that far off its line either
+        way. */
     queueRobust(){
         const finalists = [...this.results].sort((a, b) => b.score - a.score)
             .slice(0, this.profile.finalists);
+        const turn = this.profile.aimErr;
         for (const f of finalists){
             f.soft = null; f.hard = null;
             this.queue.push({ robust: true, of: f, side: 'soft', power: f.power * (1 - PACE_ERR) });
             this.queue.push({ robust: true, of: f, side: 'hard', power: Math.min(1, f.power * (1 + PACE_ERR)) });
+            if (turn){
+                f.left = null; f.right = null;
+                this.queue.push({ robust: true, of: f, side: 'left', power: f.power, turn });
+                this.queue.push({ robust: true, of: f, side: 'right', power: f.power, turn: -turn });
+            }
         }
     }
 
-    /** One off-pace run of a finalist: what it leaves when the player is a
-        tenth out. A miss, scratch or snooker scores MISS_SCORE. */
+    /** One off-pace (or off-line) run of a finalist: what it leaves when
+        the player is a tenth out. A miss, scratch or snooker scores
+        MISS_SCORE. */
     stepRobust(c){
         const f = c.of;
-        this.sims.play({ dir: f.aimDir, impulse: c.power * MAX_IMPULSE, spin: { x: f.x, y: f.y }, elev: f.elev },
+        let dir = f.aimDir;
+        if (c.turn){
+            const ct = Math.cos(c.turn), st = Math.sin(c.turn);
+            dir = { x: dir.x * ct - dir.z * st, z: dir.x * st + dir.z * ct };
+        }
+        this.sims.play({ dir, impulse: c.power * MAX_IMPULSE, spin: { x: f.x, y: f.y }, elev: f.elev },
                        this.profile.sim || {}, r => {
             this.simulated++;
             const potted = this.pottedInPocket(r) && !r.scratch;
@@ -327,8 +341,10 @@ class PositionSearch {
         return true;
     }
 
-    /** Half the on-pace leave, a quarter each for a tenth soft and hard. */
+    /** Half the on-pace leave, a quarter each for a tenth soft and hard
+        (an eighth each with the off-line runs too). */
     robustScore(c){
+        if (this.profile.aimErr) return 0.5 * c.score + 0.125 * (c.soft + c.hard + c.left + c.right);
         return 0.5 * c.score + 0.25 * c.soft + 0.25 * c.hard;
     }
 
@@ -336,7 +352,8 @@ class PositionSearch {
         off-pace behaviour is known; without any, the nominal best. */
     finish(){
         this.done = true;
-        const checked = this.results.filter(c => typeof c.soft === 'number' && typeof c.hard === 'number');
+        const off = this.profile.aimErr ? ['soft', 'hard', 'left', 'right'] : ['soft', 'hard'];
+        const checked = this.results.filter(c => off.every(k => typeof c[k] === 'number'));
         let top = null, topScore = -Infinity;
         if (checked.length){
             for (const c of checked){

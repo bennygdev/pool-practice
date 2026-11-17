@@ -373,19 +373,11 @@ const OPTION_WEIGHTS = [1, 0.33, 0.15];
  * Returns { value, best } (best = the top shot).
  */
 export function leaveValue(game, balls, cue, judge = LEAVE_JUDGE){
-    const assist = game.gameState.aimAssist;
-    const mode = game.mode;
     const chances = [];
     let best = null;
     for (const ball of balls){
         if (ball.fallen) continue;
-        let top = null;
-        for (const shot of assist.candidates([ball], false, undefined, false)){
-            const st = playableStroke(game, cue, shot.aimDir, 0, 0, 0);
-            const p = potChance(shot, judge, { pace: shot.power, y: st.y, elev: st.elev, mode }).p
-                    * strokeComfort(game, cue, shot.aimDir);
-            if (!top || p > top.p) top = { shot, p };
-        }
+        const top = ballChance(game, ball, cue, judge);
         if (top){
             chances.push(top.p);
             if (!best || top.p > best.p) best = top;
@@ -395,6 +387,23 @@ export function leaveValue(game, balls, cue, judge = LEAVE_JUDGE){
     let value = 0;
     chances.slice(0, OPTION_WEIGHTS.length).forEach((p, i) => { value += OPTION_WEIGHTS[i] * p; });
     return { value, best };
+}
+
+/** One ball's best pot from cue-ball spot `cue`, as leaveValue counts it:
+    direct and rail pots judged with `judge` at their natural pace, less when
+    the cue ball is awkward to cue from there. The caller puts the cue ball's
+    mesh there. Returns { shot, p } or null when the ball has no pot. */
+export function ballChance(game, ball, cue, judge = LEAVE_JUDGE){
+    const assist = game.gameState.aimAssist;
+    const mode = game.mode;
+    let top = null;
+    for (const shot of assist.candidates([ball], false, undefined, false)){
+        const st = playableStroke(game, cue, shot.aimDir, 0, 0, 0);
+        const p = potChance(shot, judge, { pace: shot.power, y: st.y, elev: st.elev, mode }).p
+                * strokeComfort(game, cue, shot.aimDir);
+        if (!top || p > top.p) top = { shot, p };
+    }
+    return top;
 }
 
 // What making a pot is worth against the position it leaves (a made ball

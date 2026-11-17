@@ -78,10 +78,15 @@ class ThinkAhead {
         balls to start from, if not every target (the A key's aimed ball).
         `search`: the shadow search's settings (the A key's full search by
         default; the AI passes a quicker set so it never holds up the game,
-        or null to play the plan's own stroke). */
-    constructor(advisor, ctx, { judge, shots = 3, minP = 0, userElev = null, roots = null, search = SEARCH }){
+        or null to play the plan's own stroke). `leaf`: what the last
+        planned leave is worth, if not the shot it offers on the third ball:
+        leaf(cue, balls, prev) → { value, plan } (RackPlan values the rest
+        of the rack there). */
+    constructor(advisor, ctx, { judge, shots = 3, minP = 0, userElev = null, roots = null, search = SEARCH,
+                                leaf = null }){
         this.advisor = advisor;
         this.searchSet = search;
+        this.leaf = leaf;
         this.game = advisor.game;
         this.judge = judge;
         this.minP = minP;
@@ -177,6 +182,7 @@ class ThinkAhead {
         const game = this.game, mode = game.mode;
         const live = balls.filter(b => !b.fallen);
         if (depth <= 0){
+            if (this.leaf) return this.leaf(cue, live, prev);
             const left = this.snooker ? snookerLeave(game, live, cue, this.judge)
                                       : leaveValue(game, live, cue, this.judge);
             return { value: left.value, plan: left.best ? [{ shot: left.best.shot, p: left.best.p }] : [] };
