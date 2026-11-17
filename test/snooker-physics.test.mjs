@@ -159,8 +159,9 @@ test('switching back to pool restores every pool number exactly', () => {
     assert.equal(T.TIP_ETA, 0.87);
     assert.equal(T.CUE_MASS_RATIO, 6 / 19);
     assert.equal(T.BALL_CONTACT_TIME, 2.7e-4);
-    assert.deepEqual([T.CUSHION_E0, T.CUSHION_E1, T.CUSHION_E_SPEED, T.CUSHION_MU], [0.73, 0.90, 0.9, 0.2]);
+    assert.deepEqual([T.CUSHION_E0, T.CUSHION_E1, T.CUSHION_E_SPEED, T.CUSHION_MU, T.CUSHION_GRIP_FLOOR],
+                     [0.70, 0.89, 0.6, 0.2, 0.7]);
     assert.deepEqual([T.CLOTH_MU_S, T.CLOTH_MU_R, T.CLOTH_SPIN_DECEL], [0.2, 0.01, 10.9]);
     // Pool's straight-in rebound at 1 m/s, as tuned.
-    assert.ok(Math.abs(bounce(1, 90).out - 0.8027) < 1e-3, `${bounce(1, 90).out}`);
+    assert.ok(Math.abs(bounce(1, 90).out - 0.8131) < 1e-3, `${bounce(1, 90).out}`);
 });

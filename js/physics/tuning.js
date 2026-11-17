@@ -17,7 +17,20 @@ const POOL = {
     ballRadius: 0.05715 / 2, ballMass: 0.17,
     cushionNose: 1.27,
     clothMuS: 0.2, clothMuR: 0.01, clothSpinDecel: 10.9,
-    cushionE0: 0.73, cushionE1: 0.90, cushionESpeed: 0.9, cushionMu: 0.2,
+    // Cushions. A ball rolled straight into the cushion at 1.55 m/s travels
+    // 2.04 table lengths (Dr. Dave's TP B.6: 2.0), and a firm stun shot
+    // from the head spot through the foot spot 4.4 lengths at 6.7 m/s (the
+    // WPA's "4 to 4.5"). The cushion's grip on the ball's up-and-down rub
+    // is at least 0.7 of its full grip (see Cushion.js): real rubber squashes
+    // over a strip and takes a rolling ball's roll off (Dr. Dave: a rolling
+    // ball leaves a rail stunned, HSV B.15 via TP B.6; kept topspin sends a
+    // ball back to the rail, Billiards Digest Oct 2025). That floor and the
+    // restitution curve are a fitted estimate, not a published model: fitted
+    // to Dr. Dave and Bob Jewett's measured angles off the rail for a slow
+    // rolling ball (TP B.11, 2009: 10° in settles at 3.5° out, 20° at 8.4°,
+    // 30° at 16.9°, 40° at 25.2°; this model 3.9, 8.9, 15.3, 23.5) while
+    // keeping the straight-in lengths above.
+    cushionE0: 0.70, cushionE1: 0.89, cushionESpeed: 0.6, cushionMu: 0.2, cushionGripFloor: 0.7,
     maxImpulse: 1.5, breakScale: 1.5,
     tipEta: 0.87, cueMassRatio: 6 / 19,
     contactTime: 2.7e-4,
@@ -59,7 +72,9 @@ const SNOOKER = {
     // and across the bed the ball keeps (1 + e)·cos²θ − 1, 0.82 at e = 1.11
     // (θ: how far the nose sits above the ball's centre, as an angle seen
     // from the centre).
-    cushionE0: 1.11, cushionE1: 0.80, cushionESpeed: 5, cushionMu: 0.23,
+    // No grip floor: without one the rolling banks above already come off
+    // within 2.5° of Mathavan's model.
+    cushionE0: 1.11, cushionE1: 0.80, cushionESpeed: 5, cushionMu: 0.23, cushionGripFloor: 0,
     // 100% is the same stroke as on pool (the player's arm), so the impulse
     // follows the ball's mass: a centre ball leaves at 5.6 m/s. Snooker
     // shots run 0.28-3.5 m/s (Mathavan 2009) and the break-off (the opening
@@ -142,8 +157,10 @@ export const STROKE_SOFT_P = 0.08;
 // Restitution runs from E0 for a ball creeping in toward E1 at pace (scale
 // E_SPEED m/s of normal approach): on pool it rises (a slow ball sinks into
 // the rubber), on snooker it falls (the rubber gives at pace). Set with the
-// table, with the ball-cushion sliding friction and the nose height over R.
-export let CUSHION_E0, CUSHION_E1, CUSHION_E_SPEED, CUSHION_MU;
+// table, with the ball-cushion sliding friction, the nose height over R and
+// the grip floor: the least share of the full grip (MU times the push) the
+// cushion puts on the ball's up-and-down rub (0: none, see Cushion.js).
+export let CUSHION_E0, CUSHION_E1, CUSHION_E_SPEED, CUSHION_MU, CUSHION_GRIP_FLOOR;
 export let CUSHION_NOSE;
 
 /* ---------- Table ---------- */
@@ -190,6 +207,7 @@ export function useTable(mode){
     CUSHION_E1 = t.cushionE1;
     CUSHION_E_SPEED = t.cushionESpeed;
     CUSHION_MU = t.cushionMu;
+    CUSHION_GRIP_FLOOR = t.cushionGripFloor;
     CLOTH_MU_S = t.clothMuS;
     CLOTH_MU_R = t.clothMuR;
     CLOTH_SPIN_DECEL = t.clothSpinDecel;

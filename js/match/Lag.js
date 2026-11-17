@@ -10,10 +10,11 @@ const LAG_Z = 0.15;           // each ball's distance from the long string
 const LAG_AIM = -Math.PI / 2; // straight up the table (+x) as a yaw angle
 
 // How each level lags: target impulse, its spread, and aim error. The lag is
-// all pace: the ideal is ~0.512 N·s (34%), each 1% short costs ~19 cm and
-// each 1% long only ~5 cm (the head rail takes the excess), so the better
-// levels lean long. aimDeg is sized against LAG_Z (~1.9° of error crosses
-// the long string), so scale it with LAG_Z.
+// all pace: the ideal is ~0.507 N·s (34%), each 1% short costs ~18 cm and
+// each 1% long only ~6.5 cm (the head rail takes the excess), so the better
+// levels lean long (medians off the head cushion over 150 lags each: easy
+// 40 cm, medium 24, hard 10, pro 5). aimDeg is sized against LAG_Z (~1.9° of
+// error crosses the long string), so scale it with LAG_Z.
 const LAG_SKILL = {
     easy:   { impulse: 0.477, powerErr: 0.18,  aimDeg: 1.10 },
     medium: { impulse: 0.505, powerErr: 0.11,  aimDeg: 0.55 },

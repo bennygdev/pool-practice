@@ -1,4 +1,5 @@
-import { CUSHION_E0, CUSHION_E1, CUSHION_E_SPEED, CUSHION_MU, CUSHION_NOSE, BALL_RADIUS, onTableChange } from './tuning.js';
+import { CUSHION_E0, CUSHION_E1, CUSHION_E_SPEED, CUSHION_MU, CUSHION_GRIP_FLOOR, CUSHION_NOSE, BALL_RADIUS,
+         onTableChange } from './tuning.js';
 
 let R;
 export let SIN_T, COS_T;   // nose height above the centre over R, and its cosine
@@ -18,9 +19,10 @@ export function cushionE(c){
 /**
  * One ball-cushion impact, solved as a single impulse at the cushion nose
  * (Han 2005): restitution along the line from the nose to the ball centre,
- * Coulomb friction across it. The ball leaves as the impact left it, and the
- * cloth model slides it out. The bounce depends only on the incoming state,
- * never on how deep the engine let the ball sink in.
+ * Coulomb friction across it (on the pool tables with a firmer grip on the
+ * up-and-down rub, see noseImpulse). The ball leaves as the impact left it,
+ * and the cloth model slides it out. The bounce depends only on the incoming
+ * state, never on how deep the engine let the ball sink in.
  *
  * v, w: velocity and angular velocity ({x,y,z}, y up). n: horizontal unit
  * normal of the cushion face, pointing back into the table. Returns the
@@ -73,7 +75,18 @@ export function noseImpulse(v, w, n){
     const pn = (1 + cushionE(c)) * c;
     const slip = Math.hypot(sx, sy);
     const stick = (2 / 7) * slip <= CUSHION_MU * pn;
-    const fx = stick ? (2 / 7) * sx : (slip > 0 ? CUSHION_MU * pn * sx / slip : 0);
+    let fx = stick ? (2 / 7) * sx : (slip > 0 ? CUSHION_MU * pn * sx / slip : 0);
     const fy = stick ? (2 / 7) * sy : (slip > 0 ? CUSHION_MU * pn * sy / slip : 0);
+    // A single point shares one grip between the rub along the rail and the
+    // up-and-down one, so a ball rolling in at a shallow angle (fast along
+    // the rail) keeps most of its roll toward the rail and the cloth pulls
+    // it back in. Real rubber grips over a strip and takes that roll off, so
+    // on the pool tables the up-and-down rub gets at least the grip floor's
+    // share of the full grip (a fitted estimate, see tuning.js), never more
+    // than stops its slip.
+    if (CUSHION_GRIP_FLOOR && !stick && slip > 0){
+        fx = Math.sign(sx) * Math.min((2 / 7) * Math.abs(sx),
+                                      CUSHION_MU * pn * Math.max(Math.abs(sx) / slip, CUSHION_GRIP_FLOOR));
+    }
     return { Xx, Xz, Yx, Yz, pn, fx, fy };
 }
