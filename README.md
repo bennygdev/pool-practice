@@ -28,6 +28,9 @@ table.
   foul (play on or make the fouler play again), the cue ball in hand in the
   D after an in-off, free balls, foul and a miss, and the re-spotted black.
 - **Aiming aids**: shot suggestion, ghost ball, parallel aim and aim lines.
+  On the pool tables the suggestion plans the pot for position over the
+  next balls, as a good player plans a run-out, with the pot first; in a
+  match, when the pot is too hard, it offers the coach's safety instead.
   When you are snookered in a match, in 9-ball practice or in snooker
   practice, the suggestion finds the way out off one, two or three cushions.
 - **Coach**: says what a strong player would do from here: pot, position,

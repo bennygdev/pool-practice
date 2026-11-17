@@ -37,6 +37,9 @@ import { PositionSearch } from './PositionSearch.js';
  *    hangs in) gives way to ThinkAhead's next best pot. Planned again
  *    before every shot.
  *
+ * The A key plans the same way from the ball the player aims at (`roots`),
+ * holding every stroke to the pot chance it must keep (`minP`).
+ *
  * Each step() does a few milliseconds of work, so the game keeps drawing.
  * The links are worked out on the table as it is, so a ball another ball
  * hides stays hidden in the plan; clusters are not planned to be broken.
@@ -81,11 +84,15 @@ class RackPlan {
         AI), pots judged for `judge` (an error profile), the `shots`
         likeliest pots on the table planned. `search` is the shadow search's
         settings (null plays the plan's own stroke); `userElev` the stick's
-        raise (0 for the AI). */
-    constructor(advisor, ctx, { judge, shots = 5, search = SEARCH, userElev = 0 }){
+        raise (0 for the AI, null for no stick). `roots`: the balls the first
+        pot may be on, if not every target (the A key's aimed ball). `minP`:
+        the pot chance the stroke on the table must keep (ThinkAhead's bar;
+        the shadow search holds its strokes to it too). */
+    constructor(advisor, ctx, { judge, shots = 5, search = SEARCH, userElev = 0, roots = null, minP = 0 }){
         this.advisor = advisor;
         this.game = advisor.game;
         this.judge = judge;
+        this.minP = minP;
         this.runs = this.runSets(ctx);
         this.links = new Map();   // ball id → Map(next ball id → link)
         this.memo = new Map();
@@ -96,8 +103,11 @@ class RackPlan {
         // The pots the shadow search found no way to play without losing
         // (8-ball, where the 8 down early or with the cue ball loses).
         this.refused = new Set();
+        // Whether a stroke the shadow search played sank the 8 before its
+        // turn (for the A key's warning).
+        this.sankEight = false;
         this.eightBall = !!(ctx.rules && ctx.rules.id === '8ball');
-        this.flow = this.work(ctx, { shots, search, userElev });
+        this.flow = this.work(ctx, { shots, search, userElev, roots });
     }
 
     /** One slice of the plan. Returns true while there is more to do. */
@@ -119,8 +129,9 @@ class RackPlan {
         stroke then played out by the shadow search (searchFor). Its value is
         ThinkAhead's answer ({ shot, x, y, elev, power, aimDir, rest, worth,
         plan, searched }) with the planned `order` (ball ids), or null with
-        no pot. */
-    *work(ctx, { shots, search, userElev }){
+        no pot. A searched answer also carries the stroke's runs a tenth
+        soft and hard (`soft`, `hard`: PositionSearch's scores). */
+    *work(ctx, { shots, search, userElev, roots }){
         if (this.runs){
             for (const run of this.runs){
                 const all = [...run.free, ...run.tail];
@@ -139,7 +150,7 @@ class RackPlan {
         yield 'frame';
         const think = this.think = new ThinkAhead(this.advisor,
             { targets: ctx.targets, nextFor: this.runs ? b => this.next(b) : ctx.nextFor, rules: ctx.rules },
-            { judge: this.judge, shots, minP: 0, userElev, search: null,
+            { judge: this.judge, shots, minP: this.minP, userElev, search: null, roots,
               leaf: this.runs ? (cue, live) => this.leaf(cue, live) : null });
         yield 'frame';
         while (think.step()) yield 'frame';
@@ -154,7 +165,8 @@ class RackPlan {
             if (!this.loses(s, pick)){
                 if (b){
                     best = { ...best, x: b.x, y: b.y, elev: b.elev, power: b.power, pi: b.pi, aimDir: b.aimDir,
-                             rest: b.rest, worth: b.worth ?? best.worth, plan: b.plan || best.plan, searched: true };
+                             rest: b.rest, worth: b.worth ?? best.worth, plan: b.plan || best.plan, searched: true,
+                             soft: b.soft, hard: b.hard };
                 }
                 break;
             }
@@ -193,15 +205,20 @@ class RackPlan {
         it finds judged as the plan judges one, three balls ahead (the pot's
         own chance from here, then ThinkAhead's plan from where the cue ball
         stops). A stroke that loses the game (the 8 down before its turn) is
-        no option. The game ball needs only a clean pot: no scratch. */
+        no option, nor, when the planned pot clears `minP`, a stroke under
+        it. The game ball needs only a clean pot: no scratch. */
     searchFor(think, rules, search, userElev){
         const shot = think.pick.shot, after = think.pick.after, mode = this.game.mode;
+        const barred = this.minP > 0 && think.pick.p >= this.minP;
         const ahead = after.length ? (rest, c) => {
-            if (this.lost(shot)) return { reply: null, worth: -1, plan: [], p: 0 };
+            if (this.lost(shot)){
+                this.sankEight = true;
+                return { reply: null, worth: -1, plan: [], p: 0 };
+            }
             const p = potChance(shot, this.judge, { pace: c.power, x: c.x, y: c.y, elev: c.elev, mode }).p;
             const v = think.from(rest, [shot.ball], () => think.value(rest, after, 1, shot.ball));
-            return { reply: v.plan.length ? v.plan[0].shot : null, worth: think.worth(p, shot.ball, v.value, true),
-                     plan: v.plan, p };
+            const worth = barred && p < this.minP ? -1 : think.worth(p, shot.ball, v.value, true);
+            return { reply: v.plan.length ? v.plan[0].shot : null, worth, plan: v.plan, p };
         } : null;
         // The game ball needs only a clean pot (GAME_BALL).
         const set = after.length ? search : { ...search, ...GAME_BALL };

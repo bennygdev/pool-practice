@@ -208,9 +208,27 @@ function lastResort(advisor, targets){
               detail: `Nothing reachable${dash(snookerWords)} hit the safest ball you can and accept the foul.` };
 }
 
+/** The coach's safety for a pool match (`ctx` as advise takes it), for the
+    A key: the one that leaves the opponent least for an experienced player
+    (safestSafety), described as the coach describes it, plus a short
+    `line` for the log. Null with no safety. */
+export function safetyAdvice(advisor, ctx){
+    const snk = snookerState(advisor, ctx);
+    const rule = shootRule(advisor.game.mode);
+    const safety = safestSafety(advisor, ctx.targets, ctx.opponents || [], ctx.rules || null, rule.safeties, snk);
+    if (!safety) return null;
+    const left = safety.left.shot
+        ? `leaves them at best the ${safety.left.shot.ball.id}, which an experienced player pots ${timesInTen(safety.left.p)}`
+        : 'leaves them nothing on';
+    const line = `Safety: play the ${safety.ball.id} full at ~${powerPct(safety.impulse)}% power, centre ball. ` +
+                 `The cue ball ends ${zoneLabel(safety.cueRest)}, the ${safety.ball.id} ${zoneLabel(safety.objRest)}. ` +
+                 `It ${left}`;
+    return { ...describeSafety(safety, null, snk), line };
+}
+
 /** The hard AI's rule for when to shoot (AILevels brain), with its Heyball
     bar on the tight-pocketed table. */
-function shootRule(mode){
+export function shootRule(mode){
     const brain = EXPERIENCED.brain;
     return mode === 'snooker' && brain.heyball ? { ...brain, ...brain.heyball } : brain;
 }

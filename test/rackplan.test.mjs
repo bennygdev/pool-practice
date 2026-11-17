@@ -1,7 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { RackPlan } from '../js/assist/RackPlan.js';
-import { WIN_VALUE } from '../js/assist/ShotOdds.js';
+import { WIN_VALUE, LEAVE_JUDGE, potChance } from '../js/assist/ShotOdds.js';
+import { useTable } from '../js/physics/tuning.js';
+import { Ball } from '../js/physics/Ball.js';
 
 /** A planner with no table behind it: links given as
     { 'a>b': link }, runs as RackPlan.runSets builds them. */
@@ -77,4 +79,33 @@ test('the 8 is refused when the only strokes that pot it scratch', () => {
     // 9-ball: the 9 down with the cue ball is a foul, not a lost game.
     plan.eightBall = false;
     assert.equal(plan.loses({ best: null, tried: [{ potted: true, scratch: true }] }, pick), false);
+});
+
+test('with a pot chance to keep, a stroke under it is no option, unless the planned pot is under it too', () => {
+    useTable('billiards');
+    // A straight pot down a corner pocket's axis, 0.5 m each way.
+    const u = { x: Math.SQRT1_2, z: Math.SQRT1_2 }, R = Ball.RADIUS;
+    const back = (p, d) => ({ x: p.x - d * u.x, z: p.z - d * u.z });
+    const P = { x: 1.25, z: 0.62 }, C = back(P, 0.5), G = back(C, 2 * R), Q = back(G, 0.5);
+    const shot = { ball: ball(1), pocket: { corner: true, dir: u }, cuePath: [Q, G], objectPath: [C, P],
+                   cutDeg: 0, vContact: 1.5, dCue: 0.5, power: 0.3, aimDir: u };
+    const game = { mode: 'billiards', onSnooker: false, balls: [], cueball: { mesh: { position: Q } } };
+    const p = potChance(shot, LEAVE_JUDGE, { pace: 0.3, mode: 'billiards' }).p;
+    // The worth the shadow search gives a stroke on it, with `minP` to
+    // keep and the plan's own chance on the pot `pickP`.
+    const worthWith = (minP, pickP) => {
+        const plan = planner({}, null);
+        Object.assign(plan, { game, judge: LEAVE_JUDGE, minP });
+        const think = { pick: { shot, after: [ball(2)], p: pickP }, from: (rest, balls, fn) => fn(),
+                        value: () => ({ value: 1, plan: [] }), worth: (q, b, v) => q * (1 + v) };
+        const set = { tips: [0], powerMults: [1], sideSeeds: 0, finalists: 0, maxSims: 1 };
+        return plan.searchFor(think, null, set, null).ahead({ x: 0, z: 0 }, { power: 0.3, x: 0, y: 0, elev: 0 }).worth;
+    };
+    assert.ok(p > 0.5 && p < 0.999);
+    assert.equal(worthWith(0, 0.9), p * 2);
+    assert.equal(worthWith(p - 0.01, 0.9), p * 2);
+    // The planned pot clears the bar, this stroke doesn't: no option.
+    assert.equal(worthWith(p + 0.01, p + 0.01), -1);
+    // Nothing planned on this pot clears it: judged as usual.
+    assert.equal(worthWith(p + 0.01, p), p * 2);
 });
