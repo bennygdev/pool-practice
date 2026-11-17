@@ -338,11 +338,16 @@ class Game {
 
         // Cushions: impacts are rebounded by Cushion.js (Ball.resolveCushion);
         // this only covers resting contact and a ball sharing the contact
-        // with another ball.
+        // with another ball. No friction: cannon caps its friction at
+        // μ·m·g per substep as a push, not a force, about 480 times a real
+        // one, so any value makes a ball brushing the cushion grip it (a
+        // frozen ball struck along the rail would lose about a third of its
+        // speed and take heavy side spin in one substep). The rub on the
+        // rubber is Cushion.js's and Cluster.js's.
         const ball_wall = new CANNON.ContactMaterial(
             Ball.MATERIAL,
             Table.WALL_MATERIAL,
-            { friction: 0.25, restitution: 0.85 }
+            { friction: 0, restitution: 0.85 }
         );
 
         world.addContactMaterial(ball_floor);

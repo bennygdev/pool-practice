@@ -138,6 +138,73 @@ const WINDOWS = {
     },
 };
 
+// Rail pots (AimAssist.evaluateRailShot): a ball on or near a cushion, struck
+// along it into the corner. The window is how far (degrees) the object ball's
+// line can turn off the aim assist's planned line and still drop, positive
+// away from the cushion. Measured on our own physics: the planned pot (centre
+// ball, its own pace, the cue ball 0.6 m back) played live with the cue's aim
+// swept in 0.01° steps over ±0.5°, the widest band that drops halved to
+// 0.001° at each edge, then turned into the object ball's line by the
+// ghost-ball lever 1 + d/(2R cos cut). It holds what the stroke really does:
+// a cut throws a ball pressed against the cushion into it and off it again
+// (at some cuts the planned line itself misses, so the window sits to one
+// side), and the cue ball meets the cushion first. Edges at the sweep's
+// ±0.5° are stored as reached (the window is at least that wide): there the
+// cue ball meets the cushion first and still drives the ball down the rail.
+// `frozen`: the ball touching its cushion; `off`: 2 cm from it, where the
+// ball runs into the cushion at a slant and hugs it (measured at cuts a few
+// degrees under the columns', resampled onto them). Being frozen is what
+// narrows the window: 5 and 10 mm off, the narrow side is already within
+// 0.3° of the 2 cm one, so the blend runs over RAIL_OFF. Rows: the ball's run
+// to the pocket point (RAIL_RUNS, m); columns: RAIL_CUTS (degrees).
+const RAIL_OFF = 0.005;
+const RAIL_CUTS = [5, 20, 35, 50, 65];
+const RAIL_RUNS = {
+    snooker:   [0.356, 0.605, 1.004],
+    billiards: [0.362, 0.611, 1.010],
+    snooker12: [0.351, 0.600, 0.999, 1.499],
+};
+const RAIL_WINDOWS = {
+    snooker: {
+        frozen: [
+            [[-2.51, 5.76], [-2.66, 4.66], [-2.81, 2.60], [-2.89, 1.73], [-2.95, -0.31]],
+            [[-1.63, 5.76], [-1.75, 1.91], [-1.89, 0.73], [-1.95, -0.05], [-1.86, 1.39]],
+            [[-1.07, 4.28], [-1.19, 0.71], [-1.30, -0.24], [-1.35, 0.49], [-1.15, 0.57]],
+        ],
+        off: [
+            [[-5.80, 5.58], [-6.13, 5.36], [-7.00, 4.97], [-7.90, 4.41], [-8.22, 3.80]],
+            [[-5.80, 2.69], [-6.06, 2.60], [-6.38, 2.40], [-6.33, 2.12], [-6.25, 1.89]],
+            [[-4.55, 1.45], [-4.57, 1.37], [-4.54, 1.22], [-4.45, 1.06], [-4.12, 1.09]],
+        ],
+    },
+    billiards: {
+        frozen: [
+            [[-5.76, 5.76], [-6.05, 6.05], [-6.84, 6.61], [-8.51, 2.62], [-9.88, 0.62]],
+            [[-5.34, 5.76], [-5.49, 6.05], [-5.71, 3.05], [-5.82, 0.21], [-5.67, 1.39]],
+            [[-3.30, 5.77], [-3.45, 3.49], [-3.58, 0.80], [-3.66, 0.49], [-3.48, 0.57]],
+        ],
+        off: [
+            [[-5.80, 5.80], [-6.13, 6.13], [-7.00, 7.00], [-8.92, 7.34], [-11.79, 6.26]],
+            [[-5.80, 5.43], [-6.12, 5.22], [-6.98, 4.82], [-8.88, 4.29], [-12.35, 3.75]],
+            [[-5.79, 3.07], [-6.12, 2.94], [-6.97, 2.71], [-8.37, 2.44], [-8.54, 2.33]],
+        ],
+    },
+    snooker12: {
+        frozen: [
+            [[-0.88, 5.41], [-1.01, 1.83], [-1.11, 1.06], [-1.22, 0.51], [-1.20, 1.79]],
+            [[-0.64, 2.06], [-0.78, 0.44], [-0.90, 0.04], [-0.95, -0.54], [-0.80, 1.36]],
+            [[-0.44, 0.91], [-0.57, -0.16], [-0.65, -0.23], [-0.72, 0.28], [-0.49, 0.84]],
+            [[-0.33, 0.50], [-0.44, 0.11], [-0.52, 0.49], [-0.38, 0.58], [-0.32, 0.56]],
+        ],
+        off: [
+            [[-2.49, 4.80], [-2.47, 4.63], [-2.44, 4.30], [-2.43, 3.88], [-2.41, 3.43]],
+            [[-2.28, 2.24], [-2.27, 2.16], [-2.27, 1.98], [-2.28, 1.78], [-2.15, 1.67]],
+            [[-1.61, 1.19], [-1.67, 1.09], [-1.66, 0.97], [-1.69, 0.85], [-1.44, 0.94]],
+            [[-1.16, 0.73], [-1.23, 0.65], [-1.28, 0.55], [-1.14, 0.61], [-1.02, 0.61]],
+        ],
+    },
+};
+
 /** Standard normal CDF (Abramowitz & Stegun 7.1.26, |error| < 1.5e-7). */
 export function phi(x){
     const t = 1 / (1 + 0.3275911 * Math.abs(x) / Math.SQRT2);
@@ -166,6 +233,33 @@ export function pocketWindow(mode, corner, alphaDeg, v, D){
     if (alphaDeg < 0) [lo, hi] = [-hi, -lo];
     const scale = D < 0.8 ? 1 + 0.6 * (0.8 - D) : Math.max(0.9, 1 - 0.08 * (D - 0.8));
     return { lo: lo * scale / 1000, hi: hi * scale / 1000 };
+}
+
+/** A rail pot's window (metres either side of the planned line, at the
+    pocket; positive away from the cushion) for a ball `run` metres from the
+    pocket point, `stand` metres off its cushion, struck at a cut of
+    `cutDeg`: bilinear in run and cut (held at the table's ends), blended from
+    frozen to off the cushion over RAIL_OFF. `searched`: the shadow search walks
+    the aim onto the first line it finds that drops; when the planned line
+    misses, that is just inside the window's nearer edge. */
+export function railWindow(mode, run, cutDeg, stand = 0, searched = false){
+    const runs = RAIL_RUNS[mode] || RAIL_RUNS.snooker;
+    const table = RAIL_WINDOWS[mode] || RAIL_WINDOWS.snooker;
+    const span = (list, x) => {
+        let i = 0;
+        while (i < list.length - 2 && x > list[i + 1]) i++;
+        return [i, Math.max(0, Math.min(1, (x - list[i]) / (list[i + 1] - list[i])))];
+    };
+    const [i, fr] = span(runs, run), [j, fc] = span(RAIL_CUTS, cutDeg);
+    const lerp = (p, q, f) => [p[0] + (q[0] - p[0]) * f, p[1] + (q[1] - p[1]) * f];
+    const cell = rows => { const at = r => lerp(rows[r][j], rows[r][j + 1], fc); return lerp(at(i), at(i + 1), fr); };
+    let [lo, hi] = lerp(cell(table.frozen), cell(table.off), Math.min(1, Math.max(0, stand) / RAIL_OFF));
+    if (searched && (lo > 0 || hi < 0)){
+        const edge = lo > 0 ? lo : hi;
+        lo -= edge;
+        hi -= edge;
+    }
+    return { lo: Math.tan(lo * DEG) * run, hi: Math.tan(hi * DEG) * run };
 }
 
 /** How far a tip landing off its mark sends the cue ball off line, per
@@ -241,7 +335,10 @@ export function potChance(shot, profile, { pace = shot.power || 0.3, x = 0, y = 
     // error grows over both legs (a mirror keeps the angle), the cushion adds
     // its own scatter to the rebound, and the bank solver's line is itself
     // only so good.
-    const w = pocketWindow(mode, shot.pocket.corner, approachDeg(shot.pocket, u), Math.max(0.05, vArr), leg);
+    // A rail pot runs along its cushion into the jaw, so it has a window of
+    // its own; any other pot meets the pocket at its approach angle.
+    const w = shot.rail ? railWindow(mode, leg, shot.cutDeg, shot.stand || 0, searched)
+        : pocketWindow(mode, shot.pocket.corner, approachDeg(shot.pocket, u), Math.max(0.05, vArr), leg);
     const bank = !!shot.bank;
     const sigma = Math.hypot(sigmaOb * run, bank ? cushionDeg * DEG * leg : 0);
     const pLine = sigma < 1e-9 ? (w.hi > 0 && w.lo < 0 ? 1 : 0) : phi(w.hi / sigma) - phi(w.lo / sigma);

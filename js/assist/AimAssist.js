@@ -22,24 +22,28 @@ onTableChange(() => {
 // 0.7 m/s. The AI, coach and position search keep POT_SPARE as their base
 // pace.
 const HINT_SPARE = { snooker: 2, billiards: 3, snooker12: 2 };
-const RAIL_PACE = 1.2;       // extra contact pace for along-the-rail pots
+// Extra contact pace for along-the-rail pots. Measured live on a ball frozen
+// on the rail (test lab, pro error, three tables): the cut throws it into the
+// cushion and the cue ball often meets the cushion first, so it reaches the
+// mouth at 0.5-0.9 of a free ball's speed. At this pace pro made 93-100% of
+// every layout and none stopped short; at the plain pace 40° cuts dropped to
+// about half.
+const RAIL_PACE = 1.2;
 
 // Rail pots (evaluateRailShot) on the pool tables: the ball at least
-// `minRun` from the pocket along its rail, a long-rail run starting
-// `middle` clear of the middle pocket, and how far the rail squeeze may
-// push the ball off line by the pocket (`tol` along a long rail, `tolShort`
-// along a short one). On the snooker table the middle clearance is the
-// banks' (BankShots.bankMargins, from the pocket layout) and the rest scale
-// with the ball: its corner takes about the same share of a ball (straight
-// in, ±28.7 mm against Heyball's ±31.7 mm, 0.91; the ball is 0.92).
-const RAIL_POOL = { minRun: 0.12, middle: 0.12, tol: 0.045, tolShort: 0.03 };
+// `minRun` from the pocket along its rail, and a long-rail run starting
+// `middle` clear of the middle pocket. On the snooker table the middle
+// clearance is the banks' (BankShots.bankMargins, from the pocket layout) and
+// the run scales with the ball: its corner takes about the same share of a
+// ball (straight in, ±28.7 mm against Heyball's ±31.7 mm, 0.91; the ball is
+// 0.92).
+const RAIL_POOL = { minRun: 0.12, middle: 0.12 };
 
 /** The rail-pot sizes for table `mode`. */
 export function railSizes(mode){
     if (!Table.isSnooker(mode)) return RAIL_POOL;
     const k = TABLES[mode].ballRadius / TABLES.snooker.ballRadius;
-    return { minRun: RAIL_POOL.minRun * k, middle: bankMargins(mode).middle,
-             tol: RAIL_POOL.tol * k, tolShort: RAIL_POOL.tolShort * k };
+    return { minRun: RAIL_POOL.minRun * k, middle: bankMargins(mode).middle };
 }
 
 /* Each table's pockets, measured in-engine with test/odds.browser.js by
@@ -223,26 +227,15 @@ class AimAssist {
         };
     }
 
-    /** Extra away-from-rail deflection when striking a ball pressed against a
-        cushion, by cut angle (degrees). Measured in-engine on hugging balls. */
-    static railSqueezeDeg(cutDeg){
-        const T = [[15, 0], [28, 6.2], [44, 6.9], [60, 7.4], [75, 14]];
-        if (cutDeg <= T[0][0]) return 0;
-        for (let i = 1; i < T.length; i++){
-            if (cutDeg <= T[i][0]){
-                const f = (cutDeg - T[i - 1][0]) / (T[i][0] - T[i - 1][0]);
-                return T[i - 1][1] + f * (T[i][1] - T[i - 1][1]);
-            }
-        }
-        return T[T.length - 1][1];
-    }
-
     /** Pot for a ball on or near a cushion, rolled along the rail into the
         adjacent corner. These drop when they hug the rail into the jaw: the
         jaws lead a ball rubbing the cushion into the hole, while one that
-        drifts off it meets the far jaw (on Heyball's tight pockets, from
-        about half a degree). The rail forgives thin contact, so the cut limit
-        is relaxed. */
+        drifts off it meets the far jaw. The rail forgives thin contact, so the
+        cut limit is relaxed. How far a cut throws a ball pressed against the
+        cushion off its line is in its pot chance (ShotOdds.railWindow,
+        measured on the table's physics): no frozen rail cut out to 65° is
+        unmakeable there, so none is ruled out here. `stand` is how far the
+        ball sits off its cushion. */
     evaluateRailShot(ball, pocket, cue){
         if (!pocket.corner) return null;
         const C = { x: ball.mesh.position.x, z: ball.mesh.position.z };
@@ -261,15 +254,13 @@ class AimAssist {
             // A hug-line run must not cross the middle pocket mouth
             const nearX = Math.min(Math.abs(C.x), Math.abs(pocket.x));
             if (!(C.x * pocket.x < 0 || nearX < rail.middle)){
-                candidates.push({ x: sx * mouths.corner, z: sz * (RAIL_Z + INTO),
-                                  into: { x: 0, z: sz }, stand: longStand });
+                candidates.push({ x: sx * mouths.corner, z: sz * (RAIL_Z + INTO), stand: longStand });
             }
         }
         // short rail (x = ±RAIL_X), running along z
         const shortStand = Math.abs(C.x - sx * RAIL_X);
         if (shortStand < RAIL_STANDOFF && (pocket.z - C.z) * sz > rail.minRun){
-            candidates.push({ x: sx * (RAIL_X + INTO), z: sz * mouths.short,
-                              into: { x: sx, z: 0 }, stand: shortStand, tol: rail.tolShort });
+            candidates.push({ x: sx * (RAIL_X + INTO), z: sz * mouths.short, stand: shortStand });
         }
 
         let best = null;
@@ -279,19 +270,6 @@ class AimAssist {
             if (dOb < 1e-6) continue;
             ux /= dOb; uz /= dOb;
 
-            // Rail squeeze: a ball struck while pressed against the cushion
-            // deflects away from it beyond normal throw (~6-7° on mid cuts,
-            // ~14° thin, fading with stand-off). Aiming into the cushion only
-            // amplifies it, so it limits which rail shots are makeable.
-            const gx0 = C.x - ux * D, gz0 = C.z - uz * D;
-            let a0x = gx0 - cue.mesh.position.x, a0z = gz0 - cue.mesh.position.z;
-            const a0len = Math.hypot(a0x, a0z) || 1;
-            a0x /= a0len; a0z /= a0len;
-            const cut0 = Math.acos(Math.max(-1, Math.min(1, a0x * ux + a0z * uz))) * 180 / Math.PI;
-            const squeeze = AimAssist.railSqueezeDeg(cut0) * Math.max(0, 1 - T.stand / RAIL_STANDOFF);
-            const lateralMiss = Math.tan(squeeze * Math.PI / 180) * dOb;
-            if (lateralMiss > (T.tol || rail.tol)) continue;
-
             // Thinner than ~75° can't carry enough pace even at full power
             const res = this.evaluateDirectLike(ball, { x: ux, z: uz }, cue, dOb, 0.25);
             if (!res) continue;
@@ -299,7 +277,7 @@ class AimAssist {
 
             const shot = {
                 ball, pocket,
-                bank: false, rail: true, target: { x: T.x, z: T.z },
+                bank: false, rail: true, target: { x: T.x, z: T.z }, stand: T.stand,
                 aimDir: res.aimDir,
                 cut: res.cut,
                 travel: res.distQG + dOb,

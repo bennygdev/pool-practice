@@ -86,12 +86,10 @@ test('bank margins: pool exactly 0.1 and 0.12 m, snooker from its pockets', () =
 });
 
 test('rail-pot sizes: pool unchanged, snooker scaled', () => {
-    const pool = { minRun: 0.12, middle: 0.12, tol: 0.045, tolShort: 0.03 };
+    const pool = { minRun: 0.12, middle: 0.12 };
     assert.deepEqual(railSizes('snooker'), pool);
     assert.deepEqual(railSizes('billiards'), pool);
     const s = railSizes('snooker12');
     assert.equal(mm(s.minRun), 110.2);
     assert.equal(mm(s.middle), 132.2);
-    assert.equal(mm(s.tol), 41.3);
-    assert.equal(mm(s.tolShort), 27.6);
 });

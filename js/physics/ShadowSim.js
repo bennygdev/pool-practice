@@ -47,12 +47,26 @@ const COARSE_STEPS = 4;       // 480 Hz → 120 Hz
 const CONTACT_MARGIN = 0.03;  // m, beyond a ball's own radius
 const MAX_TIME = 6;           // s of simulated play
 const SETTLE_SPEED = 0.2;     // m/s: slower than this counts as stopped
+const STILL = 0.01;           // m/s: slower than this can't reach a pocket
+
+/** Whether a slow ball may still drop, so the run must play on rather than
+    roll it out on open cloth, which has no holes: it is past a cushion line
+    (in a pocket's throat), or its roll-out reaches a rail line inside a
+    pocket mouth. A ball creeping into a corner along the rail rubs the jaw
+    and is under SETTLE_SPEED for its last few centimetres; stopping there
+    would call about one Heyball pot in four a miss that the table makes. */
+function mayDrop(b, mouths){
+    const body = b.rigidBody, p = body.position, v = body.velocity;
+    if (Math.hypot(v.x, v.z) < STILL) return false;
+    if (Math.abs(p.x) > RAIL_X || Math.abs(p.z) > RAIL_Z) return true;
+    return rest(p, v, body.angularVelocity, mouths).pocketed;
+}
 
 /** Play `shot` ({ dir, impulse, spin, elev }) from the table as it stands and
-    report the outcome. Stops when every ball is under SETTLE_SPEED, on a
-    scratch, or at MAX_TIME; anything still creeping is rolled out
-    analytically. `coarse: false` keeps the game's own step throughout
-    (slower, but exactly what the table would do). */
+    report the outcome. Stops when every ball is under SETTLE_SPEED and none
+    may still drop (mayDrop), on a scratch, or at MAX_TIME; anything still
+    creeping is rolled out analytically. `coarse: false` keeps the game's own
+    step throughout (slower, but exactly what the table would do). */
 export function simulateShot(game, shot, opts = {}){
     const run = new ShotRun(game, shot, opts);
     run.advance();
@@ -174,7 +188,10 @@ export class ShotRun {
                     b.rigidBody.position.y < Ball.RADIUS * 0.9) moving = true;
             }
             L.slow = fastest < COARSE_BELOW;
-            if (L.t > 0.2 && !moving) break;
+            if (L.t > 0.2 && !moving){
+                const mouths = game.table.layout.mouths;
+                if (!balls.some(b => !b.fallen && mayDrop(b, mouths))) break;
+            }
             // Out of time: pause here, after at least one substep.
             if (until !== Infinity && performance.now() > until) return false;
         }

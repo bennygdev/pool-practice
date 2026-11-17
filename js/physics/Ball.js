@@ -235,10 +235,13 @@ class Ball {
     /** Replace the engine's cushion bounce with Cushion.js's. cannon's
         rebound depends on how far the ball sank in before the contact was
         seen, i.e. on where in a substep it arrived, which flipped retention
-        between ~50% and ~90% for near-identical shots. The engine's answer is
-        kept when another ball shares the contact (a ball frozen to the rail
-        being struck) or the ball is off the bed. A ball that a cluster burst
-        played this step has already met the cushion there (BallContacts). */
+        between ~50% and ~90% for near-identical shots. Every approach takes
+        it, however slow: a ball brushing the rail (one struck off a frozen
+        spot, or rolling along the cushion) gets the same small push back
+        and rub as any other. The engine's answer is kept when another ball
+        shares the contact (a ball frozen to the rail being struck) or the
+        ball is off the bed. A ball that a cluster burst played this step has
+        already met the cushion there (BallContacts). */
     resolveCushion(dt){
         const hits = this.cushionHits;
         this.cushionHits = [];
@@ -252,9 +255,8 @@ class Ball {
         let v = first.v, w = first.w, lead = null;
         for (const hit of hits){
             const out = cushionBounce(v, w, hit.n);
-            if (!out) continue;
+            if (!out) continue;   // not approaching: the engine's
             const closing = -(v.x * hit.n.x + v.z * hit.n.z);
-            if (closing < 0.02) continue; // resting or grazing: the engine's
             if (!lead) lead = { hit, closing, v };
             v = out.v;
             w = out.w;
