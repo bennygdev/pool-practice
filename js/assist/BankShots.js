@@ -90,11 +90,16 @@ function bankPace(bank, cushion, run){
     return hi;
 }
 
-/** A one-cushion bank of `ball` off `cushion` into `pocket`, as an
-    AimAssist shot, or null. The line and the pace are solved together,
+/** The object ball's side of a one-cushion bank of `ball` off `cushion`
+    into `pocket`: where it meets the cushion (H), its line in (u) and out,
+    both legs and the pace it needs, or null when no such bank drops. None
+    of it depends on where the cue ball is (the clear-path checks pass over
+    the cue ball), so a search that only moves the cue ball can work it out
+    once (AimAssist.fixedBalls). The line and the pace are solved together,
     since the pace moves the rebound (a firm ball is still sliding when it
     meets the cushion). */
-export function evaluateBank(assist, ball, pocket, cushion, cue){
+export function bankLine(assist, ball, pocket, cushion){
+    const cue = assist.game.cueball;
     const C = { x: ball.mesh.position.x, z: ball.mesh.position.z };
     let P = { x: pocket.x, z: pocket.z }, vOb = 4, bank = null;
     for (let pass = 0; pass < 4; pass++){
@@ -114,16 +119,25 @@ export function evaluateBank(assist, ball, pocket, cushion, cue){
     if (cushion.axis === 'z' && (Math.abs(H.x) > Table.LENGTH / 2 - end || Math.abs(H.x) < middle)) return null;
     if (cushion.axis === 'x' && Math.abs(H.z) > Table.WIDTH / 2 - end) return null;
 
-    // As a straight run, the pace this bank needs from the object ball.
-    const paceRun = stunRun(vOb) - POT_SPARE;
-    const result = assist.evaluateDirectLike(ball, u, cue, paceRun);
-    if (!result) return null;
-
     if (assist.sweepBlocked(C, u, tC, [cue, ball])) return null;
     if (assist.sweepBlocked(from, out, leg - 0.02, [cue, ball])) return null;
 
     const approach = out.x * pocket.dir.x + out.z * pocket.dir.z;
     if (approach < pocket.minApproach) return null;
+
+    // As a straight run, the pace this bank needs from the object ball.
+    const paceRun = stunRun(vOb) - POT_SPARE;
+    return { C, H, P, u, tC, leg, approach, paceRun };
+}
+
+/** A one-cushion bank of `ball` off `cushion` into `pocket`, as an
+    AimAssist shot, or null: its `line` (bankLine, worked out here unless
+    given) and the cue ball's stroke onto it. */
+export function evaluateBank(assist, ball, pocket, cushion, cue, line = bankLine(assist, ball, pocket, cushion)){
+    if (!line) return null;
+    const { C, H, P, u, tC, leg, approach, paceRun } = line;
+    const result = assist.evaluateDirectLike(ball, u, cue, paceRun);
+    if (!result) return null;
 
     return {
         ball, pocket,
@@ -134,6 +148,6 @@ export function evaluateBank(assist, ball, pocket, cushion, cue){
         paceRun,
         score: 0.2 * approach * result.cut * result.cut / (1 + result.distQG + tC + leg),
         cuePath: [result.Q, result.G],
-        objectPath: [C, H, P],
+        objectPath: [{ ...C }, { ...H }, { ...P }],
     };
 }

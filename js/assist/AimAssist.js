@@ -4,7 +4,7 @@ import { simulateShot } from '../physics/ShadowSim.js';
 import { MAX_IMPULSE, POT_SPARE, RAIL_X, RAIL_Z, TABLES, onTableChange } from '../physics/tuning.js';
 import { throwDeg } from '../physics/Cloth.js';
 import { stunSpeedFor, contactFor, strengthFor } from '../physics/ClothPath.js';
-import { evaluateBank, bankMargins } from './BankShots.js';
+import { evaluateBank, bankLine, bankMargins } from './BankShots.js';
 import { ballName } from '../match/SnookerSpec.js';
 
 let D; // ball diameter
@@ -104,6 +104,36 @@ class AimAssist {
         ];
 
         this.setMode(game.mode || 'snooker');
+        // Bank lines (BankShots.bankLine) remembered by ball, pocket and
+        // cushion while only the cue ball moves (fixedBalls), else null.
+        this.bankLines = null;
+    }
+
+    /** Run `fn` (and return what it returns) while a search moves only the
+        cue ball, such as a ball-in-hand spot search: each bank's line off
+        its cushion, which doesn't depend on the cue ball, is then worked out
+        once instead of again for every spot. `fn` must leave every other
+        ball where it is (a banked ball found moved is worked out afresh, but
+        a ball that would block its line is not checked again). */
+    fixedBalls(fn){
+        if (this.bankLines) return fn();
+        this.bankLines = new Map();
+        try { return fn(); }
+        finally { this.bankLines = null; }
+    }
+
+    /** Bank line `ci` (cushion) of `ball` into pocket `pi`: remembered
+        inside fixedBalls while the ball stays where it was. */
+    bankLineFor(ball, pi, ci){
+        const memo = this.bankLines, pocket = this.pockets[pi], cushion = this.cushions[ci];
+        if (!memo) return bankLine(this, ball, pocket, cushion);
+        const key = (ball.id * this.pockets.length + pi) * this.cushions.length + ci;
+        const x = ball.mesh.position.x, z = ball.mesh.position.z;
+        const was = memo.get(key);
+        if (was && was.x === x && was.z === z) return was.line;
+        const line = bankLine(this, ball, pocket, cushion);
+        memo.set(key, { x, z, line });
+        return line;
     }
 
     /** Place the pockets for the mode's layout and set the acceptable
@@ -416,9 +446,10 @@ class AimAssist {
         const banked = [];
         if (banks || (fallback && !direct.length)){
             for (const ball of live){
-                for (const pocket of this.pockets){
-                    for (const cushion of this.cushions){
-                        const c = evaluateBank(this, ball, pocket, cushion, cue);
+                for (let pi = 0; pi < this.pockets.length; pi++){
+                    for (let ci = 0; ci < this.cushions.length; ci++){
+                        const c = evaluateBank(this, ball, this.pockets[pi], this.cushions[ci], cue,
+                                               this.bankLineFor(ball, pi, ci));
                         if (c) banked.push(c);
                     }
                 }

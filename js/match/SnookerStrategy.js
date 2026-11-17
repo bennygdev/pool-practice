@@ -739,16 +739,19 @@ class SnookerStrategy {
         const saved = cue.mesh.position.clone();
         const targets = ctx.targets.filter(b => !b.fallen && b.onTable);
         let best = null;
-        for (let i = 0; i < this.profile.bihSamples; i++){
-            const r = D_RADIUS * Math.sqrt(Math.random()), a = Math.PI / 2 + Math.PI * Math.random();
-            const x = BAULK_X + r * Math.cos(a), z = r * Math.sin(a);
-            const clear = game.balls.every(b => b === cue || b.fallen || !b.onTable ||
-                Math.hypot(b.mesh.position.x - x, b.mesh.position.z - z) >= 2 * R + 0.002);
-            if (!clear) continue;
-            cue.mesh.position.set(x, R, z);
-            const e = this.snk.pick === 'random' ? this.scoreOnly(targets) : this.easiest(targets, 0, false);
-            if (e && (!best || e.score > best.score)) best = { spot: { x, z }, score: e.score };
-        }
+        // Only the cue ball moves, so each bank is worked out once.
+        this.advisor.assist.fixedBalls(() => {
+            for (let i = 0; i < this.profile.bihSamples; i++){
+                const r = D_RADIUS * Math.sqrt(Math.random()), a = Math.PI / 2 + Math.PI * Math.random();
+                const x = BAULK_X + r * Math.cos(a), z = r * Math.sin(a);
+                const clear = game.balls.every(b => b === cue || b.fallen || !b.onTable ||
+                    Math.hypot(b.mesh.position.x - x, b.mesh.position.z - z) >= 2 * R + 0.002);
+                if (!clear) continue;
+                cue.mesh.position.set(x, R, z);
+                const e = this.snk.pick === 'random' ? this.scoreOnly(targets) : this.easiest(targets, 0, false);
+                if (e && (!best || e.score > best.score)) best = { spot: { x, z }, score: e.score };
+            }
+        });
         cue.mesh.position.copy(saved);
         return best ? best.spot : game.dSpot();
     }
@@ -842,11 +845,14 @@ class SnookerStrategy {
             // In hand: the best of a few spots in the D.
             this.touch = [];
             const cue = this.game.cueball.mesh.position, saved = cue.clone();
-            for (const z of IN_HAND_LOOK){
-                cue.set(BAULK_X - 0.05, Ball.RADIUS, z);
-                const best = this.easiest(balls, 0, false);
-                if (best && best.p > p) p = best.p;
-            }
+            // Only the cue ball moves, so each bank is worked out once.
+            this.advisor.assist.fixedBalls(() => {
+                for (const z of IN_HAND_LOOK){
+                    cue.set(BAULK_X - 0.05, Ball.RADIUS, z);
+                    const best = this.easiest(balls, 0, false);
+                    if (best && best.p > p) p = best.p;
+                }
+            });
             cue.copy(saved);
         }
         this.touch = touch;

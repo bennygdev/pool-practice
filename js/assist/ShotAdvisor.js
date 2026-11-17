@@ -416,13 +416,16 @@ class ShotAdvisor {
         };
 
         const cands = [];
-        for (let i = 0; i < samples; i++){
-            const spot = legalSpot();
-            if (!spot) continue;
-            cue.mesh.position.set(spot.x, Ball.RADIUS, spot.z);
-            const s = assist.findBest(targets);
-            cands.push({ spot, score: s ? s.score : -1, shot: s });
-        }
+        // Only the cue ball moves, so each bank is worked out once.
+        assist.fixedBalls(() => {
+            for (let i = 0; i < samples; i++){
+                const spot = legalSpot();
+                if (!spot) continue;
+                cue.mesh.position.set(spot.x, Ball.RADIUS, spot.z);
+                const s = assist.findBest(targets);
+                cands.push({ spot, score: s ? s.score : -1, shot: s });
+            }
+        });
         cands.sort((a, b) => b.score - a.score);
         let best = cands[0] || null;
 
