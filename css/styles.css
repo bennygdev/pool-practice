@@ -683,8 +683,14 @@ body{
 
 @media (max-width: 600px) {
   #helpBtn {
-    top: 45px;
     font-size: 12px;
+  }
+
+  /* The snooker practice scoreboard fills the top row, so on that table
+     the help button sits below it. On the pool tables it stays in the top
+     row, clear of the match panels and the 9-ball strip below it. */
+  body.snookerTable #helpBtn {
+    top: 45px;
   }
 
   #helpCard {
@@ -1182,15 +1188,39 @@ body.match #coachPanel{
     max-height: 56vh;
   }
 
-  body.match #helpBtn{ top: 92px; }
-  body.match #coachPanel{ top: 120px; max-height: 48vh; }
+  /* The match panels sit right of the sidebar, below the top row, as the
+     snooker scoreboard does, with a group's eight balls in two rows of
+     four to fit. In a match the help button moves up to the top row,
+     between Exit and the AI difficulty, and the coach opens below the
+     panels (the snooker table's coach rule further down wins there). */
+  #matchHud{ left: 124px; right: 8px; transform: none; gap: 6px; }
+  .playerPanel{ flex: 1; min-width: 0; }
+  .playerPanel .ballRow{
+    display: grid;
+    grid-template-columns: repeat(4, 16px);
+    gap: 3px;
+    justify-content: center;
+  }
+  body.match #helpBtn{ top: 10px; right: auto; left: 64px; padding: 6px 10px; }
+  body.match #helpBtn:hover{ padding: 3px 7px; }
+  body.match #coachPanel{ top: 146px; max-height: 46vh; }
 
   .menu button{ width: 200px; padding: 12px; font-size: 18px; }
   #tableChoice button, #gameChoice button{ width: auto; padding: 7px 14px; font-size: 13px; }
 
+  /* The end-of-game banner in a column right of the sidebar, below the
+     match panels and the 9-ball strip. The snooker table's own banner
+     rules further down win there. */
+  #message{ padding-top: 150px; }
+  #message h1,
+  #message h2,
+  #messageButtons{ margin-left: 124px; margin-right: 8px; }
+  #message h1{ font-size: 26px; }
+  #message h2{ font-size: 16px; line-height: 1.4; }
+
   #messageButtons{
     flex-wrap: wrap;
-    padding: 0 10px;
+    padding: 0;
   }
 
   #messageButtons button{
@@ -1351,9 +1381,9 @@ body.match #coachPanel{
 }
 /* Phones: beside the sidebar instead of over it. In practice it sits on
    the top row next to Exit; in a match below the AI difficulty, with the
-   help button moved up to the top row between Exit and the AI difficulty
-   (the scoreboard grows with the badges and its buttons) and the coach
-   below the tallest scoreboard. */
+   help button up on the top row between Exit and the AI difficulty (the
+   phone rules above, as on the pool tables) and the coach below the
+   tallest scoreboard (it grows with the badges and its buttons). */
 @media (max-width: 600px) {
   #snookerHud{ top: 8px; left: 70px; right: 8px; transform: none; max-width: none; }
   body.match #snookerHud{ top: 46px; left: 124px; }
@@ -1361,14 +1391,12 @@ body.match #coachPanel{
   #snkFrames{ padding: 0 2px; }
   #snkBadges{ flex-wrap: wrap; justify-content: center; }
   .snkBadge{ font-size: 10px; letter-spacing: 0.3px; }
-  body.match.snookerTable #helpBtn{ top: 10px; right: auto; left: 64px; padding: 6px 10px; }
-  body.match.snookerTable #helpBtn:hover{ padding: 3px 7px; }
   body.match.snookerTable #coachPanel{ top: 198px; max-height: 40vh; }
 }
-/* Narrow phones: the help button shrinks to its "?" so it still fits
-   between Exit and the AI difficulty. */
+/* Narrow phones: in a match the help button shrinks to its "?" so it
+   still fits between Exit and the AI difficulty. */
 @media (max-width: 380px) {
-  body.match.snookerTable #helpBtn{ font-size: 0; gap: 0; }
+  body.match #helpBtn{ font-size: 0; gap: 0; }
 }
 
 /* The snooker banners' text is long (the frame's result, the frames and
@@ -1495,4 +1523,20 @@ body.snookerTable #message h2{ font-size: 20px; line-height: 1.4; }
   #rackStrip{ gap: 5px; }
   .stripBall{ width: 28px; height: 28px; }
   .stripBall.potted::after{ font-size: 14px; }
+}
+/* Phones: the strip sits right of the sidebar, below the top row, as the
+   match panels do. The balls shrink to fit its width: nine balls and
+   eight 3px gaps inside the strip's 8px side padding, so each ball is
+   (100vw - 124px left - 8px right - 16px padding - 24px gaps) / 9. In
+   practice the coach opens below the strip. */
+@media (max-width: 600px) {
+  #nineHud{ top: 46px; left: 124px; right: 8px; transform: none; }
+  .nineTab{ min-width: 0; }
+  #rackStrip{ gap: 3px; }
+  .stripBall{
+    --ball-size: min(28px, calc((100vw - 172px) / 9));
+    width: var(--ball-size);
+    height: var(--ball-size);
+  }
+  body:not(.match):has(#nineHud:not(.hide)) #coachPanel{ top: 104px; max-height: 50vh; }
 }
