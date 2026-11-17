@@ -33,9 +33,10 @@ class CameraModes {
         const gs = this.gs;
         gs.shotLines.clear();
         this.freeCam.enable(mode);
-        // A 9-ball break is placed behind the head string, the snooker cue
-        // ball in hand in the D; otherwise anywhere.
-        this.freeCam.setBounds(gs.placementBounds());
+        // In a match a 9-ball break is placed behind the head string, the
+        // snooker cue ball in hand in the D; otherwise anywhere. Ball setup
+        // places any ball anywhere.
+        this.freeCam.setBounds(mode === 'setup' ? null : gs.placementBounds());
         gs.ui.show('freecamControls');
         // The fly pad takes the spin pad's place.
         gs.ui.hide('mobileControls');

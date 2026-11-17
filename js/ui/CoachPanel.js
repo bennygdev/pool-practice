@@ -156,7 +156,7 @@ class CoachPanel {
         if (!gs.game.onSnooker || !rules || rules.id !== 'snooker') return ctx;
         const mm = gs.matchManager, table = tableView(gs.game.balls);
         if (!mm.active){
-            return { ...ctx, snookerState: { inHand: !!gs.practiceInHand, onIds: ctx.targets.map(b => b.id) } };
+            return { ...ctx, snookerState: { inHand: gs.practiceCueInHand(), onIds: ctx.targets.map(b => b.id) } };
         }
         const on = rules.ballOn('player', table);
         const needs = rules.snookersRequired('player', table);

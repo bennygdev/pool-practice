@@ -16,7 +16,7 @@ import { MatchManager } from '../match/MatchManager.js';
 import { AIBreakMeter } from '../match/AIBreakMeter.js';
 import { EightBallRules, NineBallRules, tableView } from '../match/Rules.js';
 import { SnookerRules } from '../match/SnookerRules.js';
-import { snookerRack, ballName, isRed, valueOf, BAULK_X, D_RADIUS } from '../match/SnookerSpec.js';
+import { snookerRack, ballName, isRed, valueOf, inD } from '../match/SnookerSpec.js';
 import { Ball } from '../physics/Ball.js';
 import { Table } from '../physics/Table.js';
 import { MAX_IMPULSE, BREAK_SCALE } from '../physics/tuning.js';
@@ -294,12 +294,23 @@ class GameState {
         this.syncTableButtons();
     }
 
-    /** Where the player may put the cue ball: the match's limits, or in
-        snooker practice the D while the cue ball is in hand. */
+    /** Where the player may put the cue ball: the match's limits (the D in
+        snooker, behind the head string on a 9-ball break). Practice puts it
+        anywhere, as after any stroke: in snooker the cue ball in hand after
+        an in-off may leave the D, and is then no longer in hand
+        (practiceCueInHand). */
     placementBounds(){
         if (this.matchManager.active) return this.matchManager.placementBounds();
-        if (this.game.onSnooker && this.practiceInHand) return { d: { x: BAULK_X, z: 0, r: D_RADIUS } };
         return null;
+    }
+
+    /** Snooker practice: the stroke is played from hand (the rack, or after
+        an in-off) and the cue ball is still in the D. Put outside it, the
+        cue ball is a ball on the table, as after any other stroke. */
+    practiceCueInHand(){
+        const cue = this.game.cueball;
+        return !!this.practiceInHand && cue.onTable && !cue.fallen
+            && inD(cue.mesh.position.x, cue.mesh.position.z, 1e-6);
     }
 
     /** True, with a line in the log, when the snooker table is in play and
