@@ -259,7 +259,9 @@ class ShotAdvisor {
     /** Positional safeties, best first: try full straight hits on each
         reachable legal ball at a few paces, roughly predict where the cue and
         object ball come to rest, and rank by how weak the best shot they leave
-        the opponent is (judged by the same findBest the opponent would use). */
+        the opponent is (judged by the same findBest the opponent would use).
+        The easy and medium AI play these; the coach, the A key and the hard
+        and pro AI play SafetySearch's, played out in the shadow physics. */
     safetyCandidates(targets, opponents){
         const assist = this.assist;
         const cue = this.game.cueball;

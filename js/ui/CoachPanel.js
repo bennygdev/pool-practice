@@ -1,7 +1,7 @@
 import { lagSetup } from '../match/Lag.js';
 import { tableView } from '../match/Rules.js';
-import { advise, adviseEscape, advisePlan, adviseFoulChoice, adviseBreakOff, thinkAhead, tipLabel }
-    from '../assist/CoachAdvice.js';
+import { advise, adviseEscape, advisePlan, adviseFoulChoice, adviseBreakOff, adviseSafety, coachSafety, thinkAhead,
+         tipLabel } from '../assist/CoachAdvice.js';
 import { EscapeSearch } from '../assist/EscapeSearch.js';
 import { drawSpinPad } from './SpinControl.js';
 
@@ -96,27 +96,42 @@ class CoachPanel {
             this.render(this.fromHand(foul.inHand, () => adviseFoulChoice(gs.advisor, ctx, foul)));
             return;
         }
-        const advice = advise(gs.advisor, ctx);
+        this.follow(advise(gs.advisor, ctx), ctx);
+    }
+
+    /** Show `advice`, or start the search it calls for, a frame at a time
+        (update), whose answer is followed in turn. `plan` is the pot plan
+        a safety check was called from (advisePlan). */
+    follow(advice, ctx, plan = null){
+        const gs = this.gs;
         const userElev = gs.cueStick.enabled ? gs.cueStick.userElev : null;
         if (advice.kind === 'escape'){
             // Snookered: the answer comes from the search, a frame at a time.
             const search = new EscapeSearch(gs.game, advice.targets, {
                 legal: ctx.targets, rules: ctx.rules, opponents: ctx.opponents, userElev,
             });
-            this.work = { search, finish: s => adviseEscape(gs.advisor, s, ctx) };
+            this.work = { search, ctx, finish: s => adviseEscape(gs.advisor, s, ctx) };
             this.showText(advice.headline, advice.detail);
             return;
         }
         if (advice.kind === 'breakoffCheck'){
             // The snooker break-off: its physics run, a frame later.
-            this.work = { search: advice.search, finish: s => adviseBreakOff(gs.advisor, s) };
+            this.work = { search: advice.search, ctx, finish: s => adviseBreakOff(gs.advisor, s) };
             this.showText(advice.headline, advice.detail);
             return;
         }
         if (advice.kind === 'think'){
             // A pot: planned three balls ahead, a frame at a time.
             const search = thinkAhead(gs.advisor, ctx, userElev);
-            this.work = { search, finish: s => advisePlan(gs.advisor, s, advice, ctx) };
+            this.work = { search, ctx, plan: search, finish: s => advisePlan(gs.advisor, s, advice, ctx) };
+            this.showText(advice.headline, advice.detail);
+            return;
+        }
+        if (advice.kind === 'safetyCheck'){
+            // A pool safety: played out in the shadow physics (the same
+            // search the A key uses on this table).
+            const search = coachSafety(gs.advisor, ctx, userElev);
+            this.work = { search, ctx, finish: s => adviseSafety(gs.advisor, s, advice, ctx, plan) };
             this.showText(advice.headline, advice.detail);
             return;
         }
@@ -230,11 +245,13 @@ class CoachPanel {
             return;
         }
         if (!w.search.done){
-            w.search.step();
+            // A safety search the A key is working out too is stepped there.
+            const safe = this.gs.aimHelp.safe;
+            if (!safe || safe.search !== w.search) w.search.step();
             return;
         }
         this.work = null;
-        this.render(w.finish(w.search));
+        this.follow(w.finish(w.search), w.ctx, w.plan || null);
     }
 
     /** The panel with a plain headline and detail and nothing drawn. */

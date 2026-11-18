@@ -4,7 +4,7 @@ import { ThinkAhead } from '../assist/ThinkAhead.js';
 import { RackPlan } from '../assist/RackPlan.js';
 import { LEAVE_JUDGE, potChance } from '../assist/ShotOdds.js';
 import { playableStroke } from '../physics/CueReach.js';
-import { tipLabel, escapeRoute, timesInTen, safetyAdvice, shootRule } from '../assist/CoachAdvice.js';
+import { tipLabel, escapeRoute, timesInTen, safetyAdvice, coachSafety, shootRule } from '../assist/CoachAdvice.js';
 import { ballName } from '../match/SnookerSpec.js';
 import { leavesSnookered, isBreakOff, breakOffPlan } from '../assist/SnookerCoach.js';
 
@@ -62,6 +62,11 @@ class AimHelp {
         // `ball` before any stroke (the cue ball and the ball still at
         // `cue` and `at`).
         this.offer = null;
+        // The coach's safety being worked out (coachSafety) for a press on
+        // `ball`: { search, ball, at, cue, hard } with `hard` the hard pot
+        // ({ p }) it is weighed against, or null when there is no pot and
+        // the safety is played as soon as it is found.
+        this.safe = null;
     }
 
     /** G: flash the ghost ball for the pot being lined up (pocket read from
@@ -103,14 +108,22 @@ class AimHelp {
         }
         const ball = gs.aim.aimedBall();
         if (!ball) return;
-        // A pool plan still working on another ball gives way to this one.
+        // A pool plan or safety still working on another ball gives way to
+        // this one.
         if (this.search instanceof RackPlan && this.plain.ball !== ball) this.search = null;
+        if (this.safe && this.safe.ball !== ball) this.safe = null;
         // A second press on a hard pot's ball, before any stroke: the
         // safety. Any other press withdraws the offer.
         const offer = this.offer;
         this.offer = null;
         if (offer && offer.ball === ball && this.unmoved(offer)){
             this.playSafe(offer.safety);
+            return;
+        }
+        // The safety for this ball is still being worked out: its answer
+        // comes when it is done.
+        if (this.safe){
+            gs.ui.log('Still working out the coach\'s safety…');
             return;
         }
 
@@ -132,10 +145,12 @@ class AimHelp {
                 this.startEscape(ball);
                 return;
             }
-            // A pool match: the coach's safety.
-            if (!snooker && this.safetyAllowed(gs.adviceContext()) && this.playSafe()) return;
-            gs.ui.log(`No pot for the ${snooker ? ballName(ball.id) : `${ball.id} ball`}, not even a bank` +
-                      `${dash(snooker)} aim near another ball`);
+            // A pool match: the coach's safety, once it is worked out.
+            if (!snooker && this.safetyAllowed(gs.adviceContext())){
+                this.startSafety(ball, null);
+                return;
+            }
+            this.noPot(ball);
             return;
         }
         gs.shotLines.drawShot(shot);
@@ -215,16 +230,50 @@ class AimHelp {
             return;
         }
         // The coach plays safe on a hard pot when a safety holds the
-        // opponent under its bar (safeGood); the A key offers the same.
-        const safety = safetyAdvice(gs.advisor, ctx), good = shootRule(game.mode).safeGood;
-        if (safety && safety.leftChance < good){
-            const b = shot.ball.mesh.position, q = cue.mesh.position;
-            this.offer = { ball: shot.ball, at: { x: b.x, z: b.z }, cue: { x: q.x, z: q.z }, safety };
-            gs.ui.log(`Pot chance ${percent(p)}%: the coach would play safe here. Press A again for the safety`);
-        } else {
-            gs.ui.log(`Pot chance ${percent(p)}%: a hard pot, but no safety leaves them under ${percent(good)}%, ` +
-                      'so the coach would still go for it');
+        // opponent under its bar (safeGood); the A key offers the same once
+        // it is worked out (finishSafety).
+        this.startSafety(shot.ball, { p });
+        gs.ui.log(`Pot chance ${percent(p)}%: working out the coach's safety…`);
+    }
+
+    /** Start working out the coach's safety (coachSafety: the coach's own
+        search, so the panel shows the same one) for a press on `ball`;
+        `hard` is the hard pot's { p }, or null with no pot. */
+    startSafety(ball, hard){
+        const gs = this.gs, ctx = gs.adviceContext();
+        const userElev = gs.cueStick.enabled ? gs.cueStick.userElev : null;
+        const b = ball.mesh.position, q = gs.game.cueball.mesh.position;
+        this.safe = { search: coachSafety(gs.advisor, ctx, userElev), ball, hard,
+                      at: { x: b.x, z: b.z }, cue: { x: q.x, z: q.z } };
+        if (!hard) gs.ui.log(`No pot for the ${ball.id} ball: working out the coach's safety…`);
+    }
+
+    /** The coach's safety is worked out (`safe`, startSafety's). On a hard
+        pot it is offered for a second press when it holds the opponent
+        under the coach's bar; with no pot it is set up at once. */
+    finishSafety(safe){
+        const gs = this.gs;
+        const advice = safetyAdvice(gs.advisor, safe.search);
+        if (safe.hard){
+            const p = safe.hard.p, good = shootRule(gs.game.mode).safeGood;
+            if (advice && advice.leftChance < good){
+                this.offer = { ball: safe.ball, at: safe.at, cue: safe.cue, safety: advice };
+                gs.ui.log(`Pot chance ${percent(p)}%: the coach would play safe here. Press A again for the safety`);
+            } else {
+                gs.ui.log(`Pot chance ${percent(p)}%: a hard pot, but no safety leaves them under ${percent(good)}%, ` +
+                          'so the coach would still go for it');
+            }
+            return;
         }
+        if (!this.playSafe(advice)) this.noPot(safe.ball);
+    }
+
+    /** The log's word on a press that finds no pot on `ball` (and no
+        safety to play). */
+    noPot(ball){
+        const snooker = this.gs.game.onSnooker;
+        this.gs.ui.log(`No pot for the ${snooker ? ballName(ball.id) : `${ball.id} ball`}, not even a bank` +
+                       `${dash(snooker)} aim near another ball`);
     }
 
     /** Does the coach's safety apply for advice context `ctx`: a match,
@@ -240,15 +289,15 @@ class AimHelp {
                q.x === offer.cue.x && q.z === offer.cue.z;
     }
 
-    /** The coach's safety (CoachAdvice.safetyAdvice, or `advice` already
-        found from here): aim, centre ball and pace, its lines with where
-        both balls should end. False with none. */
-    playSafe(advice = safetyAdvice(this.gs.advisor, this.gs.adviceContext())){
+    /** The coach's safety (`advice`, CoachAdvice.safetyAdvice): aim, tip
+        and pace, its lines with where both balls end when it is played.
+        False with none. */
+    playSafe(advice){
         const gs = this.gs;
         if (!advice) return false;
         if (this.search instanceof RackPlan) this.search = null;
         gs.aim.along(Math.atan2(-advice.aimDir.x, -advice.aimDir.z));
-        gs.spinControl.setSpin(0, 0);
+        gs.spinControl.setSpin(advice.spinX || 0, advice.spinY || 0);
         gs.ui.strengthBar.hint = advice.power;
         gs.shotLines.drawAdvice(advice);
         gs.ui.log(advice.line);
@@ -361,10 +410,22 @@ class AimHelp {
                   `${tipLabel(best.x, best.y, snooker)}. A legal hit ${timesInTen(best.chance)}`);
     }
 
-    /** One step of a search per frame. A shot cancels it, and starting to
-        charge one cancels the pool plan, so the stroke never changes under
-        the player (the plain pot stays). */
+    /** One step of a search per frame, the coach's safety first. A shot
+        cancels it, and starting to charge one cancels the pool plan and the
+        safety, so the stroke never changes under the player (the plain pot
+        stays). */
     update(){
+        const safe = this.safe;
+        if (safe){
+            if (!this.gs.canShoot || this.gs.charging) this.safe = null;
+            else if (!safe.search.done){
+                safe.search.step();
+                return;
+            } else {
+                this.safe = null;
+                this.finishSafety(safe);
+            }
+        }
         const s = this.search;
         if (!s) return;
         if (!this.gs.canShoot || (this.gs.charging && s instanceof RackPlan)) this.search = null;

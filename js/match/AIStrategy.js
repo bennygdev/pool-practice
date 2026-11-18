@@ -1,10 +1,11 @@
 import { MAX_IMPULSE, RAIL_Z } from '../physics/tuning.js';
 import { Table } from '../physics/Table.js';
 import { playableStroke } from '../physics/CueReach.js';
-import { LEAVE_JUDGE, potChance, shotValue, safetyLeft, WIN_VALUE } from '../assist/ShotOdds.js';
+import { LEAVE_JUDGE, potChance, shotValue, WIN_VALUE } from '../assist/ShotOdds.js';
 import { isSnookered } from '../assist/EscapeSearch.js';
 import { RackPlan } from '../assist/RackPlan.js';
 import { ContactSearch } from '../assist/ContactSearch.js';
+import { SafetySearch } from '../assist/SafetySearch.js';
 import { SnookerStrategy } from './SnookerStrategy.js';
 
 /**
@@ -89,18 +90,11 @@ class AIStrategy {
         }
 
         if (this.profile.brain){
-            if (!this.profile.sprayChance || Math.random() >= this.profile.sprayChance){
-                const safe = this.brainSafety(targets, opponents, rules);
-                if (safe) return safe.plan;
-            }
+            const safe = !this.profile.sprayChance || Math.random() >= this.profile.sprayChance;
             const spray = advisor.planSpray(targets) || advisor.planSpray(targets, false);
-            // In 8-ball the pro tries strokes through the shadow simulation
-            // first (lastResort): a blast with the 8 hanging in a pocket's
-            // jaws often takes the cue ball in after it. The spray stands
-            // in until the search answers.
-            if (spray && this.brain.plan === 'rack' && rules && rules.id === '8ball'){
-                return { ...spray, think: new PoolThink(this.lastResort(targets, opponents, spray)) };
-            }
+            // The safety is worked out over the next frames (noPotFlow); the
+            // spray stands in until it answers.
+            if (spray && safe) return { ...spray, think: new PoolThink(this.noPotFlow(targets, opponents, rules, spray)) };
             return spray;
         }
 
@@ -150,13 +144,9 @@ class AIStrategy {
             if (!best || value > best.value) best = { s, pos, p, value };
         }
 
-        if (best && best.p < brain.shootP){
-            const safe = this.brainSafety(targets, opponents, rules);
-            if (safe && safe.oppP < Math.min(brain.safeGood, best.p)) return safe.plan;
-        }
         if (!best) return this.planNoPot(targets, opponents, tableOpen, rules);
         const { s, pos } = best;
-        return {
+        const pot = {
             dir: { x: s.aimDir.x, z: s.aimDir.z },
             impulse: pos.power * MAX_IMPULSE,
             errMult: 1,
@@ -164,6 +154,29 @@ class AIStrategy {
             spinY: pos.y,
             shot: s,
         };
+        // Below the bar the safety is worked out over the next frames
+        // (safeOrPot), the pot standing in until it answers.
+        if (best.p < brain.shootP) return { ...pot, think: new PoolThink(this.safeOrPot(targets, opponents, rules, pot, best.p)) };
+        return pot;
+    }
+
+    /** A pot under the bar (a generator for PoolThink): the safety when it
+        leaves the opponent less than `safeGood` and less than the pot's own
+        chance `p`, else the pot. */
+    *safeOrPot(targets, opponents, rules, pot, p){
+        const safe = yield* this.brainSafety(targets, opponents, rules);
+        return safe && safe.oppP < Math.min(this.brain.safeGood, p) ? safe.plan : pot;
+    }
+
+    /** No pot on (a generator for PoolThink): the safety, else the spray.
+        In 8-ball the pro then tries strokes through the shadow simulation
+        (lastResort): a blast with the 8 hanging in a pocket's jaws often
+        takes the cue ball in after it. */
+    *noPotFlow(targets, opponents, rules, spray){
+        const safe = yield* this.brainSafety(targets, opponents, rules);
+        if (safe) return safe.plan;
+        if (this.brain.plan === 'rack' && rules && rules.id === '8ball') return yield* this.lastResort(targets, opponents, spray);
+        return spray;
     }
 
     /** A brain that plans the whole rack (pro): RackPlan works out the run
@@ -196,8 +209,7 @@ class AIStrategy {
         while (plan.step()) yield 'frame';
         const best = plan.best;
         if (!best && plan.eightBall){
-            yield 'frame';
-            const safe = this.brainSafety(ctx.targets, ctx.opponents, ctx.rules);
+            const safe = yield* this.brainSafety(ctx.targets, ctx.opponents, ctx.rules);
             if (safe) return safe.plan;
             return yield* this.lastResort(ctx.targets, ctx.opponents, stand);
         }
@@ -205,8 +217,7 @@ class AIStrategy {
         const p = potChance(best.shot, self, { pace: best.power, x: best.x, y: best.y, elev: best.elev,
                                               mode: game.mode, searched: best.searched }).p;
         if (p < brain.shootP){
-            yield 'frame';
-            const safe = this.brainSafety(ctx.targets, ctx.opponents, ctx.rules);
+            const safe = yield* this.brainSafety(ctx.targets, ctx.opponents, ctx.rules);
             if (safe && safe.oppP < Math.min(brain.safeGood, p)) return safe.plan;
         }
         return { dir: { x: best.aimDir.x, z: best.aimDir.z }, impulse: best.power * MAX_IMPULSE, errMult: 1,
@@ -227,21 +238,24 @@ class AIStrategy {
                  spinX: b.x, spinY: b.y };
     }
 
-    /** A brain's safety: of the advisor's best few, ranked by the pot
-        chance each leaves the opponent (judged as a solid player), one of the
-        level's `safetyPool` best. Returns { plan, oppP } or null. */
-    brainSafety(targets, opponents, rules = null){
-        let candidates = this.advisor.safetyCandidates(targets, opponents);
-        if (rules && rules.requiresRailAfterContact) candidates = candidates.filter(c => c.railOk);
-        const ranked = [];
-        for (const c of candidates.slice(0, this.brain.safeties)){
-            const oppP = safetyLeft(this.game, c, opponents, LEAVE_JUDGE).p;
-            ranked.push({ plan: { ...c, errMult: this.profile.safetyErrMult }, oppP });
-        }
+    /** A brain's safety, worked out over frames (a generator for
+        PoolThink): SafetySearch's full and thin strokes with stun, draw and
+        follow, the level's `safeties` best played out in the shadow
+        physics, ranked by the pot chance each leaves the opponent (judged
+        as a solid player), the lines kept to those the level's own aim can
+        be sure to hit; one of the level's `safetyPool` best. Returns
+        { plan, oppP } or null. */
+    *brainSafety(targets, opponents, rules = null){
+        const profile = this.profile;
+        const s = new SafetySearch(this.game, targets, opponents, rules, {
+            judge: LEAVE_JUDGE, self: profile, errMult: profile.safetyErrMult, userElev: 0, sims: this.brain.safeties });
+        yield 'frame';
+        while (s.step()) yield 'frame';
+        const ranked = s.plans();
         if (!ranked.length) return null;
-        ranked.sort((a, b) => a.oppP - b.oppP);
-        const pool = ranked.slice(0, Math.min(this.profile.safetyPool, ranked.length));
-        return pool.length === 1 ? pool[0] : pool[(Math.random() * pool.length) | 0];
+        const pool = ranked.slice(0, Math.min(profile.safetyPool, ranked.length));
+        const pick = pool.length === 1 ? pool[0] : pool[(Math.random() * pool.length) | 0];
+        return { plan: { ...pick.plan, errMult: profile.safetyErrMult }, oppP: pick.oppP };
     }
 
     /** One of the advisor's ranked safeties. Lower levels pick from a wider

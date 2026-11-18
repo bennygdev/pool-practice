@@ -39,10 +39,12 @@ table.
   player. It thinks three balls ahead, like a good player: it shows where to
   strike the cue ball on a small spin pad (draw, stop, follow, side), says
   why that tip beats the plain one, marks where the cue ball should stop,
-  and gives the order for the next balls. On the snooker table it plans red,
-  colour, red, picks the colour by its points and the position it leaves,
-  and advises the break-off, safeties, escapes and what to choose after a
-  foul. Advice only, it never moves your aim or your spin.
+  and gives the order for the next balls. Its pool safeties (full or thin,
+  centre ball, stun, draw or follow) are played out on the table as it is,
+  so the rings it draws are where the balls stop. On the snooker table it
+  plans red, colour, red, picks the colour by its points and the position it
+  leaves, and advises the break-off, safeties, escapes and what to choose
+  after a foul. Advice only, it never moves your aim or your spin.
 - **Cue control**: spin pad, a cue stick you pull back and push through,
   cue elevation, a fine-touch mode for soft shots and a timed break meter.
   The stick only lifts as far as it needs to clear a rail or a ball, so it

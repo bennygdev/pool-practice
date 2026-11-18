@@ -48,6 +48,11 @@ const CONTACT_MARGIN = 0.03;  // m, beyond a ball's own radius
 const MAX_TIME = 6;           // s of simulated play
 const SETTLE_SPEED = 0.2;     // m/s: slower than this counts as stopped
 const STILL = 0.01;           // m/s: slower than this can't reach a pocket
+// A run played to rest (`toRest`) ends only when every ball has gone to
+// sleep, the way the real table ends a shot, so it leaves the balls exactly
+// where the table does (the roll-out from SETTLE_SPEED ignores the other
+// balls, and a creeping ball can still touch one). It may run this long.
+const REST_TIME = 15;         // s of simulated play
 
 /** Whether a slow ball may still drop, so the run must play on rather than
     roll it out on open cloth, which has no holes: it is past a cushion line
@@ -66,7 +71,8 @@ function mayDrop(b, mouths){
     report the outcome. Stops when every ball is under SETTLE_SPEED and none
     may still drop (mayDrop), on a scratch, or at MAX_TIME; anything still
     creeping is rolled out analytically. `coarse: false` keeps the game's own
-    step throughout (slower, but exactly what the table would do). */
+    step throughout (slower, but exactly what the table would do), and
+    `toRest: true` (with it) plays on until every ball is asleep. */
 export function simulateShot(game, shot, opts = {}){
     const run = new ShotRun(game, shot, opts);
     run.advance();
@@ -88,6 +94,7 @@ export class ShotRun {
         this.game = game;
         this.shot = shot;
         this.coarse = opts.coarse !== false;
+        this.toRest = !!opts.toRest;
         this.done = false;
         this.result = null;
         this.start = null;     // the real table the run started from
@@ -141,7 +148,8 @@ export class ShotRun {
         const FIXED = game.world.fixedTimeStep;
         const cue = game.cueball;
         const balls = game.balls;
-        while (L.t < MAX_TIME){
+        const limit = this.toRest ? REST_TIME : MAX_TIME;
+        while (L.t < limit){
             const dt = this.coarse && L.slow && !L.contactNear ? FIXED * COARSE_STEPS : FIXED;
             game.world.step(dt);
             for (const b of balls) if (!b.fallen) b.stepPhysics(dt);
@@ -188,7 +196,9 @@ export class ShotRun {
                     b.rigidBody.position.y < Ball.RADIUS * 0.9) moving = true;
             }
             L.slow = fastest < COARSE_BELOW;
-            if (L.t > 0.2 && !moving){
+            if (this.toRest){
+                if (L.t > 0.2 && balls.every(b => b.fallen || !b.onTable || b.isSleeping)) break;
+            } else if (L.t > 0.2 && !moving){
                 const mouths = game.table.layout.mouths;
                 if (!balls.some(b => !b.fallen && mayDrop(b, mouths))) break;
             }
@@ -250,9 +260,10 @@ export class SearchSims {
     }
 
     /** One step of a search whose next piece of work is `next()`, which
-        returns false once the search is over. True while there is more. */
-    step(next){
-        const until = performance.now() + SEARCH_STEP_MS;
+        returns false once the search is over, for about `ms`. True while
+        there is more. */
+    step(next, ms = SEARCH_STEP_MS){
+        const until = performance.now() + ms;
         for (;;){
             if (this.run){
                 if (!this.run.advance(Math.max(1, until - performance.now()))) return true;
