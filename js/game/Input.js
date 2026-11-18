@@ -77,7 +77,9 @@ class Input {
             const chk = $(id);
             chk.addEventListener('change', () => gs.parallelAim.setOption(option, chk.checked));
         }
-        if (window.matchMedia('(max-width: 600px)').matches) this.toggleCueDrawer();
+        // Phones upright or on their side: the phone media queries in styles.css.
+        const phone = '(max-width: 600px), (orientation: landscape) and (max-height: 500px) and (max-width: 1024px)';
+        if (window.matchMedia(phone).matches) this.toggleCueDrawer();
 
         // How to play: closes with ×, a backdrop tap or Esc.
         on('helpBtn', () => ui.show('helpModal'));

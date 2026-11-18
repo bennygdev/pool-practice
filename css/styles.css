@@ -508,8 +508,10 @@ body{
   background-color: rgba(255, 255, 255, 0.35);
 }
 
+/* Phones: above the touch buttons, which sit above the log (see the phone
+   rules for the log further down). */
 @media (max-width: 600px) {
-  #spinControl { bottom: 130px; padding: 6px; }
+  #spinControl { bottom: 184px; padding: 6px; }
   #spinCanvas { width: 76px; height: 76px; }
 }
 
@@ -700,6 +702,18 @@ body{
   #cuePanel {
     font-size: 11px;
     padding: 8px;
+  }
+
+  /* "Cue settings" on one line in the narrow sidebar (the sidebar's
+     button padding would wrap it). */
+  #sidebar #cuePanelToggle {
+    font-size: 11px;
+    padding: 4px 2px;
+    gap: 4px;
+  }
+
+  #sidebar #cuePanelToggle:hover {
+    padding: 1px 0;
   }
 }
 
@@ -1153,17 +1167,54 @@ body.match #coachPanel{
 }
 
 /* ---------- Phones ---------- */
+/* Upright phones, from the bottom up: the log across the screen (at most
+   120px tall, newest line at the bottom), the touch buttons above it, then
+   the spin pad on the right (its rule is with the spin pad). The sidebar
+   stops above the touch buttons and scrolls if its buttons don't fit; the
+   drawers on the right stop above the spin pad, or above the fly pad that
+   replaces it in ball setup. */
 @media (max-width: 600px) {
-  #sidebar{ width: 108px; }
+  #sidebar{
+    width: 108px;
+    max-height: calc(100vh - 232px);
+    overflow-y: auto;
+    scrollbar-width: none;
+  }
   #sidebar button{ font-size: 12px; padding: 7px 6px; }
   #sidebar button:hover{ padding: 4px 3px; }
+  /* With the cue settings on top, the buttons close up so all fifteen
+     still fit on a 740px screen. */
+  #sidebar:has(#cuePanel:not(.hide)){ gap: 3px; }
+
+  .gamelog{
+    left: 8px;
+    right: 8px;
+    bottom: 8px;
+    width: auto;
+    margin-left: 0;
+    font-size: 12px;
+    max-height: 120px;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    overflow: hidden;
+  }
+  .gamelog li{ flex-shrink: 0; }
+  /* The power bar takes the log's place while a shot charges (the cancel
+     button shows then). */
+  body:has(#cancelBtn:not(.hide)) .gamelog{ visibility: hidden; }
+
+  /* Seven buttons with the cancel one fit a 360px screen. */
+  #mobileControls{ bottom: 134px; gap: 6px; }
+  #mobileControls button{ width: 44px; height: 44px; }
+  #freecamControls{ bottom: 134px; }
 
   #ballCatalog{
     top: 48px;
     left: 118px;
     right: 8px;
     width: auto;
-    max-height: 60vh;
+    max-height: min(60vh, calc(100vh - 310px));
   }
 
   #catalogGrid{ grid-template-columns: repeat(5, 1fr); }
@@ -1177,7 +1228,7 @@ body.match #coachPanel{
     left: 118px;
     right: 8px;
     width: auto;
-    max-height: 62vh;
+    max-height: min(62vh, calc(100vh - 372px));
   }
 
   #coachPanel{
@@ -1185,7 +1236,7 @@ body.match #coachPanel{
     left: 118px;
     right: 8px;
     width: auto;
-    max-height: 56vh;
+    max-height: min(56vh, calc(100vh - 372px));
   }
 
   /* The match panels sit right of the sidebar, below the top row, as the
@@ -1203,7 +1254,7 @@ body.match #coachPanel{
   }
   body.match #helpBtn{ top: 10px; right: auto; left: 64px; padding: 6px 10px; }
   body.match #helpBtn:hover{ padding: 3px 7px; }
-  body.match #coachPanel{ top: 146px; max-height: 46vh; }
+  body.match #coachPanel{ top: 146px; max-height: min(46vh, calc(100vh - 470px)); }
 
   .menu button{ width: 200px; padding: 12px; font-size: 18px; }
   #tableChoice button, #gameChoice button{ width: auto; padding: 7px 14px; font-size: 13px; }
@@ -1391,7 +1442,11 @@ body.match #coachPanel{
   #snkFrames{ padding: 0 2px; }
   #snkBadges{ flex-wrap: wrap; justify-content: center; }
   .snkBadge{ font-size: 10px; letter-spacing: 0.3px; }
-  body.match.snookerTable #coachPanel{ top: 198px; max-height: 40vh; }
+  body.match.snookerTable #coachPanel{ top: 198px; max-height: min(40vh, calc(100vh - 522px)); }
+  /* A choice sits on the log, which hides meanwhile; a short one leaves
+     the touch buttons and the spin pad in view. */
+  #snookerAsk{ bottom: 8px; }
+  body:has(#snookerAsk:not(.hide)) .gamelog{ visibility: hidden; }
 }
 /* Narrow phones: in a match the help button shrinks to its "?" so it
    still fits between Exit and the AI difficulty. */
@@ -1538,5 +1593,190 @@ body.snookerTable #message h2{ font-size: 20px; line-height: 1.4; }
     width: var(--ball-size);
     height: var(--ball-size);
   }
-  body:not(.match):has(#nineHud:not(.hide)) #coachPanel{ top: 104px; max-height: 50vh; }
+  body:not(.match):has(#nineHud:not(.hide)) #coachPanel{ top: 104px; max-height: min(50vh, calc(100vh - 428px)); }
+}
+
+/* ---------- Phones on their side ----------
+   A phone held sideways is too short for the upright layout, so it has
+   its own:
+   - on the left, the sidebar in two columns of smaller buttons (it
+     scrolls if they still don't fit);
+   - on the right, the touch buttons in two rows at the bottom and the
+     spin pad above them;
+   - in the middle, the banners along the top and the log along the
+     bottom (it stops below the banners, newest line at the bottom), with
+     the drawers, the end-of-game banner and the power bar between the
+     two.
+   --land-left is where the middle starts: the sidebar's 10px margin and
+   168px width, then 8px. --land-right is where it ends at the bottom:
+   the touch buttons' 194px and 14px margin, then 8px. --land-top-right
+   is where it ends in the top row: the AI difficulty's 156px and 10px
+   margin, then 10px. */
+@media (orientation: landscape) and (max-height: 500px) and (max-width: 1024px) {
+  :root{
+    --land-left: 186px;
+    --land-right: 216px;
+    --land-top-right: 176px;
+  }
+
+  #sidebar{
+    top: 44px;
+    width: 168px;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 4px;
+    max-height: calc(100vh - 52px);
+    overflow-y: auto;
+    scrollbar-width: none;
+  }
+  #sidebar button{ font-size: 11px; padding: 6px 3px; }
+  #sidebar button:hover{ padding: 3px 0; }
+  #cuePanel{ grid-column: 1 / -1; width: auto; font-size: 11px; padding: 8px; }
+
+  /* The help button stays top right, below the AI difficulty in a match. */
+  #helpBtn,
+  body.snookerTable #helpBtn{ top: 10px; }
+  body.match #helpBtn{ top: 52px; left: auto; right: 10px; padding: 6px 12px; }
+  body.match #helpBtn:hover{ padding: 3px 9px; }
+
+  /* The banners along the top of the middle. */
+  #matchHud,
+  #nineHud,
+  #snookerHud,
+  body.match #snookerHud{
+    top: 8px;
+    left: var(--land-left);
+    right: var(--land-top-right);
+    transform: none;
+    max-width: none;
+  }
+  #matchHud{ gap: 6px; }
+  .playerPanel{ flex: 1; min-width: 0; padding: 4px 6px; }
+  .playerPanel .ballRow{ display: flex; flex-wrap: wrap; }
+  .ballIcon{ width: 16px; height: 16px; }
+  .ballIcon .ballNum{ width: 9px; height: 9px; font-size: 7px; line-height: 9px; }
+
+  #nineHud{ gap: 5px; padding: 6px 8px 15px; }
+  .nineTab{ min-width: 0; padding: 4px 6px; }
+  #rackStrip{ gap: 3px; }
+  /* Nine balls and eight 3px gaps inside the strip's 8px side padding. */
+  .stripBall{
+    --ball-size: min(28px, calc((100vw - var(--land-left) - var(--land-top-right) - 40px) / 9));
+    width: var(--ball-size);
+    height: var(--ball-size);
+  }
+  .stripBall.potted::after{ font-size: 14px; }
+
+  #snookerHud{ padding: 4px 8px 6px; }
+  .snkSide{ min-width: 0; flex: 1; gap: 6px; padding: 3px 8px; }
+  .snkScore{ font-size: 18px; }
+  #snkFrames{ padding: 0 2px; }
+  #snkInfo{ font-size: 11px; gap: 3px 8px; }
+  #snkBadges{ flex-wrap: wrap; justify-content: center; }
+  .snkBadge{ font-size: 10px; letter-spacing: 0.3px; }
+
+  /* The drawers in the middle, below the banners in a match. */
+  #coachPanel,
+  #templatesMenu,
+  #ballCatalog{
+    top: 44px;
+    left: var(--land-left);
+    right: var(--land-right);
+    width: auto;
+    max-height: calc(100vh - 72px);
+  }
+  body.match #coachPanel{ top: 112px; max-height: calc(100vh - 140px); }
+  body.match.snookerTable #coachPanel{ top: 132px; max-height: calc(100vh - 160px); }
+  body:not(.match):has(#nineHud:not(.hide)) #coachPanel{ top: 72px; max-height: calc(100vh - 100px); }
+
+  .gamelog{
+    left: var(--land-left);
+    right: var(--land-right);
+    bottom: 8px;
+    width: auto;
+    margin-left: 0;
+    font-size: 12px;
+    max-height: calc(100vh - 136px);
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    overflow: hidden;
+  }
+  .gamelog li{ flex-shrink: 0; }
+
+  /* Four buttons to a row: the aim and tilt buttons, then Line, the
+     recommendation and the cancel button. */
+  #mobileControls{
+    left: auto;
+    right: 14px;
+    bottom: 8px;
+    transform: none;
+    width: 194px;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  #mobileControls button{ width: 44px; height: 44px; }
+  #freecamControls{ right: 14px; bottom: 8px; }
+
+  #spinControl{ right: 14px; bottom: 110px; padding: 6px; }
+  #spinCanvas{ width: 76px; height: 76px; }
+
+  .power{ left: var(--land-left); right: var(--land-right); width: auto; transform: none; }
+
+  /* The middle is too short for the log and a second thing at once, so
+     the log hides while a drawer, the power bar (a shot charging, when the
+     cancel button shows), a snooker choice or the end-of-game banner
+     fills it. The coach closes when a shot is played, so the log is back
+     in view as the balls roll. */
+  body:has(#coachPanel:not(.hide)) .gamelog,
+  body:has(#templatesMenu:not(.hide)) .gamelog,
+  body:has(#ballCatalog:not(.hide)) .gamelog,
+  body:has(#cancelBtn:not(.hide)) .gamelog,
+  body:has(#snookerAsk:not(.hide)) .gamelog,
+  body:has(#message:not(.hide)) .gamelog{ visibility: hidden; }
+
+  /* The end-of-game banner in the middle, below the banners. */
+  #message{ padding-top: 108px; }
+  body.snookerTable #message{ padding-top: 120px; }
+  #message h1,
+  #message h2,
+  #messageButtons,
+  body.snookerTable #message h1,
+  body.snookerTable #message h2,
+  body.snookerTable #messageButtons{
+    box-sizing: border-box;
+    max-width: none;
+    margin-left: var(--land-left);
+    margin-right: var(--land-right);
+  }
+  #message h1,
+  body.snookerTable #message h1{ margin-top: 0; margin-bottom: 6px; font-size: 24px; }
+  #message h2,
+  body.snookerTable #message h2{ margin-top: 0; margin-bottom: 0; font-size: 15px; line-height: 1.4; }
+  #messageButtons,
+  body.snookerTable #messageButtons{ flex-wrap: wrap; gap: 8px; margin-top: 12px; padding: 0; }
+  #messageButtons button{ font-size: 15px; padding: 9px 16px; }
+  #messageButtons button:hover{ padding: 6px 13px; }
+
+  /* A snooker choice: across the middle and the right, at the bottom,
+     over the touch buttons until it is answered (the longest choices
+     need the width). */
+  #snookerAsk{
+    left: var(--land-left);
+    right: 14px;
+    bottom: 8px;
+    width: auto;
+    transform: none;
+    max-height: calc(100vh - 16px);
+    overflow-y: auto;
+  }
+}
+/* Narrow phones on their side: a group's eight balls in two rows of four. */
+@media (orientation: landscape) and (max-height: 500px) and (max-width: 700px) {
+  .playerPanel .ballRow{
+    display: grid;
+    grid-template-columns: repeat(4, 16px);
+    gap: 3px;
+    justify-content: center;
+  }
 }
