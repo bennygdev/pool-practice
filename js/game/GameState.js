@@ -30,6 +30,12 @@ import { LessonMode } from './LessonMode.js';
 
 // Each table mode's name on screen ('snooker' is the Heyball table).
 const TABLE_NAMES = { snooker: 'Heyball', billiards: 'Billiards', snooker12: 'Snooker' };
+// A scratched cue ball in pool practice waits in its pocket for every ball
+// to stop, but never longer than this (seconds of play), in case a ball
+// never comes to rest. About three times the longest settle measured in
+// this game's physics: 10.5 s after a 200% break, 9 s for a lone ball
+// struck at full power.
+const SCRATCH_WAIT = 30;
 
 /**
  * The game around the table: menu, practice and match modes, racking, taking
@@ -68,12 +74,16 @@ class GameState {
         this.snookerFrames = 1;       // a snooker match: best of 1, 3 or 5
         // Snooker practice with the rules (practiceMode 'snooker'): the
         // stroke being played, the break so far and the best, the cue ball
-        // in hand in the D, and a cue ball that went in waiting to come back.
+        // in hand in the D.
         this.practiceShot = null;
         this.practiceBreak = 0;
         this.practiceHigh = 0;
         this.practiceInHand = false;
+        // In practice on any table: a cue ball that went in, waiting in its
+        // pocket to come back, and when it went in (the physics clock,
+        // world.time).
         this.cueOff = false;
+        this.cueOffAt = 0;
         // Practice break still to play (unlocks the 150% bar).
         this.breakPending = false;
         // Timed break: the break's bar becomes a needle over scoring zones.
@@ -746,7 +756,10 @@ class GameState {
             if (this.practiceShot) this.practiceShot.scratch = true;
             this.cueOff = true;
         } else {
-            this.ui.log('Scratch! Cue ball respotted.');
+            // Off the table until everything stops (WhiteBall.onEnterHole).
+            this.ui.log('Scratch! The cue ball comes back on the head spot once every ball has stopped');
+            this.cueOff = true;
+            this.cueOffAt = this.game.world.time;
         }
         this.lesson.onScratch();
         if (this.placeMode) this.ballSetup.refreshCatalog();
@@ -825,9 +838,33 @@ class GameState {
         if (this.state === 'playing') this.shotCoach.update();
         this.matchManager.update(dt);
         this.updateSnookerPractice(dt);
+        this.updatePoolScratch();
         this.ghostBall.update(dt);
         this.parallelAim.update();
         this.lesson.update(dt);
+    }
+
+    /* ---------- A scratch in pool practice ---------- */
+
+    /** A scratched cue ball waits in its pocket (WhiteBall.onEnterHole)
+        until every ball has stopped, then comes back on the head spot, or
+        the nearest free spot to it (Game.headSpot). Lesson mode rewinds a
+        scratch itself, straight from the pocket. Should a ball never come
+        to rest, the cue ball comes back after SCRATCH_WAIT seconds of play
+        all the same. */
+    updatePoolScratch(){
+        if (!this.cueOff || this.game.onSnooker || this.matchManager.active) return;
+        const game = this.game, cue = game.cueball;
+        const stopped = game.balls.every(b => b.fallen || !b.onTable || b.isSleeping);
+        if (!stopped && game.world.time - this.cueOffAt < SCRATCH_WAIT) return;
+        if (stopped && this.lesson.pending) return;
+        this.cueOff = false;
+        // Ball Setup or a template may have put it back meanwhile.
+        if (cue.onTable) return;
+        const start = cue.startPosition, p = game.cueOnHeadSpot();
+        this.ui.log(p.x === start.x && p.z === start.z ? 'The cue ball is back on the head spot'
+            : 'The cue ball is back next to the head spot, as a ball is on it');
+        if (this.placeMode) this.ballSetup.refreshCatalog();
     }
 
     /* ---------- Snooker practice with the rules ---------- */

@@ -11,7 +11,7 @@ import { TableScene } from '../scene/TableScene.js';
 import { PottedBalls } from '../scene/PottedBalls.js';
 import { GameState } from './GameState.js';
 import { SoundManager } from '../audio/SoundManager.js';
-import { EightBallRules, looseSpots } from '../match/Rules.js';
+import { EightBallRules, looseSpots, nearestFreeSpot } from '../match/Rules.js';
 import { BAULK_X, D_RADIUS, REDS, COLOURS, ballInfo, isRed, snookerRack, inD } from '../match/SnookerSpec.js';
 
 // The orbit camera on each table: where it starts (behind the head or baulk
@@ -234,6 +234,24 @@ class Game {
     /** The cue ball in hand on the snooker table: at rest on dSpot(). */
     cueInD() {
         const p = this.dSpot();
+        this.cueball.placeAt(p.x, p.z);
+        return p;
+    }
+
+    /** Where a scratched cue ball comes back on a pool table: its start on
+        the head spot if no ball is in the way, else the nearest free spot to
+        it (nearestFreeSpot). */
+    headSpot() {
+        const cue = this.cueball, s = cue.startPosition;
+        const others = this.balls.filter(b => b !== cue && b.onTable && !b.fallen)
+            .map(b => ({ x: b.mesh.position.x, z: b.mesh.position.z }));
+        return nearestFreeSpot({ x: s.x, z: s.z }, others, Ball.RADIUS, WALL_X, WALL_Z) || { x: s.x, z: s.z };
+    }
+
+    /** A scratched cue ball back in play on a pool table: at rest on
+        headSpot(), out of its pocket. */
+    cueOnHeadSpot() {
+        const p = this.headSpot();
         this.cueball.placeAt(p.x, p.z);
         return p;
     }

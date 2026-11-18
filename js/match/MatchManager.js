@@ -290,6 +290,13 @@ class MatchManager {
         const wasBreak = this.isBreak;
         this.isBreak = false;
 
+        // A scratched cue ball has waited in its pocket for every ball to
+        // stop (WhiteBall.onEnterHole). It comes back on the head spot, or
+        // the nearest free spot to it, before the verdict and any ball in
+        // hand.
+        const cue = this.game.cueball;
+        if (!cue.onTable || cue.fallen) this.game.cueOnHeadSpot();
+
         const v = this.rules.judge({
             shooter,
             potted: ev.potted,

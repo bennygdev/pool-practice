@@ -75,6 +75,33 @@ export function looseSpots(spots, radius){
     });
 }
 
+// How finely nearestFreeSpot searches: rings this far apart round the spot,
+// with points this far apart on each ring, so the ball lands within 2 mm of
+// the nearest free point.
+const FREE_STEP = 0.002;
+
+/** The nearest spot to `at` ({ x, z }) where a ball of `radius` is clear
+    of every ball in `others` ([{ x, z }]) by 2 mm, with its centre on the
+    bed (|x| <= xMax, |z| <= zMax): `at` itself when nothing is in the way,
+    else the first clear point on rings round it, each ring tried from the
+    head rail side (-x) round. Null when no point is clear. */
+export function nearestFreeSpot(at, others, radius, xMax, zMax){
+    const gap = 2 * radius + 0.002;
+    const clear = (x, z) => Math.abs(x) <= xMax && Math.abs(z) <= zMax &&
+        others.every(o => Math.hypot(o.x - x, o.z - z) >= gap);
+    if (clear(at.x, at.z)) return { x: at.x, z: at.z };
+    const reach = Math.hypot(xMax + Math.abs(at.x), zMax + Math.abs(at.z));
+    for (let r = FREE_STEP; r <= reach; r += FREE_STEP){
+        const n = Math.ceil(2 * Math.PI * r / FREE_STEP);
+        for (let k = 0; k < n; k++){
+            const a = Math.PI + 2 * Math.PI * k / n;
+            const x = at.x + r * Math.cos(a), z = at.z + r * Math.sin(a);
+            if (clear(x, z)) return { x, z };
+        }
+    }
+    return null;
+}
+
 // An 8-ball rack's rows, apex first. Slots run apex first, then each row
 // from -z to +z: the 8 sits in slot 4 (middle of the row of three), the back
 // corners are slots 10 and 14.

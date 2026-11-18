@@ -60,10 +60,13 @@ class LessonMode {
     }
 
     /** The cue ball and every object ball on the bed, and in snooker
-        practice the rules' state (the ball on, the break, in hand). */
+        practice the rules' state (the ball on, the break, in hand). A pool
+        cue ball waiting in its pocket after a scratch is taken where it
+        comes back (Game.headSpot). */
     captureState(){
         const gs = this.gs, game = gs.game;
-        const cue = game.cueball.mesh.position;
+        const waiting = !game.onSnooker && gs.cueOff && !game.cueball.onTable;
+        const cue = waiting ? game.headSpot() : game.cueball.mesh.position;
         const balls = game.balls
             .filter(b => b.id !== 0 && b.onTable && !b.fallen)
             .map(b => ({ id: b.id, x: b.mesh.position.x, z: b.mesh.position.z }));
@@ -85,12 +88,13 @@ class LessonMode {
             ball.placeAt(b.x, b.z);
             gs.ballsOnTable.push(b.id);
         }
+        // A cue ball waiting in its pocket is back with the rest.
+        gs.cueOff = false;
         if (s.practice && this.snookerPractice){
             gs.rules.practice.phase = s.practice.phase;
             gs.practiceBreak = s.practice.break;
             gs.practiceInHand = s.practice.inHand;
             gs.practiceShot = null;
-            gs.cueOff = false;
         }
         gs.spinControl.setSpin(0, 0);
         gs.shotLines.clear();
@@ -134,7 +138,9 @@ class LessonMode {
         if (!this.pending) return;
         if (this.settle > 0){ this.settle -= dt; return; }
         const gs = this.gs, game = gs.game;
-        const settled = game.cueball.isSleeping && game.balls.every(b => b.fallen || b.isSleeping);
+        // A cue ball waiting in its pocket after a scratch counts as
+        // stopped: the rewind puts it back.
+        const settled = game.balls.every(b => b.fallen || b.isSleeping);
         if (!settled) return;
         if (this.waitVerdict && this.verdict === null){
             // The practice rules are still to judge it; with their stroke

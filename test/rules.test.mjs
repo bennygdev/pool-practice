@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { NineBallRules, EightBallRules, lowestOnTable, tableView, rackSpacing, looseSpots } from '../js/match/Rules.js';
+import { NineBallRules, EightBallRules, lowestOnTable, tableView, rackSpacing, looseSpots,
+         nearestFreeSpot } from '../js/match/Rules.js';
 
 const R = 0.05715 / 2;
 const FOOT = 2.7432 / 4;
@@ -229,4 +230,56 @@ test('8-ball verdicts match the old match manager branch for branch', () => {
   assert.equal(rules.judge(shot({ firstContact: 9, snapshot: { onEight: true } })).foul, 'wrong ball first (the 9)');
   v = rules.judge(shot({ firstContact: 8, snapshot: { onEight: true } }));
   assert.equal(v.foul, null); assert.equal(v.keepTurn, false);
+});
+
+// A scratched pool cue ball comes back on the head spot, or the nearest free
+// spot to it (Game.headSpot): the bed's centre limits and the 2 mm clearance
+// it keeps from every ball.
+const HEAD = { x: -FOOT, z: 0 };
+const XMAX = 2.54 / 2 - R - 0.0025, ZMAX = 1.27 / 2 - R;
+const GAP = 2 * R + 0.002;
+const clearOf = (p, others) => others.every(o => Math.hypot(o.x - p.x, o.z - p.z) >= GAP - 1e-12);
+
+test('nearestFreeSpot gives the spot itself when nothing is in the way', () => {
+  assert.deepEqual(nearestFreeSpot(HEAD, [], R, XMAX, ZMAX), HEAD);
+  // A ball just clear (touching distance plus the 2 mm) is not in the way.
+  const by = [{ x: HEAD.x + GAP, z: 0 }];
+  assert.deepEqual(nearestFreeSpot(HEAD, by, R, XMAX, ZMAX), HEAD);
+});
+
+test('nearestFreeSpot with a ball on the spot: just clear of it, on the head rail side', () => {
+  const on = [{ x: HEAD.x, z: 0 }];
+  const p = nearestFreeSpot(HEAD, on, R, XMAX, ZMAX);
+  assert.ok(clearOf(p, on));
+  const moved = Math.hypot(p.x - HEAD.x, p.z - HEAD.z);
+  assert.ok(moved >= GAP && moved < GAP + 0.002, `moved ${moved}`);
+  assert.ok(p.x < HEAD.x && Math.abs(p.z) < 1e-9, `${p.x}, ${p.z}`);
+});
+
+test('nearestFreeSpot moves away from a ball partly over the spot, by the least it can', () => {
+  // A ball a radius toward the foot: the cue ball backs off toward the head rail.
+  const by = [{ x: HEAD.x + R, z: 0 }];
+  const p = nearestFreeSpot(HEAD, by, R, XMAX, ZMAX);
+  assert.ok(clearOf(p, by));
+  const moved = Math.hypot(p.x - HEAD.x, p.z - HEAD.z);
+  assert.ok(moved >= GAP - R && moved < GAP - R + 0.002, `moved ${moved}`);
+  assert.ok(p.x < HEAD.x);
+});
+
+test('nearestFreeSpot finds a way out of a ring of balls and keeps to the bed', () => {
+  // Six balls round the spot leave no room inside the ring.
+  const ring = [0, 1, 2, 3, 4, 5].map(k => ({ x: HEAD.x + 0.06 * Math.cos(k * Math.PI / 3),
+                                              z: 0.06 * Math.sin(k * Math.PI / 3) }));
+  const p = nearestFreeSpot(HEAD, ring, R, XMAX, ZMAX);
+  assert.ok(clearOf(p, ring));
+  assert.ok(Math.abs(p.x) <= XMAX && Math.abs(p.z) <= ZMAX);
+  // By a rail, with a ball on the spot: never past the cushion line.
+  const rail = { x: HEAD.x, z: ZMAX };
+  const q = nearestFreeSpot(rail, [{ ...rail }], R, XMAX, ZMAX);
+  assert.ok(clearOf(q, [rail]) && Math.abs(q.z) <= ZMAX && Math.abs(q.x) <= XMAX);
+});
+
+test('nearestFreeSpot is null when the bed has no room', () => {
+  // A bed only a ball wide, with a ball in its middle.
+  assert.equal(nearestFreeSpot({ x: 0, z: 0 }, [{ x: 0, z: 0 }], R, 0.01, 0.01), null);
 });

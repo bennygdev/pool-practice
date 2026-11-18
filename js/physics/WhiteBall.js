@@ -249,15 +249,18 @@ class WhiteBall extends Ball {
         this.hit(strength, elevation);
     }
 
-    /** Scratched: back to its start on a pool table (the head spot), at
-        rest. On the snooker table an in-off (the cue ball going into a
-        pocket) drops into the pocket like any ball and stays there until
-        every ball has stopped, so it can't run into the balls still
-        rolling; it then comes back in hand in the D. */
+    /** Scratched: the cue ball went into a pocket (on the snooker table,
+        an in-off). In real play it drops into the pocket like any ball and
+        stays there, out of play, until every ball has stopped, so the balls
+        still rolling can't run into it. It then comes back: on a pool table on the head spot
+        (GameState.updatePoolScratch in practice, MatchManager.resolveShot
+        in a match), on the snooker table in hand in the D. A shadow
+        simulation puts it straight back on its start, at rest, and so does
+        the pool lag, where a lag ball in a pocket just loses the lag. */
     onEnterHole(){
-        if (this.game.onSnooker && !this.game.simEvents){
+        if (!this.game.simEvents && !this.inPoolLag()){
             // Ball.onEnterHole shows it in the pocket (its 'balldrop' for
-            // the cue ball is ignored); the referee hears of the in-off.
+            // the cue ball is ignored); the rules hear of the scratch.
             super.onEnterHole();
             this.game.onPocketed({ event: 'whitedrop' });
             return;
@@ -268,6 +271,12 @@ class WhiteBall extends Ball {
         this.rigidBody.angularVelocity = new CANNON.Vec3(0);
         this.rigidBody.position.copy(this.startPosition);
         this.game.onPocketed({ event: 'whitedrop' });
+    }
+
+    /** A pool match's lag is being played (Lag.js). */
+    inPoolLag(){
+        const mm = this.game.gameState.matchManager;
+        return !this.game.onSnooker && mm.active && mm.phase === 'lag';
     }
 }
 
