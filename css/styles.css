@@ -1780,3 +1780,109 @@ body.snookerTable #message h2{ font-size: 20px; line-height: 1.4; }
     justify-content: center;
   }
 }
+
+/* ---------- Upright tablets ----------
+   The touch buttons show on any screen up to 1024px wide (the
+   min-width: 1025px rule hides them above that). An upright screen in that
+   range wider than a phone (a tablet, or a desktop window taller than it
+   is wide) gets the upright phone arrangement with the desktop sizes, as
+   it has the room. From the bottom up: the log across the screen (at most
+   120px tall, newest line at the bottom), the touch buttons above it, then
+   the spin pad on the right. The drawers stop above the spin pad, or above
+   the fly pad that replaces it in ball setup. Along the top, the banners
+   sit between the sidebar and the AI difficulty, and the coach opens below
+   whichever banner is up.
+   --tab-left is where the banners start: the sidebar's 10px margin and
+   132px width, then 10px. --tab-right is where they end: the AI
+   difficulty's 156px and 10px margin, then 10px. */
+@media (orientation: portrait) and (min-width: 601px) and (max-width: 1024px) {
+  :root{
+    --tab-left: 152px;
+    --tab-right: 176px;
+  }
+
+  .gamelog{
+    left: 8px;
+    right: 8px;
+    bottom: 8px;
+    width: auto;
+    margin-left: 0;
+    max-height: 120px;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    overflow: hidden;
+  }
+  .gamelog li{ flex-shrink: 0; }
+  /* The power bar takes the log's place while a shot charges (the cancel
+     button shows then). */
+  body:has(#cancelBtn:not(.hide)) .gamelog{ visibility: hidden; }
+
+  /* 134px: the log's 8px margin and 120px, then 6px. */
+  #mobileControls,
+  #freecamControls{ bottom: 134px; }
+  /* Above the 48px touch buttons, 6px clear. */
+  #spinControl{ bottom: 188px; }
+
+  /* The drawers stop 6px above the spin pad, whose top is 326px up (its
+     188px bottom and 138px height), counting their own 20px of padding;
+     the ball drawer stops 6px above the fly pad (134px up, 102px tall). */
+  #coachPanel{ max-height: min(70vh, calc(100vh - 400px)); }
+  #templatesMenu{ max-height: min(72vh, calc(100vh - 400px)); }
+  #ballCatalog{ max-height: min(68vh, calc(100vh - 310px)); }
+
+  /* The banners centred between the sidebar and the AI difficulty. They
+     shrink to fit there: the match panels are two columns of at most
+     220px on the top row (a group's balls wrap to a second row if they run
+     out of room), and the 9-ball strip's balls get smaller (nine balls,
+     eight 8px gaps and the strip's 12px side padding). */
+  #matchHud,
+  #nineHud,
+  #snookerHud{
+    left: var(--tab-left);
+    right: var(--tab-right);
+    width: fit-content;
+    max-width: none;
+    margin: 0 auto;
+    transform: none;
+  }
+  #matchHud{
+    top: 8px;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 220px));
+  }
+  .playerPanel{ min-width: 0; }
+  .playerPanel .ballRow{ flex-wrap: wrap; }
+  .stripBall{
+    --ball-size: min(36px, calc((100vw - var(--tab-left) - var(--tab-right) - 88px) / 9));
+    width: var(--ball-size);
+    height: var(--ball-size);
+  }
+
+  /* The coach below the banner in play: the match panels, the 9-ball
+     strip (with the names in a match) or the tallest snooker scoreboard
+     (it grows with the badges and its buttons). */
+  body.match #coachPanel{ max-height: min(62vh, calc(100vh - 438px)); }
+  body:has(#nineHud:not(.hide)) #coachPanel{ top: 78px; max-height: min(70vh, calc(100vh - 430px)); }
+  body.match:has(#nineHud:not(.hide)) #coachPanel{ top: 126px; max-height: min(62vh, calc(100vh - 478px)); }
+  body.match.snookerTable #coachPanel{ top: 136px; max-height: min(62vh, calc(100vh - 488px)); }
+
+  /* A snooker choice in the spin pad's row, so the log and the touch
+     buttons stay in view. It stays clear of the spin pad: 320px is the
+     pad's 140px width, its 14px margin and 6px, on each side. */
+  #snookerAsk{
+    bottom: 188px;
+    width: min(470px, calc(100vw - 320px));
+  }
+
+  /* The end-of-game banner's text in a column clear of the sidebar on
+     every table, as the snooker table's long text already is. */
+  #message h1,
+  #message h2,
+  #messageButtons{
+    box-sizing: border-box;
+    max-width: calc(100vw - 320px);
+    margin-left: auto;
+    margin-right: auto;
+  }
+}
