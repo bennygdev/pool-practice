@@ -1653,6 +1653,7 @@ body.snookerTable #message h2{ font-size: 20px; line-height: 1.4; }
     --land-left: 186px;
     --land-right: 216px;
     --land-top-right: 176px;
+    --ask-width: clamp(216px, calc((100vw - 200px) * 0.45), 320px);
   }
 
   #sidebar{
@@ -1795,15 +1796,62 @@ body.snookerTable #message h2{ font-size: 20px; line-height: 1.4; }
 
   /* A snooker choice: across the middle and the right, at the bottom,
      over the touch buttons until it is answered (the longest choices
-     need the width). */
+     need the width). It stays clear of the scoreboard, so the score,
+     the free ball and the warnings stay in view: its top is at least
+     90px down (8px below the help button, and below a scoreboard
+     without badges or buttons, which ends 82px down at most), or 132px
+     down (where the coach opens) with a badge or the claim or concede
+     button up. Its title and buttons always show; a long explanation
+     scrolls. The paragraphs' outer margins are dropped as the column
+     keeps them apart (block layout merged them into the gaps). */
   #snookerAsk{
     left: var(--land-left);
     right: 14px;
     bottom: 8px;
     width: auto;
     transform: none;
-    max-height: calc(100vh - 16px);
-    overflow-y: auto;
+    max-height: calc(100vh - 98px);
+    display: flex;
+    flex-direction: column;
+  }
+  body:has(#snookerHud:not(.hide) :is(.snkBadge, #snkActions button):not(.hide)) #snookerAsk{
+    max-height: calc(100vh - 140px);
+  }
+  #askTitle,
+  #askButtons{ flex: none; }
+  #askBody{ min-height: 0; overflow-y: auto; }
+  #askBody p:first-child{ margin-top: 0; }
+  #askBody p:last-child{ margin-bottom: 0; }
+
+  /* With the coach open too (it advises on the choice) the two sit side
+     by side, both in full: the coach on the left of the middle, the
+     choice on the right over the touch buttons and the spin pad, as
+     above. --ask-width is 45% of the room right of the sidebar (the
+     screen less 186px and the 14px margin), 216px to 320px; the coach
+     stops 8px left of it. The choice is set a little tighter to fit, and
+     keeps the same top limits as above. */
+  body:has(#coachPanel:not(.hide)) #snookerAsk{
+    left: auto;
+    width: var(--ask-width);
+    padding: 10px 12px 12px;
+  }
+  body:has(#coachPanel:not(.hide)) #askTitle{ margin-bottom: 4px; font-size: 15px; }
+  body:has(#coachPanel:not(.hide)) #askButtons{ gap: 6px; margin-top: 8px; }
+  body:has(#coachPanel:not(.hide)) #askButtons button{ padding: 8px 10px; font-size: 13px; }
+  body:has(#snookerAsk:not(.hide)) #coachPanel{ right: calc(14px + var(--ask-width) + 8px); }
+}
+/* Phones on their side under 661px wide: the snooker scoreboard wraps
+   onto more lines (below 645px). With a badge (free ball, the miss
+   warning) and the claim or concede button both up it ends up to 154px
+   down at 640px wide, so the coach and a choice start below that;
+   without both it ends 125px down at most, above the usual 132px. */
+@media (orientation: landscape) and (max-height: 500px) and (max-width: 660px) {
+  body.match.snookerTable:has(#snookerHud:not(.hide) .snkBadge:not(.hide)):has(#snkActions button:not(.hide)) #coachPanel{
+    top: 162px;
+    max-height: calc(100vh - 190px);
+  }
+  body:has(#snookerHud:not(.hide) .snkBadge:not(.hide)):has(#snkActions button:not(.hide)) #snookerAsk{
+    max-height: calc(100vh - 170px);
   }
 }
 /* Narrow phones on their side: a group's eight balls in two rows of four. */
