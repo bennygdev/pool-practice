@@ -1,4 +1,5 @@
 import { MAX_IMPULSE, RAIL_Z } from '../physics/tuning.js';
+import { Ball } from '../physics/Ball.js';
 import { Table } from '../physics/Table.js';
 import { playableStroke } from '../physics/CueReach.js';
 import { LEAVE_JUDGE, potChance, shotValue, WIN_VALUE } from '../assist/ShotOdds.js';
@@ -114,12 +115,9 @@ class AIStrategy {
         way to a safety that leaves the opponent less. A brain with `plan:
         'rack'` (pro) plans the whole rack instead (rackTurn). */
     brainPlan({ targets, opponents = [], tableOpen = false, nextFor = null, rules = null }){
-        const game = this.game, advisor = this.advisor, mode = game.mode;
+        const advisor = this.advisor;
         const brain = this.brain;
-        const b = brain.belief;
-        const self = { aimErrDeg: this.profile.aimErrDeg * b, powerErr: this.profile.powerErr * b,
-                       tipErr: this.profile.tipErr * b };
-        const searched = this.profile.position === 'sim';
+        const self = this.brainSelf;
         if (tableOpen){
             // A packed rack is broken, whatever bank a ball in it might offer.
             const b = advisor.planBreak(targets.length === 1 ? targets[0] : null);
@@ -130,19 +128,10 @@ class AIStrategy {
             if (turn) return turn;
         }
 
-        const shots = game.gameState.aimAssist.candidates(targets, true)
-            .map(s => ({ s, p: potChance(s, self, { pace: s.power, mode, searched }).p }))
-            .sort((a, b) => b.p - a.p)
-            .slice(0, brain.shots);
-        let best = null;
-        for (const { s } of shots){
-            const nextBalls = nextFor ? nextFor(s.ball) : advisor.nextAfter(s, targets, null);
-            const pos = advisor.choosePosition(s, targets, 'analytic', nextBalls, LEAVE_JUDGE);
-            const { elev } = playableStroke(game, s.cuePath[0], s.aimDir, 0, pos.y);
-            const p = potChance(s, self, { pace: pos.power, y: pos.y, elev, mode, searched }).p;
-            const value = nextBalls.some(b => b !== s.ball && !b.fallen) ? shotValue(p, pos.leave) : p * WIN_VALUE;
-            if (!best || value > best.value) best = { s, pos, p, value };
-        }
+        // The pick worked out while the AI stepped up to the table, when it
+        // still holds (PotsAhead), else worked out now.
+        const ahead = this.ai.pots ? this.ai.pots.result(targets, nextFor) : undefined;
+        const best = ahead !== undefined ? ahead : runFlow(this.brainPots(targets, nextFor, self));
 
         if (!best) return this.planNoPot(targets, opponents, tableOpen, rules);
         const { s, pos } = best;
@@ -158,6 +147,49 @@ class AIStrategy {
         // (safeOrPot), the pot standing in until it answers.
         if (best.p < brain.shootP) return { ...pot, think: new PoolThink(this.safeOrPot(targets, opponents, rules, pot, best.p)) };
         return pot;
+    }
+
+    /** The error a brain believes it has: its level's, scaled by its
+        `belief`. */
+    get brainSelf(){
+        const b = this.brain.belief;
+        return { aimErrDeg: this.profile.aimErrDeg * b, powerErr: this.profile.powerErr * b,
+                 tipErr: this.profile.tipErr * b };
+    }
+
+    /** Does this level's plan start with brainPots on every turn, so the
+        AI can work it out while it steps up to the table (PotsAhead)? A
+        brain that plans the whole rack (pro) only gets there with no pot
+        on. */
+    get potsAhead(){
+        return !!this.profile.brain && this.brain.plan !== 'rack' && !this.game.onSnooker;
+    }
+
+    /** brainPlan's pick of pot (a generator, yielding between pots): every
+        pot on `targets`, banks too, by the chance the brain thinks it has
+        (`self`); its `shots` likeliest each played for position, worth its
+        chance times the ball plus its leave. Its value is the best
+        { s, pos, p, value }, or null with no pot. It draws no random
+        numbers and puts back every ball it moves. */
+    *brainPots(targets, nextFor, self){
+        const game = this.game, advisor = this.advisor, mode = game.mode;
+        const brain = this.brain;
+        const searched = this.profile.position === 'sim';
+        const shots = game.gameState.aimAssist.candidates(targets, true)
+            .map(s => ({ s, p: potChance(s, self, { pace: s.power, mode, searched }).p }))
+            .sort((a, b) => b.p - a.p)
+            .slice(0, brain.shots);
+        let best = null;
+        for (const { s } of shots){
+            yield;
+            const nextBalls = nextFor ? nextFor(s.ball) : advisor.nextAfter(s, targets, null);
+            const pos = advisor.choosePosition(s, targets, 'analytic', nextBalls, LEAVE_JUDGE);
+            const { elev } = playableStroke(game, s.cuePath[0], s.aimDir, 0, pos.y);
+            const p = potChance(s, self, { pace: pos.power, y: pos.y, elev, mode, searched }).p;
+            const value = nextBalls.some(b => b !== s.ball && !b.fallen) ? shotValue(p, pos.leave) : p * WIN_VALUE;
+            if (!best || value > best.value) best = { s, pos, p, value };
+        }
+        return best;
     }
 
     /** A pot under the bar (a generator for PoolThink): the safety when it
@@ -345,4 +377,111 @@ class PoolThink {
     }
 }
 
-export { AIStrategy };
+/** Run generator `flow` to its end and return its value. */
+function runFlow(flow){
+    for (;;){
+        const r = flow.next();
+        if (r.done) return r.value;
+    }
+}
+
+/** Every ball, in play or not and where (its mesh and its body), and the
+    cue ball's tip: what a brain's pick of pot reads of the table. */
+function tableNow(game){
+    const out = [];
+    for (const b of game.balls){
+        const m = b.mesh.position, p = b.rigidBody.position;
+        out.push(b.fallen ? 1 : 0, b.onTable ? 1 : 0, m.x, m.z, p.x, p.z);
+    }
+    out.push(game.cueball.spin.x, game.cueball.spin.y);
+    return out;
+}
+
+const sameList = (a, b) => a.length === b.length && a.every((x, i) => Object.is(x, b[i]));
+
+/**
+ * A brain's pick of pot (AIStrategy.brainPots) worked out ahead while the
+ * AI steps up to the table, a piece at a time (about `budget` ms a frame),
+ * from where the cue ball will be: with ball in hand, the spot the
+ * ball-in-hand search chose, the cue ball put there for each piece and put
+ * back. brainPlan then takes the answer (result), but only while the
+ * table, the cue ball's tip, the level and the balls on are just as they
+ * were when it was worked out, so it is the answer brainPlan would work out
+ * itself; else brainPlan works it out afresh. The pick draws no random
+ * numbers, so the AI's later ones come in the same order.
+ */
+class PotsAhead {
+    constructor(strategy, ctx, spot){
+        this.strategy = strategy;
+        this.game = strategy.game;
+        this.profile = strategy.profile;
+        this.mode = this.game.mode;
+        this.spot = spot;
+        this.targets = ctx.targets.slice();
+        // The balls on after each pot, as the pick asked for them.
+        this.asked = [];
+        this.nextFor = ctx.nextFor && (ball => {
+            const next = ctx.nextFor(ball);
+            this.asked.push({ ball, ids: next.map(b => b.id) });
+            return next;
+        });
+        this.flow = null;
+        this.table = null;
+        this.longest = 0;     // the longest piece so far (ms)
+        this.best = null;
+        this.done = false;
+    }
+
+    /** Run `fn` with the cue ball where it will be. */
+    withCue(fn){
+        if (!this.spot) return fn();
+        const m = this.game.cueball.mesh.position, p = this.game.cueball.rigidBody.position;
+        const was = [m.x, m.y, m.z, p.x, p.y, p.z];
+        m.set(this.spot.x, Ball.RADIUS, this.spot.z);
+        p.set(this.spot.x, Ball.RADIUS, this.spot.z);
+        try { return fn(); }
+        finally {
+            m.set(was[0], was[1], was[2]);
+            p.set(was[3], was[4], was[5]);
+        }
+    }
+
+    /** Work for about `budget` ms: a piece starts only while the longest
+        so far still fits (the first always runs). True while there is
+        more to do. */
+    step(budget){
+        if (this.done) return false;
+        return this.withCue(() => {
+            if (!this.flow){
+                this.table = tableNow(this.game);
+                this.flow = this.strategy.brainPots(this.targets, this.nextFor, this.strategy.brainSelf);
+            }
+            const t0 = performance.now();
+            for (let first = true; ; first = false){
+                const t = performance.now();
+                if (!first && t - t0 + this.longest >= budget) return true;
+                const r = this.flow.next();
+                this.longest = Math.max(this.longest, performance.now() - t);
+                if (r.done){
+                    this.best = r.value;
+                    this.done = true;
+                    return false;
+                }
+            }
+        });
+    }
+
+    /** The pick for brainPlan's `targets` and `nextFor`, or undefined when
+        it isn't done or anything it read has changed since. */
+    result(targets, nextFor){
+        if (!this.done || this.strategy.profile !== this.profile || this.game.mode !== this.mode) return undefined;
+        if (targets.length !== this.targets.length || targets.some((b, i) => b !== this.targets[i])) return undefined;
+        if (!nextFor !== !this.nextFor || !sameList(tableNow(this.game), this.table)) return undefined;
+        for (const { ball, ids } of this.asked){
+            if (!sameList(nextFor(ball).map(b => b.id), ids)) return undefined;
+        }
+        return this.best;
+    }
+}
+
+export { AIStrategy, PotsAhead };

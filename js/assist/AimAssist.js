@@ -107,6 +107,9 @@ class AimAssist {
         // Bank lines (BankShots.bankLine) remembered by ball, pocket and
         // cushion while only the cue ball moves (fixedBalls), else null.
         this.bankLines = null;
+        // The bank lines the AI worked out ahead while it stepped up to the
+        // table (BankLineCache), set only while the AI plans, else null.
+        this.bankCache = null;
     }
 
     /** Run `fn` (and return what it returns) while a search moves only the
@@ -127,16 +130,22 @@ class AimAssist {
     }
 
     /** Bank line `ci` (cushion) of `ball` into pocket `pi`: remembered
-        inside fixedBalls while the ball stays where it was. */
-    bankLineFor(ball, pi, ci){
+        inside fixedBalls while the ball stays where it was. `ahead` is the
+        lines a BankLineCache holds for the table as it stands (its
+        linesFor()): read from there, or worked out and kept there. */
+    bankLineFor(ball, pi, ci, ahead = null){
         const memo = this.bankLines, pocket = this.pockets[pi], cushion = this.cushions[ci];
-        if (!memo) return bankLine(this, ball, pocket, cushion);
+        if (!memo && !ahead) return bankLine(this, ball, pocket, cushion);
         const key = (ball.id * this.pockets.length + pi) * this.cushions.length + ci;
         const x = ball.mesh.position.x, z = ball.mesh.position.z;
-        const was = memo.get(key);
+        const was = memo && memo.get(key);
         if (was && was.x === x && was.z === z) return was.line;
-        const line = bankLine(this, ball, pocket, cushion);
-        memo.set(key, { x, z, line });
+        let line = ahead ? ahead.get(key) : undefined;
+        if (line === undefined){
+            line = bankLine(this, ball, pocket, cushion);
+            if (ahead) ahead.set(key, line);
+        }
+        if (memo) memo.set(key, { x, z, line });
         return line;
     }
 
@@ -449,11 +458,13 @@ class AimAssist {
 
         const banked = [];
         if (banks || (fallback && !direct.length)){
+            // The lines the AI worked out ahead, if this is still their table.
+            const ahead = this.bankCache ? this.bankCache.linesFor() : null;
             for (const ball of live){
                 for (let pi = 0; pi < this.pockets.length; pi++){
                     for (let ci = 0; ci < this.cushions.length; ci++){
                         const c = evaluateBank(this, ball, this.pockets[pi], this.cushions[ci], cue,
-                                               this.bankLineFor(ball, pi, ci));
+                                               this.bankLineFor(ball, pi, ci, ahead));
                         if (c) banked.push(c);
                     }
                 }

@@ -7,13 +7,18 @@ import { buildStickMeshes, TIP_GAP, MAX_PULL } from '../ui/CueStick.js';
 import { playableStroke } from '../physics/CueReach.js';
 import { PositionSearch } from '../assist/PositionSearch.js';
 import { EscapeSearch } from '../assist/EscapeSearch.js';
+import { BankLineCache } from '../assist/BankLineCache.js';
 import { PACE_ERR_GAIN, LEAVE_JUDGE } from '../assist/ShotOdds.js';
 import { gauss } from './gauss.js';
 import { PROFILES, profileFor } from './AILevels.js';
-import { AIStrategy } from './AIStrategy.js';
+import { AIStrategy, PotsAhead } from './AIStrategy.js';
 
 const PULLBACK_TIME = 1.0;    // seconds for the eased backswing
 const PAUSE_TIME = 0.35;      // beat at the top of the backswing before striking
+// Work a frame of the step-up spends on bank lines and on the pick of pot
+// (ms). One ball's lines take about 1-2 ms and a pot played for position
+// 1-3 ms (measured in this game's lab), so a frame stays near 10 ms.
+const STEP_UP_MS = 8;
 
 /**
  * The AI opponent at the table. AIStrategy picks the shot for its level
@@ -39,6 +44,13 @@ class AIPlayer {
         // Where to put the cue ball with ball in hand, worked out while the
         // AI steps up to the table (thinkInHand).
         this.inHand = null;
+        // The bank lines of every ball, worked out while the AI steps up to
+        // the table (stepUp) for its plan and thinking to read
+        // (BankLineCache).
+        this.lines = null;
+        // The hard level's pick of pot, worked out while it steps up
+        // (PotsAhead).
+        this.pots = null;
         this.pull = 0;
         // The lag ball during the lag; null means the cue ball.
         this.ball = null;
@@ -60,8 +72,10 @@ class AIPlayer {
     /** The level, played by the table's own profile (AILevels). */
     setDifficulty(level){
         this.profile = profileFor(level, this.game.mode);
-        // A ball-in-hand search under way starts again at the new level.
+        // A ball-in-hand search or pick of pot under way starts again at
+        // the new level.
         this.inHand = null;
+        this.pots = null;
     }
 
     get busy(){
@@ -73,12 +87,16 @@ class AIPlayer {
         return this.state !== 'idle' && !this.ball;
     }
 
-    /** Plan a shot from the match context and start the stroke sequence. */
+    /** Plan a shot from the match context and start the stroke sequence.
+        The plan, and the thinking after it, read the bank lines worked out
+        while the AI stepped up (stepUp). */
     beginTurn(ctx){
-        this.plan = this.planShot(ctx);
+        this.plan = this.withLines(() => this.planShot(ctx));
+        this.pots = null;
         this.pull = 0;
         this.timer = this.profile.think;
         this.state = this.plan ? 'think' : 'idle';
+        if (!this.plan) this.lines = null;
         // Show the chosen tip on the spin pad, and the meter for a timed break.
         if (this.plan){
             this.game.gameState.spinControl.setSpin(this.plan.spinX || 0, this.plan.spinY || 0);
@@ -91,6 +109,8 @@ class AIPlayer {
         this.ball = null;
         this.search = null;
         this.inHand = null;
+        this.lines = null;
+        this.pots = null;
         this.group.visible = false;
         // Clear the meter and the spin-pad restriction (gameState may not
         // exist yet during construction).
@@ -254,13 +274,47 @@ class AIPlayer {
         return { at, zone: zoneAt(BREAK_ZONES, at) };
     }
 
+    /** A frame of the AI's work while it steps up to the table (the beat
+        before its turn), so the frame it steps up has little left to do:
+        first the bank lines of every ball, a frame's worth at a time
+        (BankLineCache: they don't depend on where the cue ball goes, and
+        working them out is most of a plan's work on a racked table), then
+        with ball in hand (`inHand`) the search for where to put the cue
+        ball, then, for a level whose plan starts with it, the pick of pot
+        from where the cue ball will be (PotsAhead; not on a break, whose
+        spot is drawn as the AI steps up). `ctx` gives the match context. */
+    stepUp(ctx, inHand, isBreak = false){
+        if (!this.lines || !this.lines.linesFor()) this.lines = new BankLineCache(this.advisor.assist);
+        if (!this.lines.done){
+            this.lines.step(STEP_UP_MS);
+            return;
+        }
+        if (inHand && !(this.inHand && this.inHand.done)){
+            this.thinkInHand(ctx);
+            return;
+        }
+        if (isBreak || !this.strategy.potsAhead) return;
+        if (!this.pots) this.pots = new PotsAhead(this.strategy, ctx(), inHand && this.inHand ? this.inHand.spot : null);
+        if (!this.pots.done) this.withLines(() => this.pots.step(STEP_UP_MS));
+    }
+
+    /** Run `fn` with the bank lines worked out ahead at the aim assist's
+        hand (AimAssist.bankCache), so only the AI's own planning reads
+        them. */
+    withLines(fn){
+        const assist = this.advisor.assist, was = assist.bankCache;
+        assist.bankCache = this.lines;
+        try { return fn(); }
+        finally { assist.bankCache = was; }
+    }
+
     /** Ball in hand, while the AI steps up to the table: a frame's worth of
         the search for where to put the cue ball (AIStrategy.inHandSearch),
         so no frame waits on all of it. `ctx` gives the match context, read
         when the search starts. */
     thinkInHand(ctx){
         if (!this.inHand) this.inHand = this.strategy.inHandSearch(ctx());
-        this.inHand.step();
+        this.withLines(() => this.inHand.step());
     }
 
     /** Ball in hand: put the cue ball where the level picks, from the search
@@ -269,7 +323,7 @@ class AIPlayer {
     chooseBallInHand(ctx){
         const search = this.inHand || this.strategy.inHandSearch(ctx);
         this.inHand = null;
-        search.run();
+        this.withLines(() => search.run());
         if (search.spot) this.placeCueBall(search.spot);
     }
 
@@ -344,10 +398,12 @@ class AIPlayer {
                 // simulation per frame.
                 this.timer -= dt;
                 if (this.search){
-                    if (!this.search.done) this.search.step();
+                    if (!this.search.done) this.withLines(() => this.search.step());
                     else this.adoptSearch();
                 }
                 if (this.timer <= 0 && !this.search){
+                    // Done thinking: the bank lines are no longer needed.
+                    this.lines = null;
                     // On a timed break the power comes from the meter first.
                     this.state = this.plan.breakZone ? 'meter' : 'pullback';
                     if (this.state === 'pullback') this.setPullTarget();

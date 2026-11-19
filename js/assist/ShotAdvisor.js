@@ -444,6 +444,9 @@ class BallInHandSearch {
         this.topBest = null;
         this.best = null;
         this.done = false;
+        // The longest piece of each kind so far (ms): a spot sampled, a spot
+        // played for position.
+        this.longest = { sample: 0, play: 0 };
     }
 
     /** The spot to place the cue ball on, or null. */
@@ -451,11 +454,26 @@ class BallInHandSearch {
         return this.best ? this.best.spot : null;
     }
 
-    /** Work for about `budget` ms; true while there is more to do. */
+    /** Work for about `budget` ms; true while there is more to do. A piece
+        starts only while the longest of its kind so far still fits in the
+        budget, so a step seldom runs past it (the first piece always
+        runs). */
     step(budget = STEP_MS){
         if (this.done) return false;
         const t0 = performance.now();
-        const more = () => performance.now() - t0 < budget;
+        const longest = this.longest;
+        let first = true, at = t0, kind = null;
+        const more = k => {
+            const now = performance.now();
+            if (kind === k) longest[k] = Math.max(longest[k], now - at);
+            at = now;
+            kind = k;
+            if (first){
+                first = false;
+                return now - t0 < budget;
+            }
+            return now - t0 + longest[k] < budget;
+        };
         const assist = this.advisor.assist;
         const cue = this.advisor.game.cueball;
         const saved = cue.mesh.position.clone();
@@ -463,7 +481,7 @@ class BallInHandSearch {
             if (!this.top){
                 // Only the cue ball moves, so each bank is worked out once.
                 assist.fixedBalls(() => {
-                    while (this.tried < this.samples && more()){
+                    while (this.tried < this.samples && more('sample')){
                         this.tried++;
                         this.sample();
                     }
@@ -474,9 +492,12 @@ class BallInHandSearch {
                 const style = this.style;
                 this.top = this.best && this.nextFor && (style === 'analytic' || style === 'sim')
                     ? this.cands.slice(0, 12) : [];
+                // The spots played for position take far longer each than a
+                // sample: they start in a step of their own.
+                if (this.top.length) return true;
             }
             while (this.played < this.top.length){
-                if (!more()) return true;
+                if (!more('play')) return true;
                 this.playForPosition(this.top[this.played++]);
             }
             if (this.topBest) this.best = this.topBest;

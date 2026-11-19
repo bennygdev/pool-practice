@@ -255,10 +255,12 @@ class MatchManager {
         if (this.aiDelay > 0 && !this.shotActive && this.turn === 'ai'
             && this.gameState.state === 'watching'){
             this.aiDelay -= dt;
-            // With ball in hand the AI works out where to put the cue ball a
-            // little each frame while it steps up (up to about 45 ms in
-            // all), so the frame it places the ball only plans the stroke.
-            if (this.ballInHand === 'ai') this.ai.thinkInHand(() => this.aiContext());
+            // While it steps up the AI works a little each frame: the bank
+            // lines its plan reads, with ball in hand where to put the cue
+            // ball, and for some levels the pick of pot (AIPlayer.stepUp), so
+            // the frame it steps up only places the ball and plans the
+            // stroke. That frame itself adds no more of it.
+            if (this.aiDelay > 0) this.ai.stepUp(() => this.aiContext(), this.ballInHand === 'ai', this.isBreak);
             if (this.aiDelay <= 0){
                 // In snooker the AI may claim or concede the frame instead.
                 if (this.snooker && !this.snooker.aiTurnStart()) return;
