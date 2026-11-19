@@ -396,58 +396,132 @@ class ShotAdvisor {
         return { ex: ob.x, ez: ob.z, rx: cu.x, rz: cu.z, railOk: ob.rails > 0 || cu.rails > 0 };
     }
 
-    /** Ball in hand: sample legal spots and keep the one with the best shot.
-        Levels that play position (`style` analytic or sim) also weigh the
-        leave on the next ball for the dozen best; with `brain`
-        ({ self, judge }, see AIPlayer) by pot chances. */
+    /** Ball in hand: sample legal spots and keep the one with the best shot
+        (BallInHandSearch, all at once). */
     bestBallInHandSpot(targets, samples, nextFor = null, style = 'none', brain = null){
-        const assist = this.assist;
-        const cue = this.game.cueball;
+        return this.ballInHandSearch(targets, samples, nextFor, style, brain).run();
+    }
+
+    /** The ball-in-hand search, to be worked through a piece at a time
+        (BallInHandSearch.step). */
+    ballInHandSearch(targets, samples, nextFor = null, style = 'none', brain = null){
+        return new BallInHandSearch(this, targets, samples, nextFor, style, brain);
+    }
+}
+
+// Work a ball-in-hand search does in one step (ms), as the AI's other
+// searches do in a frame.
+const STEP_MS = 10;
+
+/**
+ * Ball in hand on a pool table: `samples` random legal spots for the cue
+ * ball, each scored by its best pot, the best kept. Levels that play
+ * position (`style` analytic or sim) also weigh the leave on the next ball
+ * for the dozen best; with `brain` ({ self, judge }, see AIPlayer) by pot
+ * chances. It runs a piece at a time, so the AI can spread it over the
+ * frames it takes to step up to the table: each step() works for about
+ * STEP_MS and is true while there is more to do, the cue ball's mesh back
+ * where it was after every step. The answer is `best` ({ spot, score,
+ * shot, ... } or null) and `spot`.
+ */
+class BallInHandSearch {
+    constructor(advisor, targets, samples, nextFor, style, brain){
+        this.advisor = advisor;
+        this.targets = targets;
+        this.samples = samples;
+        this.nextFor = nextFor;
+        this.style = style;
+        this.brain = brain;
+        this.tried = 0;       // spots sampled so far
+        // The bank lines worked out so far (AimAssist.fixedBalls), kept from
+        // step to step. Safe while the search lasts: only the cue ball moves
+        // in it, nothing else moves while the AI steps up to the table, and
+        // a banked ball found moved is worked out afresh anyway.
+        this.memo = new Map();
+        this.cands = [];
+        this.top = null;      // the dozen best, once every spot is sampled
+        this.played = 0;      // of those, played for position so far
+        this.topBest = null;
+        this.best = null;
+        this.done = false;
+    }
+
+    /** The spot to place the cue ball on, or null. */
+    get spot(){
+        return this.best ? this.best.spot : null;
+    }
+
+    /** Work for about `budget` ms; true while there is more to do. */
+    step(budget = STEP_MS){
+        if (this.done) return false;
+        const t0 = performance.now();
+        const more = () => performance.now() - t0 < budget;
+        const assist = this.advisor.assist;
+        const cue = this.advisor.game.cueball;
         const saved = cue.mesh.position.clone();
-
-        const legalSpot = () => {
-            for (let t = 0; t < 40; t++){
-                const x = (Math.random() * 2 - 1) * RAIL_X;
-                const z = (Math.random() * 2 - 1) * RAIL_Z;
-                const clear = this.game.balls.every(b =>
-                    b === cue || b.fallen ||
-                    Math.hypot(b.mesh.position.x - x, b.mesh.position.z - z) > D + 0.002);
-                if (clear) return { x, z };
+        try {
+            if (!this.top){
+                // Only the cue ball moves, so each bank is worked out once.
+                assist.fixedBalls(() => {
+                    while (this.tried < this.samples && more()){
+                        this.tried++;
+                        this.sample();
+                    }
+                }, this.memo);
+                if (this.tried < this.samples) return true;
+                this.cands.sort((a, b) => b.score - a.score);
+                this.best = this.cands[0] || null;
+                const style = this.style;
+                this.top = this.best && this.nextFor && (style === 'analytic' || style === 'sim')
+                    ? this.cands.slice(0, 12) : [];
             }
-            return null;
-        };
-
-        const cands = [];
-        // Only the cue ball moves, so each bank is worked out once.
-        assist.fixedBalls(() => {
-            for (let i = 0; i < samples; i++){
-                const spot = legalSpot();
-                if (!spot) continue;
-                cue.mesh.position.set(spot.x, Ball.RADIUS, spot.z);
-                const s = assist.findBest(targets);
-                cands.push({ spot, score: s ? s.score : -1, shot: s });
+            while (this.played < this.top.length){
+                if (!more()) return true;
+                this.playForPosition(this.top[this.played++]);
             }
-        });
-        cands.sort((a, b) => b.score - a.score);
-        let best = cands[0] || null;
-
-        if (best && nextFor && (style === 'analytic' || style === 'sim')){
-            let top = null;
-            for (const c of cands.slice(0, 12)){
-                if (!c.shot) continue;
-                cue.mesh.position.set(c.spot.x, Ball.RADIUS, c.spot.z);
-                const pos = this.choosePosition(c.shot, targets, 'analytic', nextFor(c.shot.ball),
-                                                brain && brain.judge);
-                const total = brain
-                    ? shotValue(potChance(c.shot, brain.self, { pace: pos.power, y: pos.y, mode: this.game.mode }).p, pos.leave)
-                    : c.score + 0.5 * (pos.next ? pos.next.score : 0);
-                if (!top || total > top.total) top = { ...c, total, position: pos };
-            }
-            if (top) best = top;
+            if (this.topBest) this.best = this.topBest;
+            this.done = true;
+            return false;
+        } finally {
+            cue.mesh.position.copy(saved);
         }
+    }
 
-        cue.mesh.position.copy(saved);
-        return best;
+    /** All that is left, now. Returns `best`. */
+    run(){
+        while (this.step(Infinity));
+        return this.best;
+    }
+
+    /** One random legal spot (40 tries), scored by its best pot. */
+    sample(){
+        const game = this.advisor.game, cue = game.cueball;
+        let spot = null;
+        for (let t = 0; t < 40 && !spot; t++){
+            const x = (Math.random() * 2 - 1) * RAIL_X;
+            const z = (Math.random() * 2 - 1) * RAIL_Z;
+            const clear = game.balls.every(b =>
+                b === cue || b.fallen ||
+                Math.hypot(b.mesh.position.x - x, b.mesh.position.z - z) > D + 0.002);
+            if (clear) spot = { x, z };
+        }
+        if (!spot) return;
+        cue.mesh.position.set(spot.x, Ball.RADIUS, spot.z);
+        const s = this.advisor.assist.findBest(this.targets);
+        this.cands.push({ spot, score: s ? s.score : -1, shot: s });
+    }
+
+    /** One of the dozen best spots, played for position on the next ball. */
+    playForPosition(c){
+        if (!c.shot) return;
+        const advisor = this.advisor, brain = this.brain;
+        advisor.game.cueball.mesh.position.set(c.spot.x, Ball.RADIUS, c.spot.z);
+        const pos = advisor.choosePosition(c.shot, this.targets, 'analytic', this.nextFor(c.shot.ball),
+                                           brain && brain.judge);
+        const total = brain
+            ? shotValue(potChance(c.shot, brain.self, { pace: pos.power, y: pos.y, mode: advisor.game.mode }).p, pos.leave)
+            : c.score + 0.5 * (pos.next ? pos.next.score : 0);
+        if (!this.topBest || total > this.topBest.total) this.topBest = { ...c, total, position: pos };
     }
 }
 

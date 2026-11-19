@@ -273,11 +273,21 @@ class AIStrategy {
     /** Ball in hand: the best of `bihSamples` sampled cue-ball spots, or
         null. */
     ballInHandSpot(ctx){
-        if (ctx.snooker) return this.snooker.inHandSpot(ctx);
-        const best = this.advisor.bestBallInHandSpot(
+        const search = this.inHandSearch(ctx);
+        search.run();
+        return search.spot;
+    }
+
+    /** The ball-in-hand search for this level, to be worked through a
+        piece at a time: each step() is true while there is more to do,
+        run() does the rest at once, and `spot` is the answer
+        (ShotAdvisor's BallInHandSearch, SnookerStrategy's InHandSearch in
+        the D). */
+    inHandSearch(ctx){
+        if (ctx.snooker) return this.snooker.inHandSearch(ctx);
+        return this.advisor.ballInHandSearch(
             ctx.targets, this.profile.bihSamples, ctx.nextFor, this.profile.position,
             this.profile.brain ? { self: this.profile, judge: LEAVE_JUDGE } : null);
-        return best ? best.spot : null;
     }
 
     /** Where players break from, on the head string. 9-ball: beside a long

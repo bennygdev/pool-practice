@@ -729,31 +729,30 @@ class SnookerStrategy {
 
     /** In hand in the D: of `bihSamples` spots across it, the one with the
         best pot by the level's reckoning; with no pot from any, the start
-        spot. */
+        spot (InHandSearch, all at once). */
     inHandSpot(ctx){
-        this.ctx = ctx;
-        this.who = ctx.snooker.who || 'ai';
-        this.touch = [];
+        return this.inHandSearch(ctx).run();
+    }
+
+    /** The in-hand search, to be worked through a piece at a time
+        (InHandSearch.step). */
+    inHandSearch(ctx){
+        return new InHandSearch(this, ctx);
+    }
+
+    /** One spot of the in-hand search: a random point of the D, scored by
+        its best pot (null when a ball is in the way or there is no pot). */
+    inHandSample(targets){
         const game = this.game, cue = game.cueball;
         const R = Ball.RADIUS;
-        const saved = cue.mesh.position.clone();
-        const targets = ctx.targets.filter(b => !b.fallen && b.onTable);
-        let best = null;
-        // Only the cue ball moves, so each bank is worked out once.
-        this.advisor.assist.fixedBalls(() => {
-            for (let i = 0; i < this.profile.bihSamples; i++){
-                const r = D_RADIUS * Math.sqrt(Math.random()), a = Math.PI / 2 + Math.PI * Math.random();
-                const x = BAULK_X + r * Math.cos(a), z = r * Math.sin(a);
-                const clear = game.balls.every(b => b === cue || b.fallen || !b.onTable ||
-                    Math.hypot(b.mesh.position.x - x, b.mesh.position.z - z) >= 2 * R + 0.002);
-                if (!clear) continue;
-                cue.mesh.position.set(x, R, z);
-                const e = this.snk.pick === 'random' ? this.scoreOnly(targets) : this.easiest(targets, 0, false);
-                if (e && (!best || e.score > best.score)) best = { spot: { x, z }, score: e.score };
-            }
-        });
-        cue.mesh.position.copy(saved);
-        return best ? best.spot : game.dSpot();
+        const r = D_RADIUS * Math.sqrt(Math.random()), a = Math.PI / 2 + Math.PI * Math.random();
+        const x = BAULK_X + r * Math.cos(a), z = r * Math.sin(a);
+        const clear = game.balls.every(b => b === cue || b.fallen || !b.onTable ||
+            Math.hypot(b.mesh.position.x - x, b.mesh.position.z - z) >= 2 * R + 0.002);
+        if (!clear) return null;
+        cue.mesh.position.set(x, R, z);
+        const e = this.snk.pick === 'random' ? this.scoreOnly(targets) : this.easiest(targets, 0, false);
+        return e ? { spot: { x, z }, score: e.score } : null;
     }
 
     /** The best pot's aim-assist score (a beginner's eye). */
@@ -903,6 +902,62 @@ class SnookerThink {
 
     result(){
         return this.final;
+    }
+}
+
+/**
+ * The cue ball in hand in the D (SnookerStrategy.inHandSpot), worked out a
+ * piece at a time so the AI can spread it over the frames it takes to step
+ * up to the table: each step() tries spots for about STEP_BUDGET_MS, with
+ * the strategy's view of the table this search started from, and puts the
+ * cue ball's mesh back where it was; true while there is more to do. The
+ * answer is `spot`.
+ */
+class InHandSearch {
+    constructor(strategy, ctx){
+        this.strategy = strategy;
+        this.view = { ctx, who: ctx.snooker.who || 'ai', touch: [] };
+        this.targets = ctx.targets.filter(b => !b.fallen && b.onTable);
+        this.tried = 0;
+        // The bank lines worked out so far (AimAssist.fixedBalls), kept from
+        // step to step. Safe while the search lasts: only the cue ball moves
+        // in it, nothing else moves while the AI steps up to the table, and
+        // a banked ball found moved is worked out afresh anyway.
+        this.memo = new Map();
+        this.best = null;
+        this.spot = null;
+        this.done = false;
+    }
+
+    /** Work for about `budget` ms; true while there is more to do. */
+    step(budget = STEP_BUDGET_MS){
+        if (this.done) return false;
+        const s = this.strategy, game = s.game, cue = game.cueball;
+        Object.assign(s, this.view);
+        const t0 = performance.now();
+        const saved = cue.mesh.position.clone();
+        try {
+            // Only the cue ball moves, so each bank is worked out once.
+            s.advisor.assist.fixedBalls(() => {
+                while (this.tried < s.profile.bihSamples && performance.now() - t0 < budget){
+                    this.tried++;
+                    const e = s.inHandSample(this.targets);
+                    if (e && (!this.best || e.score > this.best.score)) this.best = e;
+                }
+            }, this.memo);
+        } finally {
+            cue.mesh.position.copy(saved);
+        }
+        if (this.tried < s.profile.bihSamples) return true;
+        this.spot = this.best ? this.best.spot : game.dSpot();
+        this.done = true;
+        return false;
+    }
+
+    /** All that is left, now. Returns `spot`. */
+    run(){
+        while (this.step(Infinity));
+        return this.spot;
     }
 }
 

@@ -255,6 +255,10 @@ class MatchManager {
         if (this.aiDelay > 0 && !this.shotActive && this.turn === 'ai'
             && this.gameState.state === 'watching'){
             this.aiDelay -= dt;
+            // With ball in hand the AI works out where to put the cue ball a
+            // little each frame while it steps up (up to about 45 ms in
+            // all), so the frame it places the ball only plans the stroke.
+            if (this.ballInHand === 'ai') this.ai.thinkInHand(() => this.aiContext());
             if (this.aiDelay <= 0){
                 // In snooker the AI may claim or concede the frame instead.
                 if (this.snooker && !this.snooker.aiTurnStart()) return;

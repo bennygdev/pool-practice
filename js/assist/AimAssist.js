@@ -114,10 +114,14 @@ class AimAssist {
         its cushion, which doesn't depend on the cue ball, is then worked out
         once instead of again for every spot. `fn` must leave every other
         ball where it is (a banked ball found moved is worked out afresh, but
-        a ball that would block its line is not checked again). */
-    fixedBalls(fn){
+        a ball that would block its line is not checked again). A search
+        worked through over several frames passes its own `memo` (a Map) to
+        every step, so the lines are worked out once for the whole search,
+        not again each frame. Inside another fixedBalls call, that call's
+        memo is used. */
+    fixedBalls(fn, memo = null){
         if (this.bankLines) return fn();
-        this.bankLines = new Map();
+        this.bankLines = memo || new Map();
         try { return fn(); }
         finally { this.bankLines = null; }
     }

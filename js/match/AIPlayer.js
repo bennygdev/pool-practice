@@ -36,6 +36,9 @@ class AIPlayer {
         // before execution error so the search's answer gets fresh error.
         this.search = null;
         this.basePlan = null;
+        // Where to put the cue ball with ball in hand, worked out while the
+        // AI steps up to the table (thinkInHand).
+        this.inHand = null;
         this.pull = 0;
         // The lag ball during the lag; null means the cue ball.
         this.ball = null;
@@ -57,6 +60,8 @@ class AIPlayer {
     /** The level, played by the table's own profile (AILevels). */
     setDifficulty(level){
         this.profile = profileFor(level, this.game.mode);
+        // A ball-in-hand search under way starts again at the new level.
+        this.inHand = null;
     }
 
     get busy(){
@@ -85,6 +90,7 @@ class AIPlayer {
         this.state = 'idle';
         this.ball = null;
         this.search = null;
+        this.inHand = null;
         this.group.visible = false;
         // Clear the meter and the spin-pad restriction (gameState may not
         // exist yet during construction).
@@ -248,10 +254,23 @@ class AIPlayer {
         return { at, zone: zoneAt(BREAK_ZONES, at) };
     }
 
-    /** Ball in hand: put the cue ball where the level picks. */
+    /** Ball in hand, while the AI steps up to the table: a frame's worth of
+        the search for where to put the cue ball (AIStrategy.inHandSearch),
+        so no frame waits on all of it. `ctx` gives the match context, read
+        when the search starts. */
+    thinkInHand(ctx){
+        if (!this.inHand) this.inHand = this.strategy.inHandSearch(ctx());
+        this.inHand.step();
+    }
+
+    /** Ball in hand: put the cue ball where the level picks, from the search
+        thinkInHand has worked through (whatever is left of it done now),
+        else one done here. */
     chooseBallInHand(ctx){
-        const spot = this.strategy.ballInHandSpot(ctx);
-        if (spot) this.placeCueBall(spot);
+        const search = this.inHand || this.strategy.inHandSearch(ctx);
+        this.inHand = null;
+        search.run();
+        if (search.spot) this.placeCueBall(search.spot);
     }
 
     /** The break: put the cue ball on the level's break spot. */
