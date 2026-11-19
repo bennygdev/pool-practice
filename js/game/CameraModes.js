@@ -1,6 +1,8 @@
 /**
  * Camera modes. The orbit camera is the aim; FreeCam takes over for free
- * look, ball in hand, ball setup and manual cue.
+ * look, ball in hand, ball setup and manual cue. In the overhead view
+ * (Overhead.js) ball in hand and ball setup drag the balls from above
+ * instead, with no flying.
  */
 class CameraModes {
     constructor(gameState){
@@ -28,27 +30,34 @@ class CameraModes {
     }
 
     /** Hand the camera to FreeCam in `mode` and swap the aiming HUD for the
-        fly pad. */
+        fly pad. In the overhead view, ball in hand and ball setup stay
+        overhead and drag the balls from above (unless the free camera is
+        already flying), with no fly pad. */
     enterCam(mode){
         const gs = this.gs;
         gs.shotLines.clear();
-        this.freeCam.enable(mode);
+        const above = gs.overhead.enabled && (mode === 'place' || mode === 'setup') && !this.freeCam.enabled;
+        if (above) gs.overhead.startPlacing(mode);
+        else this.freeCam.enable(mode);
         // In a match a 9-ball break is placed behind the head string, the
         // snooker cue ball in hand in the D; otherwise anywhere. Ball setup
         // places any ball anywhere.
         this.freeCam.setBounds(mode === 'setup' ? null : gs.placementBounds());
-        gs.ui.show('freecamControls');
+        if (!above) gs.ui.show('freecamControls');
         // The fly pad takes the spin pad's place.
         gs.ui.hide('mobileControls');
         gs.ui.hide('spinControl');
         gs.ui.hide('cuePanel');
     }
 
-    /** Give the camera back and restore the aiming HUD. */
+    /** Give the camera back (or end the placing from above) and restore
+        the aiming HUD. */
     exitCam(){
         const gs = this.gs;
+        gs.overhead.stopPlacing();
         this.freeCam.disable();
         this.freeCam.setBounds(null);
+        gs.overhead.syncControls();
         gs.ui.hide('freecamControls');
         gs.ui.show('mobileControls');
         gs.ui.show('spinControl');
@@ -61,26 +70,38 @@ class CameraModes {
         if (gs.ballSetup.placeMode){ gs.ballSetup.exitPlaceMode(); return; }
         // Manual cue is left via its own checkbox.
         if (gs.cueStick.manualActive) return;
+        if (gs.overhead.placing === 'place'){
+            this.exitCam();
+            this.refreshButtons();
+            gs.ui.log(gs.canShoot ? 'Cue ball placed: line up the shot' : 'Cue ball placed');
+            return;
+        }
         if (!this.freeCam.enabled) return;
         this.exitCam();
         this.refreshButtons();
         gs.ui.log(gs.canShoot ? 'Camera back on the shot — line it up' : 'Camera back on the table');
     }
 
-    /** Keep the two camera buttons saying what the camera is doing. */
+    /** Keep the camera buttons saying what the camera is doing. */
     refreshButtons(){
-        const fc = this.freeCam;
+        const fc = this.freeCam, overhead = this.gs.overhead;
         const looking = fc.enabled && fc.mode === 'inspect';
-        const placing = fc.enabled && fc.mode === 'place';
+        const placing = (fc.enabled && fc.mode === 'place') || overhead.placing === 'place';
         this.lookButton.textContent = looking ? 'Exit Cam' : 'Free Cam';
         this.lookButton.classList.toggle('active', looking);
         this.placeButton.textContent = placing ? 'Done Placing' : 'Place Ball';
         this.placeButton.classList.toggle('active', placing);
+        overhead.button.textContent = overhead.enabled ? '3D View' : 'Overhead';
+        overhead.button.classList.toggle('active', overhead.enabled);
     }
 
-    /** Free look: fly anywhere and come back to the shot you left. */
+    /** Free look: fly anywhere and come back to the shot you left. From the
+        overhead view it flies off from the 3D view of the shot lined up,
+        and lands back overhead. */
     toggleFreeCam(){
         const gs = this.gs, fc = this.freeCam;
+        // Placing balls from above: F puts them down, as Esc and P do.
+        if (gs.overhead.placing){ this.leave(); return; }
         if (fc.enabled){
             // Ball setup and manual cue own the camera; leave them their own way.
             if (gs.ballSetup.placeMode){ gs.ballSetup.exitPlaceMode(); return; }
@@ -102,6 +123,8 @@ class CameraModes {
             if (gs.charging || gs.cueStick.pulling) gs.ui.log('Finish or cancel the shot before flying off');
             return;
         }
+        // The orbit camera doesn't follow the overhead aim: put it there.
+        if (gs.overhead.enabled) gs.aim.orbitTo(gs.overhead.aimAngle);
         this.enterCam('inspect');
         this.refreshButtons();
         gs.ui.log('Free cam — WASD/arrows or the pad to fly, drag to look around');
@@ -117,7 +140,7 @@ class CameraModes {
             gs.ui.log('Manual cue is already flying — drag the cue ball from there');
             return;
         }
-        if (fc.enabled && fc.mode === 'place'){
+        if ((fc.enabled && fc.mode === 'place') || gs.overhead.placing === 'place'){
             this.leave();
             return;
         }
@@ -136,20 +159,32 @@ class CameraModes {
             this.enterCam('place');
         }
         this.refreshButtons();
+        if (gs.overhead.placing === 'place'){
+            gs.ui.log(fc.bounds.d ? 'Cue ball in hand: drag it anywhere in the D, then Done Placing (or P) to confirm'
+                                  : 'Ball in hand: drag the cue ball where you want it, then Done Placing (or P) to confirm');
+            return;
+        }
         gs.ui.log(fc.bounds.d ? 'Cue ball in hand: drag it anywhere in the D, then exit to confirm'
                               : 'Ball in hand — drag the cue ball where you want it, then exit to confirm');
     }
 
-    /** Manual cue: the camera flies free while the stick is aimed by hand. */
+    /** Manual cue: the camera flies free while the stick is aimed by hand.
+        It flies its own camera, so it leaves the overhead view. */
     setManualCue(on){
         const gs = this.gs, cs = gs.cueStick;
         const chk = document.getElementById('manualAimChk');
         if (chk.checked !== on) chk.checked = on;
         if (cs.manualAim === on) return;
+        // The overhead view's aim, kept exactly.
+        const overheadAim = gs.overhead.enabled ? gs.overhead.aimAngle : null;
+        if (on && overheadAim !== null){
+            gs.overhead.set(false);
+            gs.ui.log('Manual cue flies its own camera: back to the 3D view');
+        }
         cs.manualAim = on;
         if (on){
             // The stick keeps the current aim.
-            cs.aimAngle = gs.game.controls.getAzimuthalAngle();
+            cs.aimAngle = overheadAim !== null ? overheadAim : gs.game.controls.getAzimuthalAngle();
             this.enterCam('manual');
             this.refreshButtons();
             gs.ui.log('Manual cue — fly with WASD/E/Q or the pad, drag empty space to look. ' +

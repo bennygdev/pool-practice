@@ -34,7 +34,9 @@ class BallSetup {
         gs.ui.show('ballCatalog');
         gs.ui.hide('helpBtn'); // the drawer covers its corner
         document.getElementById('catalogBtn').classList.add('active');
-        gs.ui.log('Ball setup — tap a ball to add it, drag any ball to place it, fly with the pad.');
+        gs.ui.log(gs.overhead.placing === 'setup'
+            ? 'Ball setup: tap a ball to add it, drag any ball on the table to place it'
+            : 'Ball setup — tap a ball to add it, drag any ball to place it, fly with the pad.');
     }
 
     /** `quiet`: no log line (the table is being switched). */

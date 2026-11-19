@@ -62,6 +62,13 @@ table.
   meets the pocket you see.
 - **Free camera**: fly anywhere around the table, even while the computer
   is down on its shot.
+- **Overhead view**: the same table seen flat from straight above, with no
+  perspective, so every angle and distance is true and the balls are exact
+  circles. Play it the way 2D pool games play: drag on the cloth to aim (the
+  cue line runs from the cue ball through your pointer), then grab the cue
+  stick behind the ball and pull it back for power. All the aiming aids,
+  the coach and the spin pad work as usual, and you place balls by dragging
+  them on the table.
 
 ## How to play
 
@@ -91,6 +98,7 @@ table.
 | C | Cue stick: drag it back and let go to shoot (hold Shift for soft shots) |
 | B | Timed break meter |
 | L | Lesson mode |
+| O | Overhead view: drag on the cloth to aim, pull the cue stick back for power and let go to shoot |
 | F | Free camera (WASD or arrows to fly, E / Q for height) |
 | P | Place the cue ball when you have ball in hand |
 | M | Mute |

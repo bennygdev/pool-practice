@@ -278,11 +278,22 @@ class Game {
         this.contacts.clear();
     }
 
-    /** Aim direction as a yaw angle: the orbit camera's azimuth, or the
-        stick's own angle in manual-cue mode. */
+    /** Aim direction as a yaw angle: the orbit camera's azimuth, the
+        stick's own angle in manual-cue mode, or the overhead view's own
+        while that view is on. */
     aimAngle() {
-        const cs = this.gameState && this.gameState.cueStick;
-        return cs && cs.manualActive ? cs.aimAngle : this.controls.getAzimuthalAngle();
+        const gs = this.gameState;
+        const cs = gs && gs.cueStick;
+        if (cs && cs.manualActive) return cs.aimAngle;
+        if (gs && gs.overhead && gs.overhead.enabled) return gs.overhead.aimAngle;
+        return this.controls.getAzimuthalAngle();
+    }
+
+    /** The camera the table is drawn with: the overhead view's while it is
+        on and the free camera isn't flying, else the perspective one. */
+    get viewCamera() {
+        const overhead = this.gameState && this.gameState.overhead;
+        return overhead && overhead.viewing ? overhead.camera : this.camera;
     }
 
     strikeCueball(strength, elevation = 0) {
@@ -469,6 +480,8 @@ class Game {
         this.camera.aspect = window.innerWidth / window.innerHeight;
         this.camera.updateProjectionMatrix();
         this.renderer.setSize(window.innerWidth, window.innerHeight);
+        // Refitted before the next frame is drawn.
+        if (this.gameState) this.gameState.overhead.needsFit = true;
     }
 
     render() {
@@ -501,7 +514,7 @@ class Game {
         this.balls.forEach(ball => ball.update(dt));
         if (this.lagBall.onTable) this.lagBall.update(dt);
         this.pottedBalls.update(dt);
-        this.renderer.render(this.scene, this.camera);
+        this.renderer.render(this.scene, this.viewCamera);
     }
 }
 

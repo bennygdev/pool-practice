@@ -6,6 +6,7 @@ import { STICK_LEN, TIP_R, BUTT_R, MAX_ELEV, MAX_PULL, gatherStickConstraints, r
 
 const DEG = Math.PI / 180;
 
+const PROXY_R = 0.05;       // the grab cylinder's radius round the stick
 const TIP_GAP = 0.012;      // default resting gap between tip and ball surface
 const MIN_GAP = 0.01;       // closest the tip can address the ball (slider min)
 const MAX_GAP = 0.30;       // farthest address distance (slider max)
@@ -15,6 +16,16 @@ const MIN_FIRE_PULL = 0.002;
 const MIN_FIRE_PX = 4;
 // Shift held at the grab gears the stroke down: the whole drag spans 0-20%.
 const FINE_SCALE = 0.2;
+// From straight above the stick follows the pointer one to one, but never
+// with less than this many pixels of drag for a full backswing, so a small
+// table on a phone still gives about 1% of power per 1.6 pixels.
+const OVERHEAD_FULL_PULL_PX = 160;
+// From above, the stick can be grabbed this many pixels either side of it
+// at least (the grab cylinder is 5 cm either side, thin on a phone).
+const OVERHEAD_GRAB_PX = 22;
+// Drawn over the cloth, rails and balls in the overhead view, as the 2D
+// games draw their cue.
+const ON_TOP_ORDER = 10;
 
 /** Build the cue's tapered segments into `stick`, tip face at local z = 0,
     butt toward +Z. Shared by the player's stick and the AI opponent's. */
@@ -43,6 +54,12 @@ function buildStickMeshes(stick) {
  * Obstructions behind the cue ball (a ball, a rail) force a minimum
  * elevation, and a jacked-up cue can only strike the top of the ball, so the
  * spin pad's reachable area shrinks to match.
+ *
+ * In the overhead view (Overhead.js) the stick always shows, because it is
+ * the control you pull. With the cue stick mode off it is only a picture
+ * and a handle (`handleOnly`): drawn flat behind the ball, it never touches
+ * the spin pad or the elevation, and letting go shoots the plain way, as a
+ * Space or tap shot at the power bar's reading.
  */
 class CueStick {
     constructor(game, gameState) {
@@ -82,6 +99,8 @@ class CueStick {
         this.raycaster = new THREE.Raycaster();
         this.ndc = new THREE.Vector2();
         this.tmp = new THREE.Vector3();
+        // Drawn over everything (the overhead view).
+        this.onTop = false;
 
         this.buildStick();
 
@@ -125,7 +144,7 @@ class CueStick {
         buildStickMeshes(this.stick);
 
         // Fat invisible cylinder so the thin stick is easy to grab on touch.
-        const proxyGeo = new THREE.CylinderGeometry(0.05, 0.05, STICK_LEN, 8);
+        const proxyGeo = new THREE.CylinderGeometry(PROXY_R, PROXY_R, STICK_LEN, 8);
         proxyGeo.rotateX(Math.PI / 2);
         this.proxy = new THREE.Mesh(proxyGeo, new THREE.MeshBasicMaterial({ visible: false }));
         this.proxy.position.z = STICK_LEN / 2;
@@ -150,6 +169,24 @@ class CueStick {
         return this.enabled && this.manualAim;
     }
 
+    /** The stick as a picture and handle only: the overhead view is drawn
+        and the cue stick mode is off. */
+    get handleOnly() {
+        const overhead = this.gameState.overhead;
+        return !this.enabled && !!overhead && overhead.viewing;
+    }
+
+    /** Draw the stick over everything (the overhead view) or as a solid
+        thing among the others. */
+    setOnTop(on) {
+        this.onTop = on;
+        this.stick.traverse(o => {
+            if (!o.isMesh || o === this.proxy) return;
+            o.material.depthTest = !on;
+            o.renderOrder = on ? ON_TOP_ORDER : 0;
+        });
+    }
+
     /** A full backswing's impulse, on the strength bar's current scale. */
     get maxImpulse() {
         return this.gameState.ui.strengthBar.max * MAX_IMPULSE;
@@ -167,7 +204,7 @@ class CueStick {
     }
 
     onPointerDown(e) {
-        if (!this.enabled || this.pulling || this.state !== 'aim') return;
+        if (!(this.enabled || this.handleOnly) || this.pulling || this.state !== 'aim') return;
         if (e.target !== this.game.renderer.domElement) return;
         if (!this.aiming || this.gameState.charging) return;
         // On a timed break the meter sets the power, not the backswing.
@@ -177,7 +214,7 @@ class CueStick {
             (e.clientX / window.innerWidth) * 2 - 1,
             -(e.clientY / window.innerHeight) * 2 + 1
         );
-        this.raycaster.setFromCamera(this.ndc, this.game.camera);
+        this.raycaster.setFromCamera(this.ndc, this.game.viewCamera);
         if (this.raycaster.intersectObject(this.proxy, false).length === 0) return;
 
         e.stopPropagation(); // keep OrbitControls from orbiting during the pull
@@ -216,15 +253,18 @@ class CueStick {
     /** Map screen-space dragging onto metres of backswing: project the stick
         axis into screen space so pulling along the visible stick feels 1:1.
         Looking straight down the cue the projection collapses, so fall back to
-        "drag down = pull back". */
+        "drag down = pull back". From straight above (the overhead view) it
+        is 1:1 too, with at least OVERHEAD_FULL_PULL_PX for a full pull. */
     computePullMapping() {
         const ball = this.game.cueball.mesh.position;
-        const angle = this.manualActive ? this.aimAngle : this.game.controls.getAzimuthalAngle();
+        const angle = this.game.aimAngle();
         const bx = Math.sin(angle), bz = Math.cos(angle); // backwards, away from the shot
-        const cosE = Math.cos(this.effElev), sinE = Math.sin(this.effElev);
+        const elev = this.handleOnly ? 0 : this.effElev;
+        const cosE = Math.cos(elev), sinE = Math.sin(elev);
+        const camera = this.game.viewCamera;
 
         const toScreen = (x, y, z) => {
-            this.tmp.set(x, y, z).project(this.game.camera);
+            this.tmp.set(x, y, z).project(camera);
             return {
                 x: (this.tmp.x + 1) / 2 * window.innerWidth,
                 y: (1 - this.tmp.y) / 2 * window.innerHeight
@@ -246,6 +286,9 @@ class CueStick {
             this.screenDir = { x: 0, y: 1 };
             this.metersPerPx = MAX_PULL / (window.innerHeight * 0.3);
         }
+        if (camera.isOrthographicCamera) {
+            this.metersPerPx = Math.min(this.metersPerPx, MAX_PULL / OVERHEAD_FULL_PULL_PX);
+        }
     }
 
     /** Project the pointer onto the table plane at ball height, or null. */
@@ -254,7 +297,7 @@ class CueStick {
             (e.clientX / window.innerWidth) * 2 - 1,
             -(e.clientY / window.innerHeight) * 2 + 1
         );
-        this.raycaster.setFromCamera(this.ndc, this.game.camera);
+        this.raycaster.setFromCamera(this.ndc, this.game.viewCamera);
         return this.raycaster.ray.intersectPlane(this.aimPlane, this.tmp) ? this.tmp : null;
     }
 
@@ -301,10 +344,16 @@ class CueStick {
         if (!this.pulling || e.pointerId !== this.pointerId) return;
         const fire = this.pull >= MIN_FIRE_PULL && this.movedPx >= MIN_FIRE_PX && this.aiming;
         this.endPull();
-        if (fire) {
+        if (fire && !this.enabled) {
+            // The handle: the plain shot, exactly as Space or a tap plays it
+            // (GameState.releaseShot) at the power bar's reading.
+            this.pull = 0;
+            this.gameState.fireShot(this.gameState.ui.strengthBar.strength, 0);
+        } else if (fire) {
             this.beginStrike((this.pull / MAX_PULL) * this.maxImpulse);
         } else {
-            if (this.pull < -0.002) {
+            // Pushed past rest: a closer bridge, for the real stick.
+            if (this.enabled && this.pull < -0.002) {
                 this.setGap(this.tipGap + this.pull);
                 this.gapSlider.value = (this.tipGap * 100).toFixed(1);
             }
@@ -335,11 +384,23 @@ class CueStick {
         this.state = 'striking';
     }
 
+    /** While the overhead view is drawn: the stick over everything, and a
+        grab wide enough for a finger. */
+    syncOverhead() {
+        const overhead = this.gameState.overhead;
+        const top = !!overhead && overhead.viewing;
+        if (top !== this.onTop) this.setOnTop(top);
+        const k = top && overhead.fitInfo ? Math.max(1, OVERHEAD_GRAB_PX / overhead.fitInfo.scale / PROXY_R) : 1;
+        this.proxy.scale.set(k, k, 1);
+    }
+
     update(dt) {
-        if (!this.enabled) {
+        const handle = this.handleOnly;
+        if (!this.enabled && !handle) {
             this.group.visible = false;
             return;
         }
+        this.syncOverhead();
 
         if (this.state === 'striking') {
             // Drive the tip forward; from a longer bridge it travels the whole
@@ -356,8 +417,9 @@ class CueStick {
             if (this.pulling) this.endPull();
             this.pull = 0;
             this.group.visible = false;
-            // Free the spin pad, unless the AI's stick owns it.
-            if (!this.gameState.aiAddressing) this.gameState.spinControl.setYMin(-1);
+            // Free the spin pad, unless the AI's stick owns it (the handle
+            // never holds it).
+            if (!handle && !this.gameState.aiAddressing) this.gameState.spinControl.setYMin(-1);
             return;
         } else if (this.gameState.charging) {
             // Mirror the charging strength bar as backswing.
@@ -366,9 +428,22 @@ class CueStick {
         }
 
         const ball = this.game.cueball.mesh.position;
-        const angle = this.manualActive ? this.aimAngle : this.game.controls.getAzimuthalAngle();
+        const angle = this.game.aimAngle();
         this.group.position.copy(ball);
         this.group.rotation.y = angle;
+
+        if (handle) {
+            // Flat behind the ball, the tip at the spin pad's contact point;
+            // the spin pad and the elevation stay as plain mode has them.
+            const spin = this.game.cueball.spin;
+            const offR = MAX_TIP * Ball.RADIUS;
+            const cx = spin.x * offR, cy = spin.y * offR;
+            const surf = Math.sqrt(Math.max(Ball.RADIUS * Ball.RADIUS - cx * cx - cy * cy, 1e-6));
+            this.stick.position.set(cx, cy, surf + this.tipGap + this.pull);
+            this.pitch.rotation.x = 0;
+            this.group.visible = true;
+            return;
+        }
 
         // Local +Z points backwards (away from the shot) after the yaw above.
         const bx = Math.sin(angle), bz = Math.cos(angle);

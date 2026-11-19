@@ -77,6 +77,8 @@ body{
 #modeBtn{ background-color: #0a7d4f; }
 #cueBtn{ background-color: #b5541b; }
 #cueBtn.active{ background-color: #e07a2a; }
+#overheadBtn{ background-color: #1f6f9e; }
+#overheadBtn.active{ background-color: #2f97d4; }
 #freecamBtn{ background-color: #6a2fb5; }
 #freecamBtn.active{ background-color: #9900aa; }
 #placeBallBtn{ background-color: #2f5fb5; }
@@ -683,6 +685,12 @@ body{
   background-color: rgba(153, 0, 0, 0.75) !important;
 }
 
+/* The overhead view looks straight down: there is no camera to tilt. */
+body.overhead #pitchUpBtn,
+body.overhead #pitchDownBtn {
+  display: none;
+}
+
 @media (max-width: 600px) {
   #helpBtn {
     font-size: 12px;
@@ -1180,9 +1188,10 @@ body.match #coachPanel{
     overflow-y: auto;
     scrollbar-width: none;
   }
-  #sidebar button{ font-size: 12px; padding: 7px 6px; }
-  #sidebar button:hover{ padding: 4px 3px; }
-  /* With the cue settings on top, the buttons close up so all fifteen
+  /* 26px buttons, so all sixteen fit on a 740px screen. */
+  #sidebar button{ font-size: 12px; padding: 6px 6px; }
+  #sidebar button:hover{ padding: 3px 3px; }
+  /* With the cue settings on top, the buttons close up so all sixteen
      still fit on a 740px screen. */
   #sidebar:has(#cuePanel:not(.hide)){ gap: 3px; }
 

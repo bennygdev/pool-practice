@@ -133,14 +133,16 @@ class FreeCam {
         this.ndc.y = -(e.clientY / window.innerHeight) * 2 + 1;
     }
 
-    /** The ball under the pointer, or null (see the modes above). */
-    pickBall(e) {
-        if (this.mode === 'inspect') return null;
+    /** The ball under the pointer, or null (see the modes above; the
+        overhead view, which drags balls without flying, passes its own
+        `mode`). Seen through the camera drawn (Game.viewCamera). */
+    pickBall(e, mode = this.mode) {
+        if (mode === 'inspect') return null;
         const gs = this.game.gameState;
-        if (this.mode !== 'setup' && gs && !gs.cameras.canPlaceCueBall()) return null;
+        if (mode !== 'setup' && gs && !gs.cameras.canPlaceCueBall()) return null;
         this.setNdc(e);
-        this.raycaster.setFromCamera(this.ndc, this.camera);
-        if (this.mode === 'setup') {
+        this.raycaster.setFromCamera(this.ndc, this.game.viewCamera);
+        if (mode === 'setup') {
             const meshes = this.game.balls.filter(b => b.onTable && !b.fallen).map(b => b.mesh);
             const hits = this.raycaster.intersectObjects(meshes);
             if (!hits.length) return null;
@@ -188,10 +190,11 @@ class FreeCam {
     }
 
     /** Slide the ball being dragged to wherever the pointer projects onto the
-        table. Spots inside another ball are skipped so it can't be wedged. */
+        table (through the camera drawn, the overhead one included). Spots
+        inside another ball are skipped so it can't be wedged. */
     moveBallTo(e) {
         this.setNdc(e);
-        this.raycaster.setFromCamera(this.ndc, this.camera);
+        this.raycaster.setFromCamera(this.ndc, this.game.viewCamera);
         if (!this.raycaster.ray.intersectPlane(this.plane, this.hit)) return;
 
         const { x, z } = this.clampToBounds(this.hit.x, this.hit.z);

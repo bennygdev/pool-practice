@@ -27,6 +27,7 @@ import { BallSetup } from './BallSetup.js';
 import { CameraModes } from './CameraModes.js';
 import { Input } from './Input.js';
 import { LessonMode } from './LessonMode.js';
+import { Overhead } from './Overhead.js';
 
 // Each table mode's name on screen ('snooker' is the Heyball table).
 const TABLE_NAMES = { snooker: 'Heyball', billiards: 'Billiards', snooker12: 'Snooker' };
@@ -56,6 +57,8 @@ class GameState {
         game.freeCam = this.freeCam;
         this.spinControl = new SpinControl((x, y) => this.game.cueball.setSpin(x, y));
         this.cueStick = new CueStick(game, this);
+        // After the cue stick, whose grab it leaves alone.
+        this.overhead = new Overhead(this);
         // The snooker scoreboard and choices, before the match that uses them.
         this.snookerHud = new SnookerHud();
         this.matchManager = new MatchManager(game, this);
@@ -113,6 +116,8 @@ class GameState {
         const cue = this.game.cueball;
         return this.state === 'playing' && cue.onTable && cue.isSleeping &&
                (!this.freeCam.enabled || (this.cueStick.manualActive && !this.placeMode)) &&
+               // Placing balls from above (Place Ball, Ball Setup).
+               !this.overhead.placing &&
                this.cueStick.state !== 'striking' &&
                !(this.matchManager.active && this.matchManager.shotActive) &&
                // Snooker practice judges each stroke once every ball stops.
@@ -352,6 +357,7 @@ class GameState {
         this.ballSetup.closeTemplates();
         this.freeCam.dragBall = null;
         this.freeCam.ballPointer = null;
+        this.overhead.cancelPress();
         this.matchManager.abort();
         this.cancelCharge();
         this.aimHelp.search = null;
@@ -426,6 +432,9 @@ class GameState {
         this.ui.hide('difficultyMenu');
         this.ui.hide('cancelBtn');
         if (this.cueStick.enabled) this.ui.show('cuePanel');
+        // A new game may bring other banners: the overhead view refits to
+        // them before its first frame (and then stays put).
+        this.overhead.needsFit = true;
     }
 
     /** Free Practice from the main menu starts on a bare pool table, or on
@@ -822,6 +831,7 @@ class GameState {
     /* ---------- Per frame ---------- */
 
     update(dt){
+        this.overhead.update();
         this.aimHelp.update();
         this.coachPanel.update();
         // Set the bar's range before anything reads it. The AI's meter owns

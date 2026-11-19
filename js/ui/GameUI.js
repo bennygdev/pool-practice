@@ -6,7 +6,7 @@ const LOG_KEEP = 40;
 const PRACTICE_ONLY = ['modeBtn', 'placeBallBtn', 'catalogBtn', 'templatesBtn', 'lessonBtn', 'clearBtn',
                        'playBtn', 'play9Btn'];
 const SHARED_HUD = ['gamelog', 'helpBtn', 'exitBtn', 'cueBtn', 'ghostBtn', 'parallelBtn', 'coachBtn',
-                    'freecamBtn', 'timedBtn', 'rackBtn', 'mobileControls', 'spinControl'];
+                    'overheadBtn', 'freecamBtn', 'timedBtn', 'rackBtn', 'mobileControls', 'spinControl'];
 const ALL_HUD = [...SHARED_HUD, ...PRACTICE_ONLY, 'helpModal', 'coachPanel', 'ballCatalog', 'templatesMenu',
                  'cuePanel', 'freecamControls', 'cancelBtn', 'matchHud', 'nineHud', 'aiDiffWrap',
                  'snookerHud', 'snookerAsk'];

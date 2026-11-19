@@ -62,6 +62,7 @@ class Input {
         on('rackBtn', () => gs.toggleRandomRack());
         on('modeBtn', () => gs.toggleMode());
         on('cueBtn', () => gs.toggleCueMode());
+        on('overheadBtn', () => gs.overhead.toggle());
         on('freecamBtn', () => gs.cameras.toggleFreeCam());
         on('placeBallBtn', () => gs.cameras.togglePlaceCam());
         on('ghostBtn', () => gs.aimHelp.showGhostBall());
@@ -149,12 +150,21 @@ class Input {
         switch (e.code){
             case 'KeyF': e.preventDefault(); gs.cameras.toggleFreeCam(); return;
             case 'KeyP': e.preventDefault(); gs.cameras.togglePlaceCam(); return;
+            case 'KeyO':
+                e.preventDefault();
+                if (gs.state !== 'notstarted') gs.overhead.toggle();
+                return;
             case 'KeyM': {
                 const muted = !gs.game.sound.muted;
                 gs.game.sound.setMuted(muted);
                 gs.ui.log(muted ? 'Sound off' : 'Sound on');
                 return;
             }
+        }
+        // Esc puts down the balls being placed from above.
+        if (gs.overhead.placing && e.code === 'Escape'){
+            gs.cameras.leave();
+            return;
         }
         if (gs.freeCam.enabled){
             // leave() ignores Esc in manual-cue mode, which keeps flying.
@@ -196,11 +206,14 @@ class Input {
         if (e.code === 'Space') gs.releaseShot();
     }
 
-    /** A tap on the cue ball starts the charge; a second tap shoots. */
+    /** A tap on the cue ball starts the charge; a second tap shoots. From
+        above a tap within a finger's reach of the cue ball counts, and the
+        click that ends a drag (aiming, the stick, a ball) does nothing. */
     click(e){
         const gs = this.gs;
         if (gs.state !== 'playing' || gs.freeCam.enabled) return;
         if (e.target.closest('button, #helpModal, .gamelog, #spinControl, #snookerHud, #snookerAsk')) return;
+        if (gs.overhead.consumeClick()) return;
 
         if (gs.charging){
             gs.releaseShot();
@@ -213,8 +226,10 @@ class Input {
         if (gs.cueStick.enabled && !gs.timedBreakArmed) return;
 
         this.pointer.set((e.clientX / window.innerWidth) * 2 - 1, -(e.clientY / window.innerHeight) * 2 + 1);
-        this.raycaster.setFromCamera(this.pointer, gs.game.camera);
-        if (this.raycaster.intersectObject(gs.game.cueball.mesh).length > 0) gs.startCharge();
+        this.raycaster.setFromCamera(this.pointer, gs.game.viewCamera);
+        if (this.raycaster.intersectObject(gs.game.cueball.mesh).length > 0 || gs.overhead.nearCueBall(e)){
+            gs.startCharge();
+        }
     }
 }
 
