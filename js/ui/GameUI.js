@@ -3,13 +3,15 @@ import { StrengthBar } from './StrengthBar.js';
 // Log lines kept; older ones are dropped.
 const LOG_KEEP = 40;
 
+// touchPlay: the touch layout's practice buttons (touch.css keeps them
+// hidden on other screens).
 const PRACTICE_ONLY = ['modeBtn', 'placeBallBtn', 'catalogBtn', 'templatesBtn', 'lessonBtn', 'clearBtn',
-                       'playBtn', 'play9Btn'];
-// touchHud: the touch layout's buttons (touch.css keeps them hidden on
-// other screens).
+                       'playBtn', 'play9Btn', 'touchPlay'];
+// touchHud and touchPower: the touch layout's buttons and the place of its
+// power bar (touch.css keeps them hidden on other screens).
 const SHARED_HUD = ['gamelog', 'helpBtn', 'exitBtn', 'cueBtn', 'ghostBtn', 'parallelBtn', 'coachBtn',
                     'overheadBtn', 'freecamBtn', 'timedBtn', 'rackBtn', 'mobileControls', 'spinControl',
-                    'touchHud'];
+                    'touchHud', 'touchPower'];
 const ALL_HUD = [...SHARED_HUD, ...PRACTICE_ONLY, 'helpModal', 'coachPanel', 'ballCatalog', 'templatesMenu',
                  'cuePanel', 'freecamControls', 'cancelBtn', 'matchHud', 'nineHud', 'aiDiffWrap',
                  'snookerHud', 'snookerAsk', 'touchMenu'];

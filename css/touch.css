@@ -9,14 +9,22 @@
    (Place Ball, Exit Cam, Done, 3D View, Exit Manual Cue). Everything else
    is in the Menu pop-up. The touch buttons sit in the bottom right corner,
    the spin pad above them (top right on a screen on its side), and the
-   log's newest line along the bottom left. The banners sit along the top
-   between the corners, the drawers open on the left below them.
+   log's newest line along the bottom left. The power bar stands on the
+   left edge between the buttons and the log, and in free practice the
+   practice buttons sit on the right, by the spin pad. The banners sit
+   along the top between the corners, the drawers open on the left below
+   them, right of the power bar.
 
    Sizes:
    --tb      a square button: 44px, Apple's smallest comfortable size;
    --pad-w/h the touch buttons: three across, two rows;
    --spin-w/h the spin pad: the ball and the three presets beside it;
    --log-h   the log's one line;
+   --bar-w   the power bar's strip, the finger's target (wider than the
+             44px minimum, for the percent beside the bar);
+   --bar-max the longest the bar gets: 320px is about 2px for each 1% on
+             a 150% break and 3px on a normal shot, and an easy reach for
+             a thumb;
    --modes-h the room kept below the four for the buttons that come and
              go (one row; two in the upright phones' column), so nothing
              has to move when one shows;
@@ -25,7 +33,10 @@
 
 #touchHud,
 #touchMenu,
-.touchOnly{ display: none; }
+#touchPlay,
+#touchPower,
+.touchOnly,
+.power-tip{ display: none; }
 body.touch .touchOnly{ display: list-item; }
 
 /* Safari shows the page's own background in the strips beside the page
@@ -46,19 +57,27 @@ body.touch{
   --spin-w: 124px;
   --spin-h: 76px;
   --log-h: 25px;
+  --bar-w: 56px;
+  --bar-max: 320px;
   --drawer-w: 340px;
   /* Where the drawers start: below the four and the room under them. */
   --left-top: calc(2 * var(--edge) + var(--four-h) + var(--gap) + var(--modes-h));
   /* Where the banners start and end along the top. */
   --band-left: calc(var(--edge) + var(--four-w) + 12px);
   --band-right: var(--edge);
+  /* The power bar's room: below the four and the room under them, above
+     the log (its bottom as a distance from the screen's bottom). */
+  --bar-top: calc(var(--edge) + var(--four-h) + var(--gap) + var(--modes-h) + var(--gap));
+  --bar-bottom: calc(var(--edge) + var(--log-h) + var(--gap));
+  /* Where the drawers start on the left: right of the power bar. */
+  --drawer-left: calc(var(--edge) + var(--bar-w) + var(--gap));
 }
 
 /* Phones (upright or on their side): closer to the edges. */
 @media (max-width: 600px), (max-height: 500px){
   body.touch{
     --edge: 8px;
-    --drawer-w: min(320px, calc(100vw - 2 * var(--edge)));
+    --drawer-w: min(320px, calc(100vw - var(--drawer-left) - var(--edge)));
   }
 }
 /* On its side, the spin pad sits in the top right corner, so the banners
@@ -281,6 +300,7 @@ body.touch #sidebar button:hover{
   font-size: 14px;
 }
 body.touch #sidebar #coachBtn,
+body.touch:has(#touchPlay:not(.hide):not(.off)) :is(#playBtn, #play9Btn, #clearBtn),
 body.touch:has(#tbPlace:not(.hide)) #placeBallBtn,
 body.touch:has(#tbCam:not(.hide)) #freecamBtn,
 body.touch:has(#tbSetup:not(.hide)) #catalogBtn,
@@ -396,8 +416,8 @@ body.touch #spinPresets button{
 
 /* ---------- The log: its newest line along the bottom left ----------
    A tap shows the last twelve (TouchLayout), growing upwards and
-   scrolling if they don't fit; it still hides while the power bar shows
-   (styles.css). */
+   scrolling if they don't fit. The power bar stands above it, so the log
+   stays while the bar shows. */
 body.touch #gamelog{
   left: var(--edge);
   right: calc(2 * var(--edge) + var(--pad-w));
@@ -434,14 +454,182 @@ body.touch #gamelog.open li:nth-last-child(-n+12){
 }
 body.touch #gamelog.open li:nth-last-child(n+2){ color: #b8b8b8; }
 
-/* The power bar takes the log's place while it shows. */
-body.touch .power{
+/* ---------- The power bar, upright on the left edge ----------
+   TouchShot moves the bar into #touchPower and shows it, empty, whenever
+   a shot can be played: drag down for power, let go to shoot. The strip is
+   the finger's target; the bar runs down its left side (with a knob at
+   the fill's end to grab), the percent and the hint beside it. The bar's
+   room is kept whether or not it shows, so the overhead view keeps the
+   table clear of it. At its longest it sits at the bottom of its room,
+   nearest the thumb. */
+body.touch #touchPower{
+  display: block;
+  position: absolute;
   left: var(--edge);
-  right: calc(2 * var(--edge) + var(--pad-w));
-  bottom: calc(var(--edge) + 5px);
-  width: auto;
-  transform: none;
+  bottom: var(--bar-bottom);
+  width: var(--bar-w);
+  top: max(var(--bar-top), calc(100vh - var(--bar-bottom) - var(--bar-max)));
+  top: max(var(--bar-top), calc(100dvh - var(--bar-bottom) - var(--bar-max)));
+  z-index: 12;
+  pointer-events: none;
 }
+/* An open log covers it: the bar is back as the log folds. */
+body.touch:has(#gamelog.open) #touchPower{ visibility: hidden; }
+body.touch .power.vertical{
+  position: absolute;
+  inset: 0;
+  width: auto;
+  height: auto;
+  transform: none;
+  z-index: auto;
+  pointer-events: auto;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+body.touch .power.vertical .power-track{
+  position: absolute;
+  left: 8px;
+  top: 10px;
+  bottom: 10px;
+  width: 14px;
+  min-width: 0;
+  height: auto;
+  border-radius: 7px;
+  background: rgba(0, 0, 0, 0.5);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.35);
+}
+body.touch .power.vertical .power-fill{
+  position: relative;
+  width: 100%;
+  height: 0;
+  border-radius: 7px;
+}
+/* The knob at the fill's end, where the drag starts. */
+body.touch .power.vertical .power-fill::after{
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: -10px;
+  width: 20px;
+  height: 20px;
+  margin-left: -10px;
+  border-radius: 50%;
+  background-color: #f2f2f2;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.7), inset 0 0 0 1px rgba(0, 0, 0, 0.25);
+}
+/* The marks cross the bar: 100% on a break, the A key's pace, the timed
+   break's needle and zones (StrengthBar sets where along it). */
+body.touch .power.vertical .power-full-mark{ top: auto; left: -4px; width: 22px; height: 2px; margin-top: -1px; }
+body.touch .power.vertical .power-hint{ top: auto; left: -6px; width: 26px; height: 3px; margin: -1.5px 0 0; }
+body.touch .power.vertical .power-needle{ top: auto; left: -5px; width: 24px; height: 3px; margin: -1.5px 0 0; }
+body.touch .power.vertical .power-zones{ border-radius: 7px; }
+body.touch .power.vertical .power-band{ top: auto; left: 0; width: 100%; height: auto; }
+/* The percent beside the top of the bar, the scale's name below it. */
+body.touch .power.vertical .power-readout{
+  left: 26px;
+  right: 0;
+  top: 6px;
+  bottom: auto;
+  transform: none;
+  white-space: pre-line;
+  text-align: left;
+  font: 700 11px/1.2 system-ui, sans-serif;
+}
+body.touch .power.vertical.resting .power-readout{ visibility: hidden; }
+/* Whose break it is (the AI's), down the side of the bar. */
+body.touch .power.vertical .power-caption{
+  left: 30px;
+  top: 40px;
+  bottom: auto;
+  transform: none;
+  writing-mode: vertical-rl;
+  letter-spacing: 1px;
+}
+/* Until the first shot: what to do, down the side of the bar. */
+body.touch .power.vertical.teach .power-tip{
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  position: absolute;
+  left: 28px;
+  top: 10px;
+  writing-mode: vertical-rl;
+  color: #fff;
+  font: 600 12px/1 'Rubik', sans-serif;
+  letter-spacing: 0.3px;
+  text-shadow: 0 1px 3px #000, 0 0 2px #000;
+  white-space: nowrap;
+  pointer-events: none;
+}
+body.touch .power-tip svg{
+  width: 12px;
+  height: 16px;
+  filter: drop-shadow(0 1px 2px #000);
+}
+/* A tap on the cue ball points at the bar: it glows twice. */
+body.touch .power.vertical.nudge .power-track{ animation: powerNudge 0.7s ease-out 2; }
+@keyframes powerNudge{
+  0%   { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.35), 0 0 0 0 rgba(255, 213, 74, 0.9); }
+  100% { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.35), 0 0 0 12px rgba(255, 213, 74, 0); }
+}
+
+/* ---------- The practice buttons, on the right ----------
+   In free practice: Play 8-ball (Rack Snooker on the snooker table), Play
+   9-ball (not there) and Clear table, as squares like the four, in the
+   sidebar's colours. Below the spin pad on a screen on its side (and below
+   the banners), above it upright. Put away (`off`, TouchLayout) they keep
+   their place. */
+body.touch #touchPlay{
+  position: absolute;
+  right: var(--edge);
+  top: max(calc(var(--edge) + var(--spin-h) + var(--gap)), calc(var(--banner-bottom, 0px) + var(--edge)));
+  z-index: 12;
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--gap);
+  width: var(--pad-w);
+  pointer-events: none;
+}
+@media (orientation: portrait){
+  body.touch #touchPlay{
+    top: auto;
+    bottom: calc(var(--edge) + var(--pad-h) + var(--gap) + var(--spin-h) + var(--gap));
+  }
+}
+body.touch #touchPlay button{
+  width: var(--tb);
+  height: var(--tb);
+  padding: 0;
+  border: none;
+  border-radius: 10px;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.18);
+  color: #fff;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  font: 600 9px/1 'Rubik', sans-serif;
+  letter-spacing: 0.2px;
+  pointer-events: auto;
+  touch-action: manipulation;
+}
+body.touch #touchPlay svg{
+  width: 20px;
+  height: 20px;
+  flex: none;
+}
+body.touch #tpPlay{ background-color: rgba(18, 62, 205, 0.7); }
+body.touch #tpPlay9{ background-color: rgba(184, 134, 11, 0.75); }
+body.touch #tpClear{ background-color: rgba(122, 47, 47, 0.85); }
+body.touch #touchPlay button:active{ filter: brightness(1.3); }
+body.touch #touchPlay.off button{ visibility: hidden; }
+body.touch #tpPlay .snookerLabel,
+body.touch.snookerTable #tpPlay .poolLabel,
+body.touch.snookerTable #tpPlay9{ display: none; }
+body.touch.snookerTable #tpPlay .snookerLabel{ display: inline; }
 
 /* ---------- The banners along the top ---------- */
 body.touch #matchHud,
@@ -499,12 +687,13 @@ body.touch #snkBadges{ flex-wrap: wrap; justify-content: center; }
   }
 }
 
-/* ---------- The drawers: on the left, below the four and the banners ---------- */
+/* ---------- The drawers: on the left, below the four and the banners,
+   right of the power bar ---------- */
 body.touch #coachPanel,
 body.touch #templatesMenu,
 body.touch #ballCatalog{
   top: max(var(--left-top), calc(var(--banner-bottom, 0px) + var(--edge)));
-  left: var(--edge);
+  left: var(--drawer-left);
   width: var(--drawer-w);
   box-sizing: border-box;
   /* Above the log. */
@@ -611,7 +800,7 @@ body.touch:has(#snookerAsk:not(.hide)) #gamelog{ visibility: hidden; }
     max-height: calc(100dvh - max(var(--banner-bottom, 0px), calc(var(--edge) + var(--spin-h))) - 2 * var(--edge));
   }
   body.touch:has(#coachPanel:not(.hide)) #snookerAsk{
-    width: min(470px, calc(100vw - var(--drawer-w) - 3 * var(--edge)));
+    width: min(470px, calc(100vw - var(--drawer-left) - var(--drawer-w) - 2 * var(--edge)));
     padding: 10px 12px 12px;
   }
 }
@@ -625,6 +814,13 @@ body.touch:has(#snookerAsk:not(.hide)) #gamelog{ visibility: hidden; }
     max-height: calc(100dvh - var(--banner-bottom, 0px) - 4 * var(--edge) - var(--log-h));
   }
   body.touch:has(#snookerAsk:not(.hide)) #gamelog{ visibility: visible; }
+}
+/* Tablets on their side: there it ends left of the touch buttons, so it
+   keeps clear of the coach from there. */
+@media (orientation: landscape) and (min-width: 601px) and (min-height: 501px){
+  body.touch:has(#coachPanel:not(.hide)) #snookerAsk{
+    width: min(470px, calc(100vw - var(--drawer-left) - var(--drawer-w) - 3 * var(--edge) - var(--pad-w)));
+  }
 }
 
 /* ---------- The end-of-game banner ----------

@@ -8,10 +8,13 @@ import { aimToward, fitTable } from './OverheadFit.js';
 // sidebar grows or shrinks; the rest count as they stand. On a touch screen
 // (TouchLayout) the sidebar is in the menu and the four buttons top left
 // take its place, counted with the room kept below them for the buttons
-// that come and go (touch.css).
+// that come and go (touch.css), the power bar's place on the left edge
+// (touchPower, counted whether or not the bar shows) and the practice
+// buttons on the right (touchPlay, counted in free practice even while
+// they are put away).
 const COLUMN = ['exitBtn', 'sidebar'];
 const HUD = ['helpBtn', 'aiDiffWrap', 'matchHud', 'nineHud', 'snookerHud', 'spinControl', 'mobileControls',
-             'gamelog', 'touchHud'];
+             'gamelog', 'touchHud', 'touchPower', 'touchPlay'];
 // The log counts as tall as it is when the table is fitted, and at least as
 // tall as its three newest lines with one of them on two rows; on a touch
 // screen it shows one line.

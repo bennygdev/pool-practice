@@ -12,6 +12,7 @@ import { RackStrip } from '../ui/RackStrip.js';
 import { CoachPanel } from '../ui/CoachPanel.js';
 import { SnookerHud } from '../ui/SnookerHud.js';
 import { TouchLayout } from '../ui/TouchLayout.js';
+import { TouchShot } from '../ui/TouchShot.js';
 import { BREAK_TIMED_SCALE, BREAK_ZONES } from '../ui/StrengthBar.js';
 import { MatchManager } from '../match/MatchManager.js';
 import { AIBreakMeter } from '../match/AIBreakMeter.js';
@@ -101,6 +102,9 @@ class GameState {
         this.cameras = new CameraModes(this);
         this.aim = new AimControl(this);
         this.aimHelp = new AimHelp(this);
+        // Shooting by dragging the power bar on a touch screen, which the
+        // touch layout switches on.
+        this.touchShot = new TouchShot(this);
         // Before Input, which asks whether the touch layout is on.
         this.touch = new TouchLayout(this);
         this.input = new Input(this);
@@ -446,12 +450,16 @@ class GameState {
     /** Free Practice from the main menu starts on a bare pool table, or on
         the snooker table racked. */
     startPractice(){
+        this.touchShot.greet();
         if (this.game.onSnooker) return this.rackSnooker();
         this.resetTable('empty');
         this.practiceMode = 'sandbox';
         this.state = 'playing';
         this.showPracticeHud();
-        this.ui.log('Empty table — tap "Balls" to set up a shot, or "Play 8-ball" / "Play 9-ball" to rack.');
+        // On a touch screen the practice buttons are on the right, Balls in the menu.
+        this.ui.log(this.touch.enabled
+            ? 'Empty table: tap 8-ball or 9-ball on the right to rack, or Balls in the Menu to set up a shot'
+            : 'Empty table — tap "Balls" to set up a shot, or "Play 8-ball" / "Play 9-ball" to rack.');
         trackAction('practice');
     }
 
@@ -537,6 +545,7 @@ class GameState {
     }
 
     startMatch(difficulty){
+        this.touchShot.greet();
         if (this.game.onSnooker) return this.startSnookerMatch(difficulty);
         const rules = this.matchGame === '9ball' ? new NineBallRules() : new EightBallRules();
         this.resetTable('rack', rules);
@@ -571,7 +580,11 @@ class GameState {
         this.lesson.recapture();
         this.shotLines.clear();
         if (this.placeMode) this.ballSetup.refreshCatalog();
-        this.ui.log('Table cleared');
+        // Every ball is off, the cue ball too: on a touch screen say where
+        // to start again, as the practice buttons and Balls live apart.
+        this.ui.log(this.touch.enabled
+            ? 'Table cleared: tap 8-ball or 9-ball on the right to rack, or Balls in the Menu to set up a shot'
+            : 'Table cleared');
     }
 
     exitToMenu(){
@@ -709,9 +722,12 @@ class GameState {
 
     /* ---------- The shot ---------- */
 
-    startCharge(){
+    /** A shot charging: the power bar fills up and down by itself (`auto`:
+        Space, a timed break's needle), or follows a finger on it
+        (TouchShot). releaseShot plays it, cancelCharge calls it off. */
+    startCharge(auto = true){
         this.charging = true;
-        this.ui.strengthBar.auto = true;
+        this.ui.strengthBar.auto = auto;
         this.ui.strengthBar.visible = true;
         this.ui.show('cancelBtn');
     }
@@ -748,6 +764,7 @@ class GameState {
         this.parallelAim.hide(); // hidden, not switched off
         this.breakPending = false;
         this.ui.strengthBar.hint = null;
+        this.touchShot.onShotFired();
         this.game.strikeCueball(strength, elevation);
         if (!this.matchManager.active && this.practiceMode === 'snooker' && this.rules) this.watchPracticeShot();
         // Practice recentres the spin each shot (a match does it each turn).
@@ -859,6 +876,9 @@ class GameState {
         this.parallelAim.update();
         this.lesson.update(dt);
         this.touch.update();
+        // Last, once everything that decides whether a shot can be played
+        // has had its turn.
+        this.touchShot.update();
     }
 
     /* ---------- A scratch in pool practice ---------- */

@@ -121,6 +121,13 @@ class CueStick {
         window.addEventListener('pointerdown', this.onPointerDown.bind(this), true);
         window.addEventListener('pointermove', this.onPointerMove.bind(this));
         window.addEventListener('pointerup', this.onPointerUp.bind(this));
+        // A touch the browser takes away (a system gesture on a phone)
+        // abandons the pull, as Esc does, so the stick is free again.
+        window.addEventListener('pointercancel', (e) => {
+            if (!this.pulling || e.pointerId !== this.pointerId) return;
+            this.endPull();
+            this.pull = 0;
+        });
         // Esc abandons a pull. Capture phase, because Input hands Esc to the
         // camera while manual-cue mode is flying.
         window.addEventListener('keydown', (e) => {

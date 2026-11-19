@@ -37,11 +37,15 @@ function part(cls, parent){
 /**
  * The power bar (styled in styles.css under .power). Normally a fill that
  * charges up and down; stretched past 100% for a break, with a tick where
- * 100% sits; on a timed break a needle sweeping coloured zones.
+ * 100% sits; on a timed break a needle sweeping coloured zones. Across the
+ * screen, filling to the right; on a touch screen (`vertical`, touch.css)
+ * an upright bar on the left edge, filling downwards.
  */
 class StrengthBar {
     constructor(){
         this.domElement = part('power', document.body);
+        // Upright: the fill, the marks and the zones run down the bar.
+        this.vertical = false;
         const track = part('power-track', this.domElement);
         this.strengthBar = part('power-fill', track);
         // Where 100% sits once the scale is stretched for a break.
@@ -94,32 +98,58 @@ class StrengthBar {
         return this._max ? this._strength / this._max : 0;
     }
 
+    // The style properties along the bar: its length and a point on it.
+    get lengthProp(){ return this.vertical ? 'height' : 'width'; }
+
+    get posProp(){ return this.vertical ? 'top' : 'left'; }
+
     set strength(strength){
         if (strength < 0) strength = 0;
         if (strength > this._max) strength = this._max;
         this._strength = strength;
+        // The upright bar is narrow: the number above, the words below it.
+        const sep = this.vertical ? '\n' : '  ·  ';
 
-        // Timed mode moves the needle; the readout names the zone it's in.
+        // Timed mode moves the needle; the readout names the zone it's in
+        // (by its colour alone on the narrow upright bar).
         if (this._zones){
             const f = this.progress;
-            this.needle.style.left = `${f * 100}%`;
+            this.needle.style[this.posProp] = `${f * 100}%`;
             const z = zoneAt(this._zones, f);
             const pct = Math.round(z.power * 100);
-            this.readout.textContent = z.label ? `${z.label}  ·  ${pct}%` : `${pct}%`;
+            this.readout.textContent = z.label && !this.vertical ? `${z.label}${sep}${pct}%` : `${pct}%`;
             this.readout.style.color = z.label ? z.color : '#fff';
             return;
         }
         this.readout.style.color = '#fff';
 
         const percent = strength * 100;
-        this.strengthBar.style.width = `${percent / this._max}%`;
+        this.strengthBar.style[this.lengthProp] = `${percent / this._max}%`;
         // Past 100% (break only) shows red.
         this.strengthBar.style.background =
             strength > 1 ? '#c33' : (this._fine ? '#2a8' : '#22a');
         // One decimal below 10%.
         const shown = percent < 10 ? percent.toFixed(1) : percent.toFixed(0);
-        const tag = this._fine ? '  ·  fine' : (this._max > 1 ? '  ·  break' : '');
+        const tag = this._fine ? `${sep}fine` : (this._max > 1 ? `${sep}break` : '');
         this.readout.textContent = `${shown}%${tag}`;
+    }
+
+    /** Lay the bar upright (a touch screen) or across. Every mark moves to
+        the other axis and the zones are drawn again. */
+    setVertical(on){
+        if (on === this.vertical) return;
+        for (const el of [this.strengthBar, this.fullMark, this.hintMark, this.needle]){
+            el.style.removeProperty(this.lengthProp);
+            el.style.removeProperty(this.posProp);
+        }
+        this.vertical = on;
+        this.domElement.classList.toggle('vertical', on);
+        const zones = this._zones;
+        this._zones = null;
+        this.zones = zones;
+        this.fullMark.style[this.posProp] = `${100 / this._max}%`;
+        this.paintHint();
+        this.strength = this._strength;
     }
 
     // Stretch the scale for a break shot (BREAK_SCALE) or put it back to a
@@ -127,7 +157,7 @@ class StrengthBar {
     set max(value){
         if (value === this._max) return;
         this._max = value;
-        this.fullMark.style.left = `${100 / value}%`;
+        this.fullMark.style[this.posProp] = `${100 / value}%`;
         this.fullMark.style.display = !this._zones && value > 1 ? 'block' : 'none';
         this.paintHint();
         this.strength = this._strength; // re-clamp and repaint
@@ -146,7 +176,7 @@ class StrengthBar {
     paintHint(){
         const on = this._hint !== null && this._hint !== undefined && !this._zones;
         this.hintMark.style.display = on ? 'block' : 'none';
-        if (on) this.hintMark.style.left = `${Math.min(100, 100 * this._hint / this._max)}%`;
+        if (on) this.hintMark.style[this.posProp] = `${Math.min(100, 100 * this._hint / this._max)}%`;
     }
 
     // A zone table turns the bar into the timed-break meter; null restores the
@@ -167,8 +197,8 @@ class StrengthBar {
         if (on){
             for (const z of this._zones){
                 const band = part('power-band', this.zoneWrap);
-                band.style.left = `${z.from * 100}%`;
-                band.style.width = `${(z.to - z.from) * 100}%`;
+                band.style[this.posProp] = `${z.from * 100}%`;
+                band.style[this.lengthProp] = `${(z.to - z.from) * 100}%`;
                 band.style.background = z.color;
             }
         }

@@ -826,11 +826,12 @@ body.overhead #pitchDownBtn {
   opacity: 1;
 }
 
-/* The power bar takes the log's place while it shows, on every screen: a
-   shot charging, or the cue stick pulled back (StrengthBar sets the bar's
-   display to flex). The log is back as soon as the shot is played or
-   called off. */
-body:has(.power[style*="display: flex"]) .gamelog{ visibility: hidden; }
+/* The power bar takes the log's place while it shows, on every screen
+   with a mouse: a shot charging, or the cue stick pulled back
+   (StrengthBar sets the bar's display to flex). The log is back as soon
+   as the shot is played or called off. On a touch screen the bar stands
+   above the log (touch.css). */
+body:not(.touch):has(.power[style*="display: flex"]) .gamelog{ visibility: hidden; }
 
 /* ---------- Menus (main menu + AI difficulty picker) ---------- */
 

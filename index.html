@@ -178,6 +178,7 @@
         </div>
       <ul>
         <li class="touchOnly">On a phone or tablet: Exit, Coach, Aim (the star: the A key's suggested shot) and Menu sit top left, and every other button is in the Menu. Below them come Place Ball, Exit Cam, Done (Ball Setup) and 3D View while they matter. The log at the bottom shows its newest line: tap it for the last twelve</li>
+        <li class="touchOnly">Shooting on a phone or tablet: the power bar on the left edge. Put your finger on it and drag down: the further you drag, the more power, and the percent shows beside it. Let go to shoot, or slide back up to the top and let go to call the shot off. With the cue stick on you can drag the bar (the stick draws back with it) or grab the stick and pull it back. On a timed break, hold the bar: the needle sweeps while your finger is down, and letting go stops it and breaks. In free practice, 8-ball, 9-ball (Rack on the snooker table) and Clear on the right rack and clear the table</li>
         <li>Drag / swipe — aim / orbit camera</li>
         <li>Pinch — zoom</li>
         <li>← / → — fine aim (hold Shift: finest)</li>
@@ -304,6 +305,23 @@
         <button type="button" id="tbManual" class="hide">Exit Manual Cue</button>
       </div>
     </div>
+
+    <!-- Touch screens: the practice buttons on the right, in free practice -->
+    <div id="touchPlay" class="hide">
+      <button type="button" id="tpPlay" aria-label="Play 8-ball" title="Play 8-ball">
+        <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M12 2.5 22 20H2z"/><g fill="currentColor" stroke="none"><circle cx="12" cy="9" r="1.9"/><circle cx="9.6" cy="13.2" r="1.9"/><circle cx="14.4" cy="13.2" r="1.9"/><circle cx="7.2" cy="17.2" r="1.9"/><circle cx="12" cy="17.2" r="1.9"/><circle cx="16.8" cy="17.2" r="1.9"/></g></svg><span class="poolLabel">8-ball</span><span class="snookerLabel">Rack</span>
+      </button>
+      <button type="button" id="tpPlay9" aria-label="Play 9-ball" title="Play 9-ball">
+        <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M12 1.5 20.5 12 12 22.5 3.5 12z"/><g fill="currentColor" stroke="none"><circle cx="12" cy="7.6" r="1.9"/><circle cx="9.6" cy="12" r="1.9"/><circle cx="14.4" cy="12" r="1.9"/><circle cx="12" cy="16.4" r="1.9"/></g></svg>9-ball
+      </button>
+      <button type="button" id="tpClear" aria-label="Clear table" title="Clear table">
+        <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 20 3.5 15.5a1.8 1.8 0 0 1 0-2.5L13 3.5a1.8 1.8 0 0 1 2.5 0l5 5a1.8 1.8 0 0 1 0 2.5L11 20"/><path d="M6.5 10.5l7 7"/><path d="M8 20h13"/></svg>Clear
+      </button>
+    </div>
+
+    <!-- Touch screens: where the power bar rests, on the left edge
+         (TouchShot moves the bar in) -->
+    <div id="touchPower" class="hide"></div>
 
     <!-- Touch screens: the menu (TouchLayout moves the sidebar, the cue
          settings and the AI difficulty into it) -->

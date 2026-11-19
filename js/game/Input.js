@@ -235,27 +235,33 @@ class Input {
 
     /** A tap on the cue ball starts the charge; a second tap shoots. From
         above a tap within a finger's reach of the cue ball counts, and the
-        click that ends a drag (aiming, the stick, a ball) does nothing. */
+        click that ends a drag (aiming, the stick, a ball) does nothing. On a
+        touch screen the power bar shoots (TouchShot): a tap on the cue ball
+        points at it instead, and a tap elsewhere while a finger holds the
+        bar does nothing. */
     click(e){
-        const gs = this.gs;
+        const gs = this.gs, touchBar = gs.touchShot.enabled;
         if (gs.state !== 'playing' || gs.freeCam.enabled) return;
         if (e.target.closest('button, #helpModal, #touchMenu, .gamelog, #spinControl, #snookerHud, #snookerAsk')) return;
+        // The touch bar's own presses are its own.
+        if (touchBar && e.target.closest('#touchPower')) return;
         if (gs.overhead.consumeClick()) return;
 
         if (gs.charging){
-            gs.releaseShot();
+            if (!gs.touchShot.holding) gs.releaseShot();
             return;
         }
         if (!gs.canShoot) return;
 
         // With the cue stick, its drag is the trigger, except on a timed break
         // where the power comes from the meter.
-        if (gs.cueStick.enabled && !gs.timedBreakArmed) return;
+        if (!touchBar && gs.cueStick.enabled && !gs.timedBreakArmed) return;
 
         this.pointer.set((e.clientX / window.innerWidth) * 2 - 1, -(e.clientY / window.innerHeight) * 2 + 1);
         this.raycaster.setFromCamera(this.pointer, gs.game.viewCamera);
         if (this.raycaster.intersectObject(gs.game.cueball.mesh).length > 0 || gs.overhead.nearCueBall(e)){
-            gs.startCharge();
+            if (touchBar) gs.touchShot.pointAtBar();
+            else gs.startCharge();
         }
     }
 }
