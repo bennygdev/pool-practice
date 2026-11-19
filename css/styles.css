@@ -1200,6 +1200,23 @@ body.match #coachPanel{
   /* With the cue settings on top, the buttons close up so all sixteen
      still fit on a 740px screen. */
   #sidebar:has(#cuePanel:not(.hide)){ gap: 3px; }
+  /* Unfolded, the cue settings are 210px wide, and the sidebar's
+     scrolling would cut them off at its 108px edge. While they are
+     unfolded the sidebar is as wide as they are: its buttons keep their
+     108px and the empty strip beside them lets presses through to the
+     table. */
+  #sidebar:has(#cuePanel:not(.hide):not(.collapsed)){ width: 210px; pointer-events: none; }
+  #sidebar:has(#cuePanel:not(.hide):not(.collapsed)) > *{ pointer-events: auto; }
+  #sidebar:has(#cuePanel:not(.hide):not(.collapsed)) > button{ width: 108px; }
+  /* Unfolded they would reach under the banners right of the sidebar, so
+     with a banner up the sidebar starts below it, where the coach opens:
+     below the 9-ball strip in practice, below the match panels or the
+     9-ball strip in a match, and below the tallest snooker scoreboard
+     (its narrow-phone top is with the narrow rules). It still stops
+     above the touch buttons (184px up). */
+  body:not(.match):has(#nineHud:not(.hide)) #sidebar:has(#cuePanel:not(.hide):not(.collapsed)){ top: 104px; max-height: calc(100vh - 288px); }
+  body.match #sidebar:has(#cuePanel:not(.hide):not(.collapsed)){ top: 146px; max-height: calc(100vh - 330px); }
+  body.match.snookerTable #sidebar:has(#cuePanel:not(.hide):not(.collapsed)){ top: 198px; max-height: calc(100vh - 382px); }
 
   .gamelog{
     left: 8px;
@@ -1470,6 +1487,7 @@ body.match #coachPanel{
 @media (max-width: 380px) {
   body.match #helpBtn{ font-size: 0; gap: 0; }
   body.match.snookerTable #coachPanel{ top: 214px; max-height: min(40vh, calc(100vh - 538px)); }
+  body.match.snookerTable #sidebar:has(#cuePanel:not(.hide):not(.collapsed)){ top: 214px; max-height: calc(100vh - 398px); }
 }
 
 /* The snooker banners' text is long (the frame's result, the frames and

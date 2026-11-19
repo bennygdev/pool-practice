@@ -1,6 +1,8 @@
 import { Raycaster, Vector2 } from '../../libs/three137/three.module.js';
 
 const $ = id => document.getElementById(id);
+// The upright phone layout (styles.css).
+const UPRIGHT_PHONE = '(max-width: 600px)';
 
 /**
  * All input: buttons and menus, keyboard, a tap on the cue ball, and the
@@ -107,9 +109,24 @@ class Input {
         document.addEventListener('click', e => this.click(e));
     }
 
+    /** Fold or unfold the cue settings. On an upright phone, unfolded, they
+        take the top of the screen the coach and the templates open in
+        (styles.css, the phone sidebar), so unfolding them closes those. */
     toggleCueDrawer(){
         const collapsed = $('cuePanel').classList.toggle('collapsed');
         $('cuePanelArrow').innerHTML = collapsed ? '&#9656;' : '&#9662;';
+        if (!collapsed && window.matchMedia(UPRIGHT_PHONE).matches){
+            if (this.gs.coachPanel.open) this.gs.coachPanel.hide();
+            this.gs.ballSetup.closeTemplates();
+        }
+    }
+
+    /** On an upright phone, fold the cue settings for the coach or the
+        templates opening in their place. */
+    foldCueDrawerOnPhone(){
+        if (!$('cuePanel').classList.contains('collapsed') && window.matchMedia(UPRIGHT_PHONE).matches){
+            this.toggleCueDrawer();
+        }
     }
 
     /** Press and hold to repeat `action`, like a held arrow key. */

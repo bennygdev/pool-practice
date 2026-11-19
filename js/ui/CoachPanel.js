@@ -265,6 +265,7 @@ class CoachPanel {
     reveal(headline, detail){
         this.open = true;
         this.button.classList.add('active');
+        this.gs.input.foldCueDrawerOnPhone();
         this.gs.ui.show('coachPanel');
         this.headline.textContent = headline;
         this.detail.innerHTML = '';

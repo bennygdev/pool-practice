@@ -134,6 +134,7 @@ class BallSetup {
         if (gs.state !== 'playing' || gs.matchManager.active) return;
         this.exitPlaceMode();
         gs.coachPanel.hide(); // same slot as the templates
+        gs.input.foldCueDrawerOnPhone();
 
         this.buildTemplates();
         this.templatesOpen = true;
