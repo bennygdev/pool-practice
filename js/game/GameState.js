@@ -191,6 +191,9 @@ class GameState {
         const btn = document.getElementById('cueBtn');
         this.cueStick.setEnabled(!this.cueStick.enabled);
         this.syncParallelSettings();
+        // The cue settings widen the sidebar, and the overhead view fits
+        // the table clear of it.
+        this.overhead.needsFit = true;
         if (this.cueStick.enabled){
             this.ui.show('cuePanel');
             btn.classList.add('active');

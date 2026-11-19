@@ -818,6 +818,12 @@ body.overhead #pitchDownBtn {
   opacity: 1;
 }
 
+/* The power bar takes the log's place while it shows, on every screen: a
+   shot charging, or the cue stick pulled back (StrengthBar sets the bar's
+   display to flex). The log is back as soon as the shot is played or
+   called off. */
+body:has(.power[style*="display: flex"]) .gamelog{ visibility: hidden; }
+
 /* ---------- Menus (main menu + AI difficulty picker) ---------- */
 
 .menu{
@@ -1209,9 +1215,6 @@ body.match #coachPanel{
     overflow: hidden;
   }
   .gamelog li{ flex-shrink: 0; }
-  /* The power bar takes the log's place while a shot charges (the cancel
-     button shows then). */
-  body:has(#cancelBtn:not(.hide)) .gamelog{ visibility: hidden; }
 
   /* Seven buttons with the cancel one fit a 360px screen. */
   #mobileControls{ bottom: 134px; gap: 6px; }
@@ -1452,15 +1455,21 @@ body.match #coachPanel{
   #snkBadges{ flex-wrap: wrap; justify-content: center; }
   .snkBadge{ font-size: 10px; letter-spacing: 0.3px; }
   body.match.snookerTable #coachPanel{ top: 198px; max-height: min(40vh, calc(100vh - 522px)); }
+  /* In practice the help button sits below the scoreboard (45px down,
+     30px tall), so the coach opens 8px below it. */
+  body.snookerTable:not(.match) #coachPanel{ top: 83px; max-height: min(56vh, calc(100vh - 407px)); }
   /* A choice sits on the log, which hides meanwhile; a short one leaves
      the touch buttons and the spin pad in view. */
   #snookerAsk{ bottom: 8px; }
   body:has(#snookerAsk:not(.hide)) .gamelog{ visibility: hidden; }
 }
 /* Narrow phones: in a match the help button shrinks to its "?" so it
-   still fits between Exit and the AI difficulty. */
+   still fits between Exit and the AI difficulty, and the tallest snooker
+   scoreboard wraps onto another line (it ends 206px down on a 360px
+   phone), so the coach opens below that. */
 @media (max-width: 380px) {
   body.match #helpBtn{ font-size: 0; gap: 0; }
+  body.match.snookerTable #coachPanel{ top: 214px; max-height: min(40vh, calc(100vh - 538px)); }
 }
 
 /* The snooker banners' text is long (the frame's result, the frames and
@@ -1733,14 +1742,13 @@ body.snookerTable #message h2{ font-size: 20px; line-height: 1.4; }
   .power{ left: var(--land-left); right: var(--land-right); width: auto; transform: none; }
 
   /* The middle is too short for the log and a second thing at once, so
-     the log hides while a drawer, the power bar (a shot charging, when the
-     cancel button shows), a snooker choice or the end-of-game banner
-     fills it. The coach closes when a shot is played, so the log is back
-     in view as the balls roll. */
+     the log hides while a drawer, a snooker choice or the end-of-game
+     banner fills it (and while the power bar shows, as on every screen:
+     see the log's rules). The coach closes when a shot is played, so the
+     log is back in view as the balls roll. */
   body:has(#coachPanel:not(.hide)) .gamelog,
   body:has(#templatesMenu:not(.hide)) .gamelog,
   body:has(#ballCatalog:not(.hide)) .gamelog,
-  body:has(#cancelBtn:not(.hide)) .gamelog,
   body:has(#snookerAsk:not(.hide)) .gamelog,
   body:has(#message:not(.hide)) .gamelog{ visibility: hidden; }
 
@@ -1823,9 +1831,18 @@ body.snookerTable #message h2{ font-size: 20px; line-height: 1.4; }
     overflow: hidden;
   }
   .gamelog li{ flex-shrink: 0; }
-  /* The power bar takes the log's place while a shot charges (the cancel
-     button shows then). */
-  body:has(#cancelBtn:not(.hide)) .gamelog{ visibility: hidden; }
+
+  /* The sidebar stops 6px above the log (134px up: the log's 8px margin
+     and 120px, then 6px) and scrolls if its buttons don't fit (see the
+     sidebar's rules off phones, at the end). The banners start 152px in,
+     where the cue settings (210px wide) would reach under them, so with
+     the cue settings open and a banner up, the sidebar starts below the
+     banner, as the coach does: below the 9-ball strip in practice and
+     below the tallest banner in a match (the snooker scoreboard, which
+     ends 127px down). */
+  #sidebar{ max-height: calc(100vh - 182px); }
+  body:not(.match):has(#cuePanel:not(.hide)):has(#nineHud:not(.hide)) #sidebar{ top: 78px; max-height: calc(100vh - 212px); }
+  body.match:has(#cuePanel:not(.hide)) #sidebar{ top: 136px; max-height: calc(100vh - 270px); }
 
   /* 134px: the log's 8px margin and 120px, then 6px. */
   #mobileControls,
@@ -1875,6 +1892,11 @@ body.snookerTable #message h2{ font-size: 20px; line-height: 1.4; }
   body:has(#nineHud:not(.hide)) #coachPanel{ top: 78px; max-height: min(70vh, calc(100vh - 430px)); }
   body.match:has(#nineHud:not(.hide)) #coachPanel{ top: 126px; max-height: min(62vh, calc(100vh - 478px)); }
   body.match.snookerTable #coachPanel{ top: 136px; max-height: min(62vh, calc(100vh - 488px)); }
+  /* With a snooker choice up too, the coach stops 6px above a choice up
+     to 240px tall: 590px is its 136px top and 20px of padding, 6px, and
+     the choice's 188px bottom and 240px. On screens under 1001px tall the
+     choice keeps to 240px (below). */
+  body.match.snookerTable:has(#snookerAsk:not(.hide)) #coachPanel{ max-height: min(62vh, calc(100vh - 590px)); }
 
   /* A snooker choice in the spin pad's row, so the log and the touch
      buttons stay in view. It stays clear of the spin pad: 320px is the
@@ -1894,4 +1916,166 @@ body.snookerTable #message h2{ font-size: 20px; line-height: 1.4; }
     margin-left: auto;
     margin-right: auto;
   }
+}
+/* Upright windows up to 700px wide. The snooker scoreboard sits 46px
+   down here (the narrow rule with the scoreboard) and wraps onto more
+   lines: it ends 69px down in practice and, at its tallest, 168px down
+   in a match; a group's balls wrap too, so the match panels end 87px
+   down. The coach and the drawers open below them, and with the cue
+   settings open and a banner up the sidebar starts below the tallest. */
+@media (orientation: portrait) and (min-width: 601px) and (max-width: 700px) {
+  body.match #coachPanel{ top: 95px; max-height: min(62vh, calc(100vh - 447px)); }
+  body.snookerTable:not(.match) #coachPanel{ top: 78px; max-height: min(70vh, calc(100vh - 430px)); }
+  body.snookerTable:not(.match) #templatesMenu{ top: 78px; max-height: min(72vh, calc(100vh - 430px)); }
+  body.snookerTable:not(.match) #ballCatalog{ top: 78px; max-height: min(68vh, calc(100vh - 340px)); }
+  body.match.snookerTable #coachPanel{ top: 176px; max-height: min(62vh, calc(100vh - 528px)); }
+  body.match.snookerTable:has(#snookerAsk:not(.hide)) #coachPanel{ max-height: min(62vh, calc(100vh - 630px)); }
+  body.snookerTable:not(.match):has(#cuePanel:not(.hide)) #sidebar{ top: 78px; max-height: calc(100vh - 212px); }
+  body.match:has(#cuePanel:not(.hide)) #sidebar{ top: 176px; max-height: calc(100vh - 310px); }
+}
+/* Upright windows below 692px wide: the centred touch buttons (396px wide
+   with the cancel one) reach under the sidebar, so it stops 6px above
+   them (134px up, 48px tall). */
+@media (orientation: portrait) and (min-width: 601px) and (max-width: 691px) {
+  #sidebar{ max-height: calc(100vh - 236px); }
+  body:not(.match):has(#cuePanel:not(.hide)):has(#nineHud:not(.hide)) #sidebar,
+  body.snookerTable:not(.match):has(#cuePanel:not(.hide)) #sidebar{ max-height: calc(100vh - 266px); }
+  body.match:has(#cuePanel:not(.hide)) #sidebar{ max-height: calc(100vh - 364px); }
+}
+
+/* Upright screens under 1001px tall, with the coach open: a snooker
+   choice keeps to 240px, its explanation scrolling, so its title and
+   buttons stay in view and the coach fits above it. */
+@media (orientation: portrait) and (min-width: 601px) and (max-width: 1024px) and (max-height: 1000px) {
+  body:has(#coachPanel:not(.hide)) #snookerAsk{ display: flex; flex-direction: column; max-height: 240px; }
+  body:has(#coachPanel:not(.hide)) #askTitle,
+  body:has(#coachPanel:not(.hide)) #askButtons{ flex: none; }
+  body:has(#coachPanel:not(.hide)) #askBody{ min-height: 0; overflow-y: auto; }
+}
+
+/* ---------- The sidebar off phones ----------
+   It scrolls if its buttons don't fit above what is below it (each
+   layout sets how far down it runs), with the scroll bar hidden as on
+   phones, so the buttons keep their width: with the cue settings open,
+   and on screens too short for all sixteen buttons (below). With the cue
+   settings on top it is as wide as they are (210px), so they aren't cut
+   off at its edge: its buttons keep their 132px and the empty strip
+   beside them lets presses through to the table. The drawers that open
+   beside the sidebar then open right of the cue settings (their 220px,
+   then 10px). */
+@media (min-width: 1025px), (min-width: 601px) and (min-height: 501px) {
+  #sidebar:has(#cuePanel:not(.hide)){ overflow-y: auto; scrollbar-width: none; }
+  #sidebar:has(#cuePanel:not(.hide)){ width: 210px; pointer-events: none; }
+  #sidebar:has(#cuePanel:not(.hide)) > *{ pointer-events: auto; }
+  #sidebar:has(#cuePanel:not(.hide)) > button{ width: 132px; }
+  body:has(#cuePanel:not(.hide)) :is(#coachPanel, #templatesMenu, #ballCatalog){ left: 230px; }
+}
+/* All sixteen buttons end 650px down. They don't fit on a desktop under
+   658px tall (the sidebar runs to 8px above the bottom), on a tablet on
+   its side below 692px wide (it stops 174px up, above the touch buttons),
+   or upright under 784px tall (it stops 134px up, above the log; 188px
+   up, above the touch buttons, below 692px wide, so under 838px). */
+@media (min-width: 1025px) and (max-height: 657px),
+       (orientation: landscape) and (min-width: 601px) and (min-height: 501px) and (max-height: 657px),
+       (orientation: landscape) and (min-width: 601px) and (max-width: 691px) and (min-height: 501px),
+       (orientation: portrait) and (min-width: 601px) and (max-width: 691px) and (max-height: 837px),
+       (orientation: portrait) and (min-width: 692px) and (max-width: 1024px) and (max-height: 783px) {
+  #sidebar{ overflow-y: auto; scrollbar-width: none; }
+}
+/* Screens too short for the cue settings and all sixteen buttons at full
+   size (838px, or 921px with parallel aim's boxes): under 977px tall on
+   a desktop, where the sidebar runs down to 8px above the bottom, and
+   under 1020px upright, where it stops above the log. The buttons close
+   up while the cue settings are open: 26px tall, 3px apart, as on
+   phones. */
+@media (min-width: 1025px) and (max-height: 976px),
+       (orientation: landscape) and (min-width: 601px) and (min-height: 501px) and (max-height: 976px),
+       (orientation: portrait) and (min-width: 601px) and (max-width: 1024px) and (max-height: 1019px) {
+  #sidebar:has(#cuePanel:not(.hide)){ gap: 3px; }
+  #sidebar:has(#cuePanel:not(.hide)) > button{ padding: 5px 10px; }
+  #sidebar:has(#cuePanel:not(.hide)) > button:hover{ padding: 2px 7px; }
+}
+
+/* ---------- Desktops, laptops and tablets on their side ----------
+   Every screen that is neither a phone (upright or on its side) nor
+   upright between 601px and 1024px wide: the log along the bottom on the
+   left, the spin pad on the right and, up to 1024px wide, the touch
+   buttons in the middle, above the log. To keep them all clear:
+   - the log is at most 104px tall (its three newest lines over up to
+     five lines of text), newest line at the bottom; a hover still shows
+     the last twelve;
+   - the sidebar runs down to 8px above the bottom of the screen and
+     scrolls if its buttons don't fit there, and the log moves right of
+     it whenever it can reach the log: with the cue settings open, or on
+     a screen under 768px tall (all sixteen buttons end 650px down);
+   - the drawers and a snooker choice stop --below up from the bottom:
+     the log's 10px margin, its 104px and 6px. */
+@media (min-width: 1025px), (orientation: landscape) and (min-width: 601px) and (min-height: 501px) {
+  :root{ --below: 120px; }
+
+  #sidebar{ max-height: calc(100vh - 56px); }
+
+  .gamelog{
+    max-height: 104px;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    overflow: hidden;
+  }
+  .gamelog li{ flex-shrink: 0; }
+  .gamelog:hover{ max-height: none; }
+  /* 142px: the sidebar's 10px margin and 132px; the log's own 10px
+     margin keeps it 10px clear. */
+  body:has(#cuePanel:not(.hide)) .gamelog{ left: 142px; }
+
+  /* 68px: the drawers' 48px top and 20px of padding (106px: the coach's
+     86px top in a match). */
+  #coachPanel{ max-height: min(70vh, calc(100vh - 68px - var(--below))); }
+  body.match #coachPanel{ max-height: min(62vh, calc(100vh - 106px - var(--below))); }
+  #templatesMenu{ max-height: min(72vh, calc(100vh - 68px - var(--below))); }
+  #ballCatalog{ max-height: min(68vh, calc(100vh - 68px - var(--below))); }
+
+  /* A snooker choice above the log. With the coach open it moves right
+     of the coach (whose right edge is 444px in, or 522px beside the cue
+     settings) when the middle is too narrow for both, keeping 168px clear
+     on the right for the spin pad. */
+  #snookerAsk{ bottom: var(--below); --ask-left: 454px; }
+  body:has(#cuePanel:not(.hide)) #snookerAsk{ --ask-left: 532px; }
+  body:has(#coachPanel:not(.hide)) #snookerAsk{
+    --ask-width: min(470px, max(320px, calc(100vw - var(--ask-left) - 168px)));
+    width: var(--ask-width);
+    left: max(50%, calc(var(--ask-left) + var(--ask-width) / 2));
+  }
+}
+@media (min-width: 1025px) and (max-height: 767px),
+       (orientation: landscape) and (min-width: 601px) and (min-height: 501px) and (max-height: 767px) {
+  .gamelog{ left: 142px; }
+}
+/* Up to 1365px wide (1471px beside the cue settings) the banners along
+   the top, centred, reach the coach, so it opens below whichever is up,
+   as on upright tablets: the 9-ball strip (with the names in a match) or
+   the tallest snooker scoreboard. */
+@media (min-width: 1025px) and (max-width: 1365px),
+       (orientation: landscape) and (min-width: 601px) and (max-width: 1024px) and (min-height: 501px) {
+  body:has(#nineHud:not(.hide)) #coachPanel{ top: 78px; max-height: min(70vh, calc(100vh - 98px - var(--below))); }
+  body.match:has(#nineHud:not(.hide)) #coachPanel{ top: 126px; max-height: min(62vh, calc(100vh - 146px - var(--below))); }
+  body.match.snookerTable #coachPanel{ top: 136px; max-height: min(62vh, calc(100vh - 156px - var(--below))); }
+}
+@media (min-width: 1366px) and (max-width: 1471px) {
+  body:has(#cuePanel:not(.hide)):has(#nineHud:not(.hide)) #coachPanel{ top: 78px; max-height: min(70vh, calc(100vh - 98px - var(--below))); }
+  body.match:has(#cuePanel:not(.hide)):has(#nineHud:not(.hide)) #coachPanel{ top: 126px; max-height: min(62vh, calc(100vh - 146px - var(--below))); }
+  body.match.snookerTable:has(#cuePanel:not(.hide)) #coachPanel{ top: 136px; max-height: min(62vh, calc(100vh - 156px - var(--below))); }
+}
+/* Tablets on their side (and windows) up to 1024px wide show the touch
+   buttons: they sit 6px above the log (its 10px margin and 104px), and
+   what stopped above the log stops above them instead (--below: their
+   120px, 48px and 6px). */
+@media (orientation: landscape) and (min-width: 601px) and (max-width: 1024px) and (min-height: 501px) {
+  :root{ --below: 174px; }
+  #mobileControls{ bottom: 120px; }
+}
+/* Below 692px wide the centred touch buttons (396px with the cancel one)
+   reach under the sidebar, so it stops 6px above them. */
+@media (orientation: landscape) and (min-width: 601px) and (max-width: 691px) and (min-height: 501px) {
+  #sidebar{ max-height: calc(100vh - 222px); }
 }
