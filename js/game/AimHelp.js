@@ -70,7 +70,8 @@ class AimHelp {
     }
 
     /** G: flash the ghost ball for the pot being lined up (pocket read from
-        the aim). With no pot, the button flashes red. */
+        the aim). With no pot, the button flashes red (and on a touch screen
+        the log says so). */
     showGhostBall(){
         const gs = this.gs;
         const btn = document.getElementById('ghostBtn');
@@ -78,6 +79,9 @@ class AimHelp {
             btn.classList.remove('deny');
             void btn.offsetWidth; // restart the animation
             btn.classList.add('deny');
+            // On a touch screen the button is in the menu, which closes as
+            // it is pressed, so the log says so instead.
+            if (gs.touch.enabled) gs.ui.log('Ghost ball: no pot lined up to show it for');
         };
         if (!gs.canShoot) return deny();
         const ball = gs.aim.aimedBall();

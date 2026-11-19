@@ -11,6 +11,7 @@ import { CueStick } from '../ui/CueStick.js';
 import { RackStrip } from '../ui/RackStrip.js';
 import { CoachPanel } from '../ui/CoachPanel.js';
 import { SnookerHud } from '../ui/SnookerHud.js';
+import { TouchLayout } from '../ui/TouchLayout.js';
 import { BREAK_TIMED_SCALE, BREAK_ZONES } from '../ui/StrengthBar.js';
 import { MatchManager } from '../match/MatchManager.js';
 import { AIBreakMeter } from '../match/AIBreakMeter.js';
@@ -100,6 +101,8 @@ class GameState {
         this.cameras = new CameraModes(this);
         this.aim = new AimControl(this);
         this.aimHelp = new AimHelp(this);
+        // Before Input, which asks whether the touch layout is on.
+        this.touch = new TouchLayout(this);
         this.input = new Input(this);
     }
 
@@ -855,6 +858,7 @@ class GameState {
         this.ghostBall.update(dt);
         this.parallelAim.update();
         this.lesson.update(dt);
+        this.touch.update();
     }
 
     /* ---------- A scratch in pool practice ---------- */

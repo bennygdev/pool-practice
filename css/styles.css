@@ -99,7 +99,7 @@ body{
   left: 152px;
   z-index: 13;
   width: 208px;
-  max-height: 68vh;
+  max-height: 68vh; max-height: 68dvh;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -210,7 +210,7 @@ body{
   left: 152px;
   z-index: 13;
   width: 268px;
-  max-height: 70vh;
+  max-height: 70vh; max-height: 70dvh;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
@@ -308,7 +308,7 @@ body{
   left: 152px;
   z-index: 13;
   width: 264px;
-  max-height: 72vh;
+  max-height: 72vh; max-height: 72dvh;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -510,12 +510,16 @@ body{
   background-color: rgba(255, 255, 255, 0.35);
 }
 
+/* Mouse-driven screens only: a touch screen (a phone or a tablet) has
+   its own layout in touch.css, at every size. */
+@media not all and (hover: none) and (pointer: coarse) {
 /* Phones: above the touch buttons, which sit above the log (see the phone
    rules for the log further down). */
 @media (max-width: 600px) {
   #spinControl { bottom: 184px; padding: 6px; }
   #spinCanvas { width: 76px; height: 76px; }
 }
+} /* mouse-driven screens only */
 
 /* ---------- Free-cam fly pad ---------- */
 #freecamControls {
@@ -605,7 +609,7 @@ body{
   flex-direction: column;
   width: 100%;
   max-width: 560px;
-  max-height: 82vh;
+  max-height: 82vh; max-height: 82dvh;
   box-sizing: border-box;
   background-color: rgba(18, 18, 20, 0.96);
   border: 1px solid rgba(255, 255, 255, 0.14);
@@ -691,6 +695,9 @@ body.overhead #pitchDownBtn {
   display: none;
 }
 
+/* Mouse-driven screens only: a touch screen (a phone or a tablet) has
+   its own layout in touch.css, at every size. */
+@media not all and (hover: none) and (pointer: coarse) {
 @media (max-width: 600px) {
   #helpBtn {
     font-size: 12px;
@@ -704,7 +711,7 @@ body.overhead #pitchDownBtn {
   }
 
   #helpCard {
-    max-height: 88vh;
+    max-height: 88vh; max-height: 88dvh;
   }
 
   #cuePanel {
@@ -730,6 +737,7 @@ body.overhead #pitchDownBtn {
     display: none !important;
   }
 }
+} /* mouse-driven screens only */
 
 #message {
   position: absolute;
@@ -1122,7 +1130,7 @@ body.match #helpBtn{
 
 body.match #coachPanel{
   top: 86px;
-  max-height: 62vh;
+  max-height: 62vh; max-height: 62dvh;
 }
 
 /* ---------- End-of-game overlay buttons ---------- */
@@ -1152,6 +1160,9 @@ body.match #coachPanel{
   padding: 9px 19px;
 }
 
+/* Mouse-driven screens only: a touch screen (a phone or a tablet) has
+   its own layout in touch.css, at every size. */
+@media not all and (hover: none) and (pointer: coarse) {
 @media (max-width: 700px) {
   #matchHud{
     top: 46px;
@@ -1190,7 +1201,7 @@ body.match #coachPanel{
 @media (max-width: 600px) {
   #sidebar{
     width: 108px;
-    max-height: calc(100vh - 232px);
+    max-height: calc(100vh - 232px); max-height: calc(100dvh - 232px);
     overflow-y: auto;
     scrollbar-width: none;
   }
@@ -1214,9 +1225,9 @@ body.match #coachPanel{
      9-ball strip in a match, and below the tallest snooker scoreboard
      (its narrow-phone top is with the narrow rules). It still stops
      above the touch buttons (184px up). */
-  body:not(.match):has(#nineHud:not(.hide)) #sidebar:has(#cuePanel:not(.hide):not(.collapsed)){ top: 104px; max-height: calc(100vh - 288px); }
-  body.match #sidebar:has(#cuePanel:not(.hide):not(.collapsed)){ top: 146px; max-height: calc(100vh - 330px); }
-  body.match.snookerTable #sidebar:has(#cuePanel:not(.hide):not(.collapsed)){ top: 198px; max-height: calc(100vh - 382px); }
+  body:not(.match):has(#nineHud:not(.hide)) #sidebar:has(#cuePanel:not(.hide):not(.collapsed)){ top: 104px; max-height: calc(100vh - 288px); max-height: calc(100dvh - 288px); }
+  body.match #sidebar:has(#cuePanel:not(.hide):not(.collapsed)){ top: 146px; max-height: calc(100vh - 330px); max-height: calc(100dvh - 330px); }
+  body.match.snookerTable #sidebar:has(#cuePanel:not(.hide):not(.collapsed)){ top: 198px; max-height: calc(100vh - 382px); max-height: calc(100dvh - 382px); }
 
   .gamelog{
     left: 8px;
@@ -1243,7 +1254,7 @@ body.match #coachPanel{
     left: 118px;
     right: 8px;
     width: auto;
-    max-height: min(60vh, calc(100vh - 310px));
+    max-height: min(60vh, calc(100vh - 310px)); max-height: min(60dvh, calc(100dvh - 310px));
   }
 
   #catalogGrid{ grid-template-columns: repeat(5, 1fr); }
@@ -1257,7 +1268,7 @@ body.match #coachPanel{
     left: 118px;
     right: 8px;
     width: auto;
-    max-height: min(62vh, calc(100vh - 372px));
+    max-height: min(62vh, calc(100vh - 372px)); max-height: min(62dvh, calc(100dvh - 372px));
   }
 
   #coachPanel{
@@ -1265,7 +1276,7 @@ body.match #coachPanel{
     left: 118px;
     right: 8px;
     width: auto;
-    max-height: min(56vh, calc(100vh - 372px));
+    max-height: min(56vh, calc(100vh - 372px)); max-height: min(56dvh, calc(100dvh - 372px));
   }
 
   /* The match panels sit right of the sidebar, below the top row, as the
@@ -1283,7 +1294,7 @@ body.match #coachPanel{
   }
   body.match #helpBtn{ top: 10px; right: auto; left: 64px; padding: 6px 10px; }
   body.match #helpBtn:hover{ padding: 3px 7px; }
-  body.match #coachPanel{ top: 146px; max-height: min(46vh, calc(100vh - 470px)); }
+  body.match #coachPanel{ top: 146px; max-height: min(46vh, calc(100vh - 470px)); max-height: min(46dvh, calc(100dvh - 470px)); }
 
   .menu button{ width: 200px; padding: 12px; font-size: 18px; }
   #tableChoice button, #gameChoice button{ width: auto; padding: 7px 14px; font-size: 13px; }
@@ -1313,6 +1324,7 @@ body.match #coachPanel{
     padding: 4px 6px;
   }
 }
+} /* mouse-driven screens only */
 
 /* ---------- Snooker scoreboard and choices ---------- */
 #snookerHud{
@@ -1452,6 +1464,9 @@ body.match #coachPanel{
 #askButtons button:hover{ outline: 2px solid #fff !important; }
 #nextFrameBtn{ background-color: #0a7d4f; }
 
+/* Mouse-driven screens only: a touch screen (a phone or a tablet) has
+   its own layout in touch.css, at every size. */
+@media not all and (hover: none) and (pointer: coarse) {
 @media (max-width: 700px) {
   #snookerHud{ top: 46px; max-width: calc(100vw - 130px); padding: 4px 8px 6px; }
   .snkSide{ min-width: 80px; padding: 3px 8px; }
@@ -1471,10 +1486,10 @@ body.match #coachPanel{
   #snkFrames{ padding: 0 2px; }
   #snkBadges{ flex-wrap: wrap; justify-content: center; }
   .snkBadge{ font-size: 10px; letter-spacing: 0.3px; }
-  body.match.snookerTable #coachPanel{ top: 198px; max-height: min(40vh, calc(100vh - 522px)); }
+  body.match.snookerTable #coachPanel{ top: 198px; max-height: min(40vh, calc(100vh - 522px)); max-height: min(40dvh, calc(100dvh - 522px)); }
   /* In practice the help button sits below the scoreboard (45px down,
      30px tall), so the coach opens 8px below it. */
-  body.snookerTable:not(.match) #coachPanel{ top: 83px; max-height: min(56vh, calc(100vh - 407px)); }
+  body.snookerTable:not(.match) #coachPanel{ top: 83px; max-height: min(56vh, calc(100vh - 407px)); max-height: min(56dvh, calc(100dvh - 407px)); }
   /* A choice sits on the log, which hides meanwhile; a short one leaves
      the touch buttons and the spin pad in view. */
   #snookerAsk{ bottom: 8px; }
@@ -1486,9 +1501,10 @@ body.match #coachPanel{
    phone), so the coach opens below that. */
 @media (max-width: 380px) {
   body.match #helpBtn{ font-size: 0; gap: 0; }
-  body.match.snookerTable #coachPanel{ top: 214px; max-height: min(40vh, calc(100vh - 538px)); }
-  body.match.snookerTable #sidebar:has(#cuePanel:not(.hide):not(.collapsed)){ top: 214px; max-height: calc(100vh - 398px); }
+  body.match.snookerTable #coachPanel{ top: 214px; max-height: min(40vh, calc(100vh - 538px)); max-height: min(40dvh, calc(100dvh - 538px)); }
+  body.match.snookerTable #sidebar:has(#cuePanel:not(.hide):not(.collapsed)){ top: 214px; max-height: calc(100vh - 398px); max-height: calc(100dvh - 398px); }
 }
+} /* mouse-driven screens only */
 
 /* The snooker banners' text is long (the frame's result, the frames and
    the highest breaks): kept in a column clear of the sidebar and the
@@ -1503,6 +1519,9 @@ body.snookerTable #messageButtons{
   margin-right: auto;
 }
 body.snookerTable #message h2{ font-size: 20px; line-height: 1.4; }
+/* Mouse-driven screens only: a touch screen (a phone or a tablet) has
+   its own layout in touch.css, at every size. */
+@media not all and (hover: none) and (pointer: coarse) {
 @media (max-width: 600px) {
   body.snookerTable #message{ padding-top: 200px; }
   body.snookerTable #message h1,
@@ -1512,6 +1531,7 @@ body.snookerTable #message h2{ font-size: 20px; line-height: 1.4; }
   body.snookerTable #message h2{ font-size: 16px; }
   body.snookerTable #messageButtons{ padding: 0; }
 }
+} /* mouse-driven screens only */
 
 /* ---------- 9-ball strip ---------- */
 #nineHud{
@@ -1608,6 +1628,9 @@ body.snookerTable #message h2{ font-size: 20px; line-height: 1.4; }
 }
 .stripBall.next .stripNext{ display: block; }
 
+/* Mouse-driven screens only: a touch screen (a phone or a tablet) has
+   its own layout in touch.css, at every size. */
+@media not all and (hover: none) and (pointer: coarse) {
 @media (max-width: 700px) {
   #nineHud{ gap: 5px; padding: 6px 8px 15px; }
   .nineTab{ min-width: 90px; padding: 4px 6px; }
@@ -1629,9 +1652,16 @@ body.snookerTable #message h2{ font-size: 20px; line-height: 1.4; }
     width: var(--ball-size);
     height: var(--ball-size);
   }
-  body:not(.match):has(#nineHud:not(.hide)) #coachPanel{ top: 104px; max-height: min(50vh, calc(100vh - 428px)); }
+  body:not(.match):has(#nineHud:not(.hide)) #coachPanel{ top: 104px; max-height: min(50vh, calc(100vh - 428px)); max-height: min(50dvh, calc(100dvh - 428px)); }
 }
+} /* mouse-driven screens only */
 
+/* ---------- Mouse-driven screens only ----------
+   From here to the end, the layouts by screen size are for screens
+   driven by a mouse: a narrow window, a laptop, a desktop. A touch
+   screen (a phone or a tablet, the main pointer a finger that can't
+   hover) has its own layout in touch.css, at every size. */
+@media not all and (hover: none) and (pointer: coarse) {
 /* ---------- Phones on their side ----------
    A phone held sideways is too short for the upright layout, so it has
    its own:
@@ -1662,7 +1692,7 @@ body.snookerTable #message h2{ font-size: 20px; line-height: 1.4; }
     display: grid;
     grid-template-columns: 1fr 1fr;
     gap: 4px;
-    max-height: calc(100vh - 52px);
+    max-height: calc(100vh - 52px); max-height: calc(100dvh - 52px);
     overflow-y: auto;
     scrollbar-width: none;
   }
@@ -1720,11 +1750,11 @@ body.snookerTable #message h2{ font-size: 20px; line-height: 1.4; }
     left: var(--land-left);
     right: var(--land-right);
     width: auto;
-    max-height: calc(100vh - 72px);
+    max-height: calc(100vh - 72px); max-height: calc(100dvh - 72px);
   }
-  body.match #coachPanel{ top: 112px; max-height: calc(100vh - 140px); }
-  body.match.snookerTable #coachPanel{ top: 132px; max-height: calc(100vh - 160px); }
-  body:not(.match):has(#nineHud:not(.hide)) #coachPanel{ top: 72px; max-height: calc(100vh - 100px); }
+  body.match #coachPanel{ top: 112px; max-height: calc(100vh - 140px); max-height: calc(100dvh - 140px); }
+  body.match.snookerTable #coachPanel{ top: 132px; max-height: calc(100vh - 160px); max-height: calc(100dvh - 160px); }
+  body:not(.match):has(#nineHud:not(.hide)) #coachPanel{ top: 72px; max-height: calc(100vh - 100px); max-height: calc(100dvh - 100px); }
 
   .gamelog{
     left: var(--land-left);
@@ -1733,7 +1763,7 @@ body.snookerTable #message h2{ font-size: 20px; line-height: 1.4; }
     width: auto;
     margin-left: 0;
     font-size: 12px;
-    max-height: calc(100vh - 136px);
+    max-height: calc(100vh - 136px); max-height: calc(100dvh - 136px);
     display: flex;
     flex-direction: column;
     justify-content: flex-end;
@@ -1810,12 +1840,12 @@ body.snookerTable #message h2{ font-size: 20px; line-height: 1.4; }
     bottom: 8px;
     width: auto;
     transform: none;
-    max-height: calc(100vh - 98px);
+    max-height: calc(100vh - 98px); max-height: calc(100dvh - 98px);
     display: flex;
     flex-direction: column;
   }
   body:has(#snookerHud:not(.hide) :is(.snkBadge, #snkActions button):not(.hide)) #snookerAsk{
-    max-height: calc(100vh - 140px);
+    max-height: calc(100vh - 140px); max-height: calc(100dvh - 140px);
   }
   #askTitle,
   #askButtons{ flex: none; }
@@ -1848,10 +1878,10 @@ body.snookerTable #message h2{ font-size: 20px; line-height: 1.4; }
 @media (orientation: landscape) and (max-height: 500px) and (max-width: 660px) {
   body.match.snookerTable:has(#snookerHud:not(.hide) .snkBadge:not(.hide)):has(#snkActions button:not(.hide)) #coachPanel{
     top: 162px;
-    max-height: calc(100vh - 190px);
+    max-height: calc(100vh - 190px); max-height: calc(100dvh - 190px);
   }
   body:has(#snookerHud:not(.hide) .snkBadge:not(.hide)):has(#snkActions button:not(.hide)) #snookerAsk{
-    max-height: calc(100vh - 170px);
+    max-height: calc(100vh - 170px); max-height: calc(100dvh - 170px);
   }
 }
 /* Narrow phones on their side: a group's eight balls in two rows of four. */
@@ -1906,9 +1936,9 @@ body.snookerTable #message h2{ font-size: 20px; line-height: 1.4; }
      banner, as the coach does: below the 9-ball strip in practice and
      below the tallest banner in a match (the snooker scoreboard, which
      ends 127px down). */
-  #sidebar{ max-height: calc(100vh - 182px); }
-  body:not(.match):has(#cuePanel:not(.hide)):has(#nineHud:not(.hide)) #sidebar{ top: 78px; max-height: calc(100vh - 212px); }
-  body.match:has(#cuePanel:not(.hide)) #sidebar{ top: 136px; max-height: calc(100vh - 270px); }
+  #sidebar{ max-height: calc(100vh - 182px); max-height: calc(100dvh - 182px); }
+  body:not(.match):has(#cuePanel:not(.hide)):has(#nineHud:not(.hide)) #sidebar{ top: 78px; max-height: calc(100vh - 212px); max-height: calc(100dvh - 212px); }
+  body.match:has(#cuePanel:not(.hide)) #sidebar{ top: 136px; max-height: calc(100vh - 270px); max-height: calc(100dvh - 270px); }
 
   /* 134px: the log's 8px margin and 120px, then 6px. */
   #mobileControls,
@@ -1919,9 +1949,9 @@ body.snookerTable #message h2{ font-size: 20px; line-height: 1.4; }
   /* The drawers stop 6px above the spin pad, whose top is 326px up (its
      188px bottom and 138px height), counting their own 20px of padding;
      the ball drawer stops 6px above the fly pad (134px up, 102px tall). */
-  #coachPanel{ max-height: min(70vh, calc(100vh - 400px)); }
-  #templatesMenu{ max-height: min(72vh, calc(100vh - 400px)); }
-  #ballCatalog{ max-height: min(68vh, calc(100vh - 310px)); }
+  #coachPanel{ max-height: min(70vh, calc(100vh - 400px)); max-height: min(70dvh, calc(100dvh - 400px)); }
+  #templatesMenu{ max-height: min(72vh, calc(100vh - 400px)); max-height: min(72dvh, calc(100dvh - 400px)); }
+  #ballCatalog{ max-height: min(68vh, calc(100vh - 310px)); max-height: min(68dvh, calc(100dvh - 310px)); }
 
   /* The banners centred between the sidebar and the AI difficulty. They
      shrink to fit there: the match panels are two columns of at most
@@ -1954,15 +1984,15 @@ body.snookerTable #message h2{ font-size: 20px; line-height: 1.4; }
   /* The coach below the banner in play: the match panels, the 9-ball
      strip (with the names in a match) or the tallest snooker scoreboard
      (it grows with the badges and its buttons). */
-  body.match #coachPanel{ max-height: min(62vh, calc(100vh - 438px)); }
-  body:has(#nineHud:not(.hide)) #coachPanel{ top: 78px; max-height: min(70vh, calc(100vh - 430px)); }
-  body.match:has(#nineHud:not(.hide)) #coachPanel{ top: 126px; max-height: min(62vh, calc(100vh - 478px)); }
-  body.match.snookerTable #coachPanel{ top: 136px; max-height: min(62vh, calc(100vh - 488px)); }
+  body.match #coachPanel{ max-height: min(62vh, calc(100vh - 438px)); max-height: min(62dvh, calc(100dvh - 438px)); }
+  body:has(#nineHud:not(.hide)) #coachPanel{ top: 78px; max-height: min(70vh, calc(100vh - 430px)); max-height: min(70dvh, calc(100dvh - 430px)); }
+  body.match:has(#nineHud:not(.hide)) #coachPanel{ top: 126px; max-height: min(62vh, calc(100vh - 478px)); max-height: min(62dvh, calc(100dvh - 478px)); }
+  body.match.snookerTable #coachPanel{ top: 136px; max-height: min(62vh, calc(100vh - 488px)); max-height: min(62dvh, calc(100dvh - 488px)); }
   /* With a snooker choice up too, the coach stops 6px above a choice up
      to 240px tall: 590px is its 136px top and 20px of padding, 6px, and
      the choice's 188px bottom and 240px. On screens under 1001px tall the
      choice keeps to 240px (below). */
-  body.match.snookerTable:has(#snookerAsk:not(.hide)) #coachPanel{ max-height: min(62vh, calc(100vh - 590px)); }
+  body.match.snookerTable:has(#snookerAsk:not(.hide)) #coachPanel{ max-height: min(62vh, calc(100vh - 590px)); max-height: min(62dvh, calc(100dvh - 590px)); }
 
   /* A snooker choice in the spin pad's row, so the log and the touch
      buttons stay in view. It stays clear of the spin pad: 320px is the
@@ -1990,23 +2020,23 @@ body.snookerTable #message h2{ font-size: 20px; line-height: 1.4; }
    down. The coach and the drawers open below them, and with the cue
    settings open and a banner up the sidebar starts below the tallest. */
 @media (orientation: portrait) and (min-width: 601px) and (max-width: 700px) {
-  body.match #coachPanel{ top: 95px; max-height: min(62vh, calc(100vh - 447px)); }
-  body.snookerTable:not(.match) #coachPanel{ top: 78px; max-height: min(70vh, calc(100vh - 430px)); }
-  body.snookerTable:not(.match) #templatesMenu{ top: 78px; max-height: min(72vh, calc(100vh - 430px)); }
-  body.snookerTable:not(.match) #ballCatalog{ top: 78px; max-height: min(68vh, calc(100vh - 340px)); }
-  body.match.snookerTable #coachPanel{ top: 176px; max-height: min(62vh, calc(100vh - 528px)); }
-  body.match.snookerTable:has(#snookerAsk:not(.hide)) #coachPanel{ max-height: min(62vh, calc(100vh - 630px)); }
-  body.snookerTable:not(.match):has(#cuePanel:not(.hide)) #sidebar{ top: 78px; max-height: calc(100vh - 212px); }
-  body.match:has(#cuePanel:not(.hide)) #sidebar{ top: 176px; max-height: calc(100vh - 310px); }
+  body.match #coachPanel{ top: 95px; max-height: min(62vh, calc(100vh - 447px)); max-height: min(62dvh, calc(100dvh - 447px)); }
+  body.snookerTable:not(.match) #coachPanel{ top: 78px; max-height: min(70vh, calc(100vh - 430px)); max-height: min(70dvh, calc(100dvh - 430px)); }
+  body.snookerTable:not(.match) #templatesMenu{ top: 78px; max-height: min(72vh, calc(100vh - 430px)); max-height: min(72dvh, calc(100dvh - 430px)); }
+  body.snookerTable:not(.match) #ballCatalog{ top: 78px; max-height: min(68vh, calc(100vh - 340px)); max-height: min(68dvh, calc(100dvh - 340px)); }
+  body.match.snookerTable #coachPanel{ top: 176px; max-height: min(62vh, calc(100vh - 528px)); max-height: min(62dvh, calc(100dvh - 528px)); }
+  body.match.snookerTable:has(#snookerAsk:not(.hide)) #coachPanel{ max-height: min(62vh, calc(100vh - 630px)); max-height: min(62dvh, calc(100dvh - 630px)); }
+  body.snookerTable:not(.match):has(#cuePanel:not(.hide)) #sidebar{ top: 78px; max-height: calc(100vh - 212px); max-height: calc(100dvh - 212px); }
+  body.match:has(#cuePanel:not(.hide)) #sidebar{ top: 176px; max-height: calc(100vh - 310px); max-height: calc(100dvh - 310px); }
 }
 /* Upright windows below 692px wide: the centred touch buttons (396px wide
    with the cancel one) reach under the sidebar, so it stops 6px above
    them (134px up, 48px tall). */
 @media (orientation: portrait) and (min-width: 601px) and (max-width: 691px) {
-  #sidebar{ max-height: calc(100vh - 236px); }
+  #sidebar{ max-height: calc(100vh - 236px); max-height: calc(100dvh - 236px); }
   body:not(.match):has(#cuePanel:not(.hide)):has(#nineHud:not(.hide)) #sidebar,
-  body.snookerTable:not(.match):has(#cuePanel:not(.hide)) #sidebar{ max-height: calc(100vh - 266px); }
-  body.match:has(#cuePanel:not(.hide)) #sidebar{ max-height: calc(100vh - 364px); }
+  body.snookerTable:not(.match):has(#cuePanel:not(.hide)) #sidebar{ max-height: calc(100vh - 266px); max-height: calc(100dvh - 266px); }
+  body.match:has(#cuePanel:not(.hide)) #sidebar{ max-height: calc(100vh - 364px); max-height: calc(100dvh - 364px); }
 }
 
 /* Upright screens under 1001px tall, with the coach open: a snooker
@@ -2079,7 +2109,7 @@ body.snookerTable #message h2{ font-size: 20px; line-height: 1.4; }
 @media (min-width: 1025px), (orientation: landscape) and (min-width: 601px) and (min-height: 501px) {
   :root{ --below: 120px; }
 
-  #sidebar{ max-height: calc(100vh - 56px); }
+  #sidebar{ max-height: calc(100vh - 56px); max-height: calc(100dvh - 56px); }
 
   .gamelog{
     max-height: 104px;
@@ -2096,10 +2126,10 @@ body.snookerTable #message h2{ font-size: 20px; line-height: 1.4; }
 
   /* 68px: the drawers' 48px top and 20px of padding (106px: the coach's
      86px top in a match). */
-  #coachPanel{ max-height: min(70vh, calc(100vh - 68px - var(--below))); }
-  body.match #coachPanel{ max-height: min(62vh, calc(100vh - 106px - var(--below))); }
-  #templatesMenu{ max-height: min(72vh, calc(100vh - 68px - var(--below))); }
-  #ballCatalog{ max-height: min(68vh, calc(100vh - 68px - var(--below))); }
+  #coachPanel{ max-height: min(70vh, calc(100vh - 68px - var(--below))); max-height: min(70dvh, calc(100dvh - 68px - var(--below))); }
+  body.match #coachPanel{ max-height: min(62vh, calc(100vh - 106px - var(--below))); max-height: min(62dvh, calc(100dvh - 106px - var(--below))); }
+  #templatesMenu{ max-height: min(72vh, calc(100vh - 68px - var(--below))); max-height: min(72dvh, calc(100dvh - 68px - var(--below))); }
+  #ballCatalog{ max-height: min(68vh, calc(100vh - 68px - var(--below))); max-height: min(68dvh, calc(100dvh - 68px - var(--below))); }
 
   /* A snooker choice above the log. With the coach open it moves right
      of the coach (whose right edge is 444px in, or 522px beside the cue
@@ -2123,14 +2153,14 @@ body.snookerTable #message h2{ font-size: 20px; line-height: 1.4; }
    the tallest snooker scoreboard. */
 @media (min-width: 1025px) and (max-width: 1365px),
        (orientation: landscape) and (min-width: 601px) and (max-width: 1024px) and (min-height: 501px) {
-  body:has(#nineHud:not(.hide)) #coachPanel{ top: 78px; max-height: min(70vh, calc(100vh - 98px - var(--below))); }
-  body.match:has(#nineHud:not(.hide)) #coachPanel{ top: 126px; max-height: min(62vh, calc(100vh - 146px - var(--below))); }
-  body.match.snookerTable #coachPanel{ top: 136px; max-height: min(62vh, calc(100vh - 156px - var(--below))); }
+  body:has(#nineHud:not(.hide)) #coachPanel{ top: 78px; max-height: min(70vh, calc(100vh - 98px - var(--below))); max-height: min(70dvh, calc(100dvh - 98px - var(--below))); }
+  body.match:has(#nineHud:not(.hide)) #coachPanel{ top: 126px; max-height: min(62vh, calc(100vh - 146px - var(--below))); max-height: min(62dvh, calc(100dvh - 146px - var(--below))); }
+  body.match.snookerTable #coachPanel{ top: 136px; max-height: min(62vh, calc(100vh - 156px - var(--below))); max-height: min(62dvh, calc(100dvh - 156px - var(--below))); }
 }
 @media (min-width: 1366px) and (max-width: 1471px) {
-  body:has(#cuePanel:not(.hide)):has(#nineHud:not(.hide)) #coachPanel{ top: 78px; max-height: min(70vh, calc(100vh - 98px - var(--below))); }
-  body.match:has(#cuePanel:not(.hide)):has(#nineHud:not(.hide)) #coachPanel{ top: 126px; max-height: min(62vh, calc(100vh - 146px - var(--below))); }
-  body.match.snookerTable:has(#cuePanel:not(.hide)) #coachPanel{ top: 136px; max-height: min(62vh, calc(100vh - 156px - var(--below))); }
+  body:has(#cuePanel:not(.hide)):has(#nineHud:not(.hide)) #coachPanel{ top: 78px; max-height: min(70vh, calc(100vh - 98px - var(--below))); max-height: min(70dvh, calc(100dvh - 98px - var(--below))); }
+  body.match:has(#cuePanel:not(.hide)):has(#nineHud:not(.hide)) #coachPanel{ top: 126px; max-height: min(62vh, calc(100vh - 146px - var(--below))); max-height: min(62dvh, calc(100dvh - 146px - var(--below))); }
+  body.match.snookerTable:has(#cuePanel:not(.hide)) #coachPanel{ top: 136px; max-height: min(62vh, calc(100vh - 156px - var(--below))); max-height: min(62dvh, calc(100dvh - 156px - var(--below))); }
 }
 /* Tablets on their side (and windows) up to 1024px wide show the touch
    buttons: they sit 6px above the log (its 10px margin and 104px), and
@@ -2143,5 +2173,6 @@ body.snookerTable #message h2{ font-size: 20px; line-height: 1.4; }
 /* Below 692px wide the centred touch buttons (396px with the cancel one)
    reach under the sidebar, so it stops 6px above them. */
 @media (orientation: landscape) and (min-width: 601px) and (max-width: 691px) and (min-height: 501px) {
-  #sidebar{ max-height: calc(100vh - 222px); }
+  #sidebar{ max-height: calc(100vh - 222px); max-height: calc(100dvh - 222px); }
 }
+} /* mouse-driven screens only */

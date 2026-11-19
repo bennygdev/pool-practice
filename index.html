@@ -15,6 +15,7 @@
     <meta name="theme-color" content="#ffffff">
 
     <link rel="stylesheet" href="css/styles.css">
+    <link rel="stylesheet" href="css/touch.css">
     <link rel="preconnect" href="https://fonts.gstatic.com">
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rubik&display=swap">
     <script type="module" src="js/main.js"></script>
@@ -176,6 +177,7 @@
           <button type="button" id="helpClose" aria-label="Close">&times;</button>
         </div>
       <ul>
+        <li class="touchOnly">On a phone or tablet: Exit, Coach, Aim (the star: the A key's suggested shot) and Menu sit top left, and every other button is in the Menu. Below them come Place Ball, Exit Cam, Done (Ball Setup) and 3D View while they matter. The log at the bottom shows its newest line: tap it for the last twelve</li>
         <li>Drag / swipe — aim / orbit camera</li>
         <li>Pinch — zoom</li>
         <li>← / → — fine aim (hold Shift: finest)</li>
@@ -275,6 +277,47 @@
       <button type="button" id="lineBtn" aria-label="Toggle aim line">Line</button>
       <button type="button" id="recommendBtn" aria-label="Recommend shot">&#9733;</button>
       <button type="button" id="cancelBtn" class="hide" aria-label="Cancel shot">&#10005;</button>
+    </div>
+
+    <!-- Touch screens (touch.css, TouchLayout.js): four buttons top left,
+         and below them the buttons that matter right now -->
+    <div id="touchHud" class="hide">
+      <div id="touchFour">
+        <button type="button" id="tbExit" aria-label="Exit to the start menu" title="Exit">
+          <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 4H5v16h5"/><path d="M14 8l4 4-4 4"/><path d="M18 12H9"/></svg>Exit
+        </button>
+        <button type="button" id="tbCoach" aria-label="Coach" title="Coach">
+          <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6"/><path d="M10 21h4"/><path d="M12 3a6 6 0 0 0-3.6 10.8c.7.5 1.1 1.3 1.1 2.2h5c0-.9.4-1.7 1.1-2.2A6 6 0 0 0 12 3z"/></svg>Coach
+        </button>
+        <button type="button" id="tbAim" aria-label="Aim assist: the suggested shot (A)" title="Aim assist">
+          <svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><path d="M12 2.8l2.8 5.9 6.4.8-4.7 4.4 1.2 6.4L12 17.2l-5.7 3.1 1.2-6.4-4.7-4.4 6.4-.8z"/></svg>Aim
+        </button>
+        <button type="button" id="tbMenu" aria-label="Menu" title="Menu" aria-haspopup="dialog">
+          <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16"/><path d="M4 12h16"/><path d="M4 17h16"/></svg>Menu
+        </button>
+      </div>
+      <div id="touchModes">
+        <button type="button" id="tbPlace" class="hide">Place Ball</button>
+        <button type="button" id="tbCam" class="hide">Exit Cam</button>
+        <button type="button" id="tbSetup" class="hide">Done</button>
+        <button type="button" id="tbView" class="hide">3D View</button>
+        <button type="button" id="tbManual" class="hide">Exit Manual Cue</button>
+      </div>
+    </div>
+
+    <!-- Touch screens: the menu (TouchLayout moves the sidebar, the cue
+         settings and the AI difficulty into it) -->
+    <div id="touchMenu" class="hide" role="dialog" aria-modal="true" aria-labelledby="menuTitle">
+      <div id="menuCard">
+        <div id="menuHeader">
+          <h2 id="menuTitle">Menu</h2>
+          <button type="button" id="menuHelpBtn"><span aria-hidden="true">?</span> How to play</button>
+          <button type="button" id="menuClose" aria-label="Close the menu" title="Close">&times;</button>
+        </div>
+        <div id="menuBody">
+          <div id="menuSettings"></div>
+        </div>
+      </div>
     </div>
 
     <ul id="gamelog" class="gamelog hide"></ul>

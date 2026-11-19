@@ -5,13 +5,17 @@ import { aimToward, fitTable } from './OverheadFit.js';
 
 // The HUD the table is kept clear of (fitTable). The left column (Exit and
 // the sidebar) counts down the whole screen, so the table stays put when the
-// sidebar grows or shrinks; the rest count as they stand.
+// sidebar grows or shrinks; the rest count as they stand. On a touch screen
+// (TouchLayout) the sidebar is in the menu and the four buttons top left
+// take its place, counted with the room kept below them for the buttons
+// that come and go (touch.css).
 const COLUMN = ['exitBtn', 'sidebar'];
 const HUD = ['helpBtn', 'aiDiffWrap', 'matchHud', 'nineHud', 'snookerHud', 'spinControl', 'mobileControls',
-             'gamelog'];
+             'gamelog', 'touchHud'];
 // The log counts as tall as it is when the table is fitted, and at least as
-// tall as its three newest lines with one of them on two rows.
-const LOG_ROWS = 4;
+// tall as its three newest lines with one of them on two rows; on a touch
+// screen it shows one line.
+const LOG_ROWS = 4, LOG_ROWS_TOUCH = 1;
 // The table fills the whole screen instead when keeping clear would leave
 // it under this share of that size (fitTable); while Ball Setup's drawer is
 // open, under this one.
@@ -367,7 +371,8 @@ function rectOf(id){
         const line = (parseFloat(cs.lineHeight) || 18) + 2;
         const frame = parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom) +
                       parseFloat(cs.borderTopWidth) + parseFloat(cs.borderBottomWidth);
-        top = Math.min(top, r.bottom - LOG_ROWS * line - frame);
+        const rows = document.body.classList.contains('touch') ? LOG_ROWS_TOUCH : LOG_ROWS;
+        top = Math.min(top, r.bottom - rows * line - frame);
     }
     return { left: r.left, top, right: r.right, bottom: r.bottom };
 }

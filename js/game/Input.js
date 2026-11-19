@@ -1,8 +1,11 @@
 import { Raycaster, Vector2 } from '../../libs/three137/three.module.js';
 
 const $ = id => document.getElementById(id);
-// The upright phone layout (styles.css).
+// The upright phone layout (styles.css), in a narrow window driven by a
+// mouse: a touch screen has the touch layout (TouchLayout), whose cue
+// settings are in the menu.
 const UPRIGHT_PHONE = '(max-width: 600px)';
+const uprightPhone = () => !document.body.classList.contains('touch') && window.matchMedia(UPRIGHT_PHONE).matches;
 
 /**
  * All input: buttons and menus, keyboard, a tap on the cue ball, and the
@@ -80,9 +83,11 @@ class Input {
             const chk = $(id);
             chk.addEventListener('change', () => gs.parallelAim.setOption(option, chk.checked));
         }
-        // Phones upright or on their side: the phone media queries in styles.css.
+        // Phone-sized windows upright or on their side: the phone media
+        // queries in styles.css (not on a touch screen, where the cue
+        // settings are in the menu).
         const phone = '(max-width: 600px), (orientation: landscape) and (max-height: 500px) and (max-width: 1024px)';
-        if (window.matchMedia(phone).matches) this.toggleCueDrawer();
+        if (!document.body.classList.contains('touch') && window.matchMedia(phone).matches) this.toggleCueDrawer();
 
         // How to play: closes with ×, a backdrop tap or Esc.
         on('helpBtn', () => ui.show('helpModal'));
@@ -115,7 +120,7 @@ class Input {
     toggleCueDrawer(){
         const collapsed = $('cuePanel').classList.toggle('collapsed');
         $('cuePanelArrow').innerHTML = collapsed ? '&#9656;' : '&#9662;';
-        if (!collapsed && window.matchMedia(UPRIGHT_PHONE).matches){
+        if (!collapsed && uprightPhone()){
             if (this.gs.coachPanel.open) this.gs.coachPanel.hide();
             this.gs.ballSetup.closeTemplates();
         }
@@ -124,7 +129,7 @@ class Input {
     /** On an upright phone, fold the cue settings for the coach or the
         templates opening in their place. */
     foldCueDrawerOnPhone(){
-        if (!$('cuePanel').classList.contains('collapsed') && window.matchMedia(UPRIGHT_PHONE).matches){
+        if (!$('cuePanel').classList.contains('collapsed') && uprightPhone()){
             this.toggleCueDrawer();
         }
     }
@@ -162,6 +167,11 @@ class Input {
         // Esc closes the manual first, whatever else is going on.
         if (e.code === 'Escape' && !$('helpModal').classList.contains('hide')){
             gs.ui.hide('helpModal');
+            return;
+        }
+        // Then the touch layout's menu.
+        if (e.code === 'Escape' && gs.touch.menuOpen){
+            gs.touch.closeMenu();
             return;
         }
         switch (e.code){
@@ -229,7 +239,7 @@ class Input {
     click(e){
         const gs = this.gs;
         if (gs.state !== 'playing' || gs.freeCam.enabled) return;
-        if (e.target.closest('button, #helpModal, .gamelog, #spinControl, #snookerHud, #snookerAsk')) return;
+        if (e.target.closest('button, #helpModal, #touchMenu, .gamelog, #spinControl, #snookerHud, #snookerAsk')) return;
         if (gs.overhead.consumeClick()) return;
 
         if (gs.charging){

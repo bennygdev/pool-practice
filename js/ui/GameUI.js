@@ -5,11 +5,14 @@ const LOG_KEEP = 40;
 
 const PRACTICE_ONLY = ['modeBtn', 'placeBallBtn', 'catalogBtn', 'templatesBtn', 'lessonBtn', 'clearBtn',
                        'playBtn', 'play9Btn'];
+// touchHud: the touch layout's buttons (touch.css keeps them hidden on
+// other screens).
 const SHARED_HUD = ['gamelog', 'helpBtn', 'exitBtn', 'cueBtn', 'ghostBtn', 'parallelBtn', 'coachBtn',
-                    'overheadBtn', 'freecamBtn', 'timedBtn', 'rackBtn', 'mobileControls', 'spinControl'];
+                    'overheadBtn', 'freecamBtn', 'timedBtn', 'rackBtn', 'mobileControls', 'spinControl',
+                    'touchHud'];
 const ALL_HUD = [...SHARED_HUD, ...PRACTICE_ONLY, 'helpModal', 'coachPanel', 'ballCatalog', 'templatesMenu',
                  'cuePanel', 'freecamControls', 'cancelBtn', 'matchHud', 'nineHud', 'aiDiffWrap',
-                 'snookerHud', 'snookerAsk'];
+                 'snookerHud', 'snookerAsk', 'touchMenu'];
 
 /** The DOM side of the game: showing and hiding panels, the log, the
     end-of-game banner, and the power bar. */

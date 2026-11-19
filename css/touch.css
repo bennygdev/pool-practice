@@ -1,0 +1,687 @@
+/* ---------- The touch layout ----------
+   Phones and tablets at every size (body.touch, set by TouchLayout.js for
+   a screen whose main pointer is a finger). A mouse-driven screen of any
+   size keeps the layout in styles.css, whose size-based rules are for
+   mouse-driven screens only.
+
+   In the sidebar's place, four square buttons top left (Exit, Coach, Aim
+   assist and Menu), with the buttons that matter right now below them
+   (Place Ball, Exit Cam, Done, 3D View, Exit Manual Cue). Everything else
+   is in the Menu pop-up. The touch buttons sit in the bottom right corner,
+   the spin pad above them (top right on a screen on its side), and the
+   log's newest line along the bottom left. The banners sit along the top
+   between the corners, the drawers open on the left below them.
+
+   Sizes:
+   --tb      a square button: 44px, Apple's smallest comfortable size;
+   --pad-w/h the touch buttons: three across, two rows;
+   --spin-w/h the spin pad: the ball and the three presets beside it;
+   --log-h   the log's one line;
+   --modes-h the room kept below the four for the buttons that come and
+             go (one row; two in the upright phones' column), so nothing
+             has to move when one shows;
+   --banner-bottom where the lowest banner in view ends, and --ask-top
+             where the snooker choice starts (TouchLayout measures both). */
+
+#touchHud,
+#touchMenu,
+.touchOnly{ display: none; }
+body.touch .touchOnly{ display: list-item; }
+
+/* Safari shows the page's own background in the strips beside the page
+   on a phone on its side (round the notch): black, like the table's
+   surround. */
+html:has(> body.touch){ background-color: #000; }
+
+body.touch{
+  --edge: 10px;
+  --tb: 44px;
+  --gap: 6px;
+  --pill: 40px;
+  --four-w: calc(4 * var(--tb) + 3 * var(--gap));
+  --four-h: var(--tb);
+  --modes-h: var(--pill);
+  --pad-w: calc(3 * var(--tb) + 2 * var(--gap));
+  --pad-h: calc(2 * var(--tb) + var(--gap));
+  --spin-w: 124px;
+  --spin-h: 76px;
+  --log-h: 25px;
+  --drawer-w: 340px;
+  /* Where the drawers start: below the four and the room under them. */
+  --left-top: calc(2 * var(--edge) + var(--four-h) + var(--gap) + var(--modes-h));
+  /* Where the banners start and end along the top. */
+  --band-left: calc(var(--edge) + var(--four-w) + 12px);
+  --band-right: var(--edge);
+}
+
+/* Phones (upright or on their side): closer to the edges. */
+@media (max-width: 600px), (max-height: 500px){
+  body.touch{
+    --edge: 8px;
+    --drawer-w: min(320px, calc(100vw - 2 * var(--edge)));
+  }
+}
+/* On its side, the spin pad sits in the top right corner, so the banners
+   end left of it. */
+@media (orientation: landscape){
+  body.touch{ --band-right: calc(var(--edge) + var(--spin-w) + 12px); }
+}
+/* Upright phones: the four in two rows of two, the buttons that come and
+   go in a column below them (room for two), and the banners and drawers
+   right of that column. */
+@media (orientation: portrait) and (max-width: 600px){
+  body.touch{
+    --four-w: calc(2 * var(--tb) + var(--gap));
+    --four-h: calc(2 * var(--tb) + var(--gap));
+    --modes-h: calc(2 * var(--pill) + var(--gap));
+    --band-left: calc(var(--edge) + var(--four-w) + 8px);
+    --drawer-w: auto;
+  }
+}
+
+/* What the touch layout replaces: the Exit button and the help button
+   (the four and the menu have them), and the star in the touch buttons
+   (Aim assist is one of the four). */
+body.touch #exitBtn,
+body.touch #helpBtn,
+body.touch #recommendBtn{ display: none; }
+
+/* ---------- The four, and the buttons below them ---------- */
+body.touch #touchHud{
+  position: absolute;
+  top: var(--edge);
+  left: var(--edge);
+  z-index: 12;
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap);
+  width: var(--four-w);
+  /* The room for the buttons below the four counts as part of it (the
+     overhead view keeps the table clear of it), but presses go through
+     wherever there is no button. */
+  min-height: calc(var(--four-h) + var(--gap) + var(--modes-h));
+  pointer-events: none;
+}
+/* A quick second tap is a second press, not a zoom. */
+body.touch #touchHud button{ pointer-events: auto; touch-action: manipulation; }
+body.touch #touchMenu{ touch-action: manipulation; }
+
+body.touch #touchFour{
+  display: grid;
+  grid-template-columns: repeat(4, var(--tb));
+  gap: var(--gap);
+}
+@media (orientation: portrait) and (max-width: 600px){
+  body.touch #touchFour{ grid-template-columns: repeat(2, var(--tb)); }
+}
+/* Dark, see-through and rounded, like the touch buttons: an icon over a
+   one-word label. A faint edge shows them over the black above the
+   table, as on the touch buttons below. */
+body.touch #touchFour button{
+  width: var(--tb);
+  height: var(--tb);
+  padding: 0;
+  border: none;
+  border-radius: 10px;
+  background-color: rgba(0, 0, 0, 0.55);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.18);
+  color: #fff;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  font: 600 9px/1 'Rubik', sans-serif;
+  letter-spacing: 0.2px;
+}
+body.touch #touchFour svg{
+  width: 20px;
+  height: 20px;
+  flex: none;
+}
+body.touch #touchFour button:active{ background-color: rgba(0, 0, 0, 0.8); }
+body.touch #touchFour #tbExit{ background-color: rgba(138, 31, 31, 0.9); }
+body.touch #touchFour #tbExit:active{ background-color: rgba(170, 40, 40, 1); }
+/* Coach is lit while the coach is open, as its sidebar button is. */
+body.touch:has(#coachBtn.active) #tbCoach{ background-color: rgba(43, 168, 113, 0.9); }
+
+/* Each in its sidebar button's colour, lit while its mode runs. */
+body.touch #touchModes{
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--gap);
+}
+body.touch #touchModes button{
+  height: var(--pill);
+  padding: 0 12px;
+  border: none;
+  border-radius: 10px;
+  color: #fff;
+  font: 13px/1.1 'Rubik', sans-serif;
+  white-space: nowrap;
+}
+@media (orientation: portrait) and (max-width: 600px){
+  body.touch #touchModes{ flex-direction: column; }
+  body.touch #touchModes button{ width: 100%; padding: 0 4px; white-space: normal; font-size: 12px; }
+}
+body.touch #tbPlace{ background-color: #2f5fb5; }
+body.touch #tbPlace.active{ background-color: #3f8ae0; }
+body.touch #tbCam{ background-color: #9900aa; }
+body.touch #tbSetup{ background-color: #e13fa0; }
+body.touch #tbView{ background-color: #2f97d4; }
+body.touch #tbManual{ background-color: #e07a2a; }
+
+/* ---------- The menu ---------- */
+body.touch #touchMenu{
+  position: fixed;
+  inset: 0;
+  z-index: 35;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--edge);
+  box-sizing: border-box;
+  background-color: rgba(0, 0, 0, 0.6);
+}
+body.touch #menuCard{
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 720px;
+  max-height: 100%;
+  box-sizing: border-box;
+  background-color: rgba(18, 18, 20, 0.96);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 12px;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.55);
+  color: #dadada;
+}
+body.touch #menuHeader{
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 4px 4px 16px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+}
+body.touch #menuTitle{
+  flex: 1;
+  margin: 0;
+  font-size: 18px;
+  color: #fff;
+}
+body.touch #menuHelpBtn{
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 12px;
+  border: none;
+  border-radius: 8px;
+  background-color: rgba(255, 255, 255, 0.1);
+  color: #fff;
+  font: 14px 'Rubik', sans-serif;
+}
+body.touch #menuHelpBtn span{
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background-color: #123ecd;
+  font-size: 13px;
+  font-weight: 700;
+}
+body.touch #menuClose{
+  width: 44px;
+  height: 44px;
+  border: none;
+  background: none;
+  color: #cfcfcf;
+  font-size: 28px;
+  line-height: 1;
+}
+/* The settings (the AI difficulty in a match, the cue settings with the
+   cue stick on) above the buttons; on a screen on its side, beside them. */
+body.touch #menuBody{
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+  padding: 12px 14px 14px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+body.touch #menuSettings{
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+body.touch #menuSettings:not(:has(> :not(.hide))){ display: none; }
+@media (orientation: landscape){
+  body.touch #menuBody{ flex-direction: row; align-items: flex-start; }
+  body.touch #menuSettings{ flex: 0 0 250px; }
+}
+
+/* The sidebar's buttons in a grid, in their own colours. Coach is one of
+   the four, and a button already on screen below them isn't repeated. */
+body.touch #sidebar{
+  position: static;
+  flex: 1 1 auto;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+  gap: 8px;
+  width: auto;
+}
+body.touch #sidebar button,
+body.touch #sidebar button:hover{
+  height: 44px;
+  padding: 0 6px;
+  border: none;
+  font-size: 14px;
+}
+body.touch #sidebar #coachBtn,
+body.touch:has(#tbPlace:not(.hide)) #placeBallBtn,
+body.touch:has(#tbCam:not(.hide)) #freecamBtn,
+body.touch:has(#tbSetup:not(.hide)) #catalogBtn,
+body.touch:has(#tbView:not(.hide)) #overheadBtn{ display: none; }
+/* The on/off buttons say when they are on. */
+body.touch #sidebar :is(#cueBtn, #lessonBtn, #timedBtn, #parallelBtn).active::after{
+  content: 'ON';
+  margin-left: 6px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background-color: rgba(255, 255, 255, 0.9);
+  color: #222;
+  font-size: 10px;
+  font-weight: 700;
+  vertical-align: 1px;
+}
+
+/* The AI difficulty: a row of its own. */
+body.touch #aiDiffWrap{
+  position: static;
+  justify-content: space-between;
+  padding: 8px 12px;
+  background-color: rgba(255, 255, 255, 0.06);
+  font-size: 14px;
+}
+body.touch #aiDiffWrap select{
+  padding: 6px 8px;
+  font-size: 14px;
+}
+
+/* The cue settings: always unfolded here, with bigger boxes and sliders. */
+body.touch #cuePanel{
+  align-self: stretch;
+  width: auto;
+  padding: 10px 12px;
+  background-color: rgba(255, 255, 255, 0.06);
+  font-size: 13px;
+}
+body.touch #cuePanelToggle{
+  pointer-events: none;
+  font-size: 13px;
+}
+body.touch #cuePanelArrow{ display: none; }
+body.touch #cuePanel.collapsed #cuePanelBody{ display: flex; }
+body.touch #cuePanel label{ min-height: 30px; }
+body.touch #cuePanel input[type="checkbox"]{ width: 20px; height: 20px; margin: 0; }
+body.touch #elevSlider,
+body.touch #gapSlider{ height: 28px; }
+
+/* ---------- The touch buttons and the fly pad, bottom right ----------
+   Line, tilt up and the cancel button on top; aim left, tilt down and aim
+   right below (the fly pad keeps its own six in the same shape). */
+body.touch #mobileControls{
+  left: auto;
+  right: var(--edge);
+  bottom: var(--edge);
+  transform: none;
+  display: grid;
+  grid-template-columns: repeat(3, var(--tb));
+  grid-template-rows: repeat(2, var(--tb));
+  gap: var(--gap);
+}
+body.touch #mobileControls button,
+body.touch #freecamControls button{
+  width: var(--tb);
+  height: var(--tb);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.18);
+}
+body.touch #lineBtn{ grid-area: 1 / 1; }
+body.touch #pitchUpBtn{ grid-area: 1 / 2; }
+body.touch #cancelBtn{ grid-area: 1 / 3; }
+body.touch #aimLeftBtn{ grid-area: 2 / 1; }
+body.touch #pitchDownBtn{ grid-area: 2 / 2; }
+body.touch #aimRightBtn{ grid-area: 2 / 3; }
+
+body.touch #freecamControls{
+  right: var(--edge);
+  bottom: var(--edge);
+  grid-template-columns: repeat(3, var(--tb));
+  grid-template-rows: repeat(2, var(--tb));
+  gap: var(--gap);
+}
+
+/* ---------- The spin pad: the ball with the presets beside it ---------- */
+body.touch #spinControl{
+  right: var(--edge);
+  bottom: calc(var(--edge) + var(--pad-h) + var(--gap));
+  flex-direction: row;
+  gap: 4px;
+  padding: 6px;
+  box-sizing: border-box;
+  width: var(--spin-w);
+  height: var(--spin-h);
+}
+body.touch #spinCanvas{
+  width: 64px;
+  height: 64px;
+}
+body.touch #spinPresets{
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 2px;
+}
+body.touch #spinPresets button{
+  width: 44px;
+  height: 20px;
+  padding: 0;
+  font-size: 10px;
+}
+@media (orientation: landscape){
+  body.touch #spinControl{ top: var(--edge); bottom: auto; }
+}
+
+/* ---------- The log: its newest line along the bottom left ----------
+   A tap shows the last twelve (TouchLayout), growing upwards and
+   scrolling if they don't fit; it still hides while the power bar shows
+   (styles.css). */
+body.touch #gamelog{
+  left: var(--edge);
+  right: calc(2 * var(--edge) + var(--pad-w));
+  bottom: var(--edge);
+  width: auto;
+  margin-left: 0;
+  padding: 4px 8px;
+  font-size: 11px;
+  line-height: 1.35;
+  z-index: 11;
+  cursor: pointer;
+}
+body.touch #gamelog li{
+  display: none;
+  padding: 0;
+  opacity: 1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+body.touch #gamelog li:last-child{ display: block; }
+body.touch #gamelog.open{
+  max-height: calc(100vh - var(--left-top) - 2 * var(--edge));
+  max-height: calc(100dvh - var(--left-top) - 2 * var(--edge));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background-color: rgba(0, 0, 0, 0.8);
+  z-index: 14;
+}
+body.touch #gamelog.open li:nth-last-child(-n+12){
+  display: block;
+  padding: 1px 0;
+  white-space: normal;
+}
+body.touch #gamelog.open li:nth-last-child(n+2){ color: #b8b8b8; }
+
+/* The power bar takes the log's place while it shows. */
+body.touch .power{
+  left: var(--edge);
+  right: calc(2 * var(--edge) + var(--pad-w));
+  bottom: calc(var(--edge) + 5px);
+  width: auto;
+  transform: none;
+}
+
+/* ---------- The banners along the top ---------- */
+body.touch #matchHud,
+body.touch #nineHud,
+body.touch #snookerHud{
+  top: var(--edge);
+  left: var(--band-left);
+  right: var(--band-right);
+  width: fit-content;
+  max-width: none;
+  margin: 0 auto;
+  transform: none;
+}
+body.touch #matchHud{ gap: 6px; }
+body.touch .playerPanel{ flex: 1; min-width: 0; padding: 4px 8px; }
+body.touch .playerPanel .ballRow{ flex-wrap: wrap; }
+body.touch #nineHud{ gap: 5px; padding: 6px 8px 15px; }
+body.touch .nineTab{ min-width: 0; padding: 4px 6px; }
+body.touch #rackStrip{ gap: 3px; }
+/* Nine balls and eight 3px gaps inside the strip's 8px side padding, at
+   most --strip-ball across (smaller on phones). */
+body.touch .stripBall{
+  --ball-size: min(var(--strip-ball, 32px), calc((100vw - var(--band-left) - var(--band-right) - 40px) / 9));
+  width: var(--ball-size);
+  height: var(--ball-size);
+}
+body.touch #snookerHud{ padding: 4px 8px 6px; }
+body.touch .snkSide{ min-width: 0; flex: 1; gap: 6px; padding: 3px 8px; }
+body.touch #snkFrames{ padding: 0 2px; }
+body.touch #snkBadges{ flex-wrap: wrap; justify-content: center; }
+
+/* Phones: the smaller banners of the phone layouts. */
+@media (max-width: 600px), (max-height: 500px){
+  body.touch{ --strip-ball: 26px; }
+  body.touch .ballIcon{ width: 16px; height: 16px; }
+  body.touch .ballIcon .ballNum{ width: 9px; height: 9px; font-size: 7px; line-height: 9px; }
+  body.touch .playerPanel{ padding: 4px 6px; }
+  body.touch .playerPanel h5{ font-size: 13px; }
+  body.touch .snkScore{ font-size: 18px; }
+  body.touch #snkInfo{ font-size: 11px; gap: 3px 8px; }
+  body.touch .snkBadge{ font-size: 10px; letter-spacing: 0.3px; }
+  body.touch .stripBall.potted::after{ font-size: 14px; }
+}
+/* Upright phones: the banners fill the room right of the four, a group's
+   eight balls in two rows of four. */
+@media (orientation: portrait) and (max-width: 600px){
+  body.touch #matchHud,
+  body.touch #nineHud,
+  body.touch #snookerHud{ width: auto; }
+  body.touch .playerPanel .ballRow{
+    display: grid;
+    grid-template-columns: repeat(4, 16px);
+    gap: 3px;
+    justify-content: center;
+  }
+}
+
+/* ---------- The drawers: on the left, below the four and the banners ---------- */
+body.touch #coachPanel,
+body.touch #templatesMenu,
+body.touch #ballCatalog{
+  top: max(var(--left-top), calc(var(--banner-bottom, 0px) + var(--edge)));
+  left: var(--edge);
+  width: var(--drawer-w);
+  box-sizing: border-box;
+  /* Above the log. */
+  max-height: calc(100vh - max(var(--left-top), calc(var(--banner-bottom, 0px) + var(--edge))) - 2 * var(--edge) - var(--log-h));
+  max-height: calc(100dvh - max(var(--left-top), calc(var(--banner-bottom, 0px) + var(--edge))) - 2 * var(--edge) - var(--log-h));
+}
+/* Bigger close buttons. */
+body.touch :is(#coachClose, #templatesClose, #catalogClose){
+  width: 44px;
+  height: 44px;
+  margin: -12px -10px -12px 0;
+  font-size: 18px;
+}
+body.touch #coachPanel{ gap: 8px; }
+
+/* Upright phones: right of the four's column, from below the banners down
+   to the spin pad, or to the fly pad (Ball Setup), or, with neither up
+   (Ball Setup from above), to the log. */
+@media (orientation: portrait) and (max-width: 600px){
+  body.touch #coachPanel,
+  body.touch #templatesMenu,
+  body.touch #ballCatalog{
+    top: calc(var(--banner-bottom, 0px) + var(--edge));
+    left: var(--band-left);
+    right: var(--edge);
+    max-height: calc(100vh - var(--banner-bottom, 0px) - 3 * var(--edge) - var(--pad-h) - var(--gap) - var(--spin-h));
+    max-height: calc(100dvh - var(--banner-bottom, 0px) - 3 * var(--edge) - var(--pad-h) - var(--gap) - var(--spin-h));
+  }
+  body.touch:has(#freecamControls:not(.hide)) #ballCatalog{
+    max-height: calc(100vh - var(--banner-bottom, 0px) - 3 * var(--edge) - var(--pad-h));
+    max-height: calc(100dvh - var(--banner-bottom, 0px) - 3 * var(--edge) - var(--pad-h));
+  }
+  body.touch:not(:has(#freecamControls:not(.hide))):not(:has(#spinControl:not(.hide))) #ballCatalog{
+    max-height: calc(100vh - var(--banner-bottom, 0px) - 3 * var(--edge) - var(--log-h));
+    max-height: calc(100dvh - var(--banner-bottom, 0px) - 3 * var(--edge) - var(--log-h));
+  }
+  body.touch #catalogGrid{ grid-template-columns: repeat(5, 1fr); }
+  body.touch .catalogItem img,
+  body.touch .catalogItem .cueThumb,
+  body.touch .catalogItem .ballThumb{ width: 30px; height: 30px; }
+}
+/* Phones on their side: the screen is too short for the log and a drawer
+   at once, so the log hides while a drawer is open and the drawer runs
+   down to the bottom. */
+@media (orientation: landscape) and (max-height: 500px){
+  body.touch #coachPanel,
+  body.touch #templatesMenu,
+  body.touch #ballCatalog{
+    max-height: calc(100vh - max(var(--left-top), calc(var(--banner-bottom, 0px) + var(--edge))) - var(--edge));
+    max-height: calc(100dvh - max(var(--left-top), calc(var(--banner-bottom, 0px) + var(--edge))) - var(--edge));
+  }
+  body.touch:has(:is(#coachPanel, #templatesMenu, #ballCatalog):not(.hide)) #gamelog{ visibility: hidden; }
+  /* Six balls to a row, so most of a set shows at once. */
+  body.touch #catalogGrid{ grid-template-columns: repeat(6, 1fr); gap: 4px; }
+  body.touch .catalogItem img,
+  body.touch .catalogItem .cueThumb,
+  body.touch .catalogItem .ballThumb{ width: 28px; height: 28px; }
+}
+
+/* ---------- A snooker choice ----------
+   Upright phones: across the bottom, over the log and the touch buttons
+   until it is answered, below the banners. With the coach open the choice
+   keeps to half the screen and the coach stops above it. */
+body.touch #snookerAsk{
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  left: auto;
+  right: var(--edge);
+  bottom: var(--edge);
+  transform: none;
+  width: min(470px, calc(100vw - 2 * var(--edge)));
+  max-height: calc(100vh - var(--banner-bottom, 0px) - 2 * var(--edge));
+  max-height: calc(100dvh - var(--banner-bottom, 0px) - 2 * var(--edge));
+}
+body.touch #askTitle,
+body.touch #askButtons{ flex: none; }
+body.touch #askBody{ min-height: 0; overflow-y: auto; }
+body.touch #askBody p:first-child{ margin-top: 0; }
+body.touch #askBody p:last-child{ margin-bottom: 0; }
+/* The log sits under it meanwhile. */
+body.touch:has(#snookerAsk:not(.hide)) #gamelog{ visibility: hidden; }
+
+@media (orientation: portrait){
+  body.touch #snookerAsk{ left: var(--edge); width: auto; max-width: 560px; margin: 0 auto; }
+  body.touch:has(#coachPanel:not(.hide)) #snookerAsk{
+    max-height: 50vh;
+    max-height: 50dvh;
+  }
+  body.touch:has(#snookerAsk:not(.hide)) #coachPanel{
+    max-height: calc(var(--ask-top) - max(var(--left-top), calc(var(--banner-bottom, 0px) + var(--edge))) - var(--edge));
+  }
+}
+@media (orientation: portrait) and (max-width: 600px){
+  body.touch:has(#snookerAsk:not(.hide)) #coachPanel{
+    max-height: calc(var(--ask-top) - var(--banner-bottom, 0px) - 2 * var(--edge));
+  }
+}
+/* On its side: in the bottom right, right of the coach when it is open,
+   below the banners and the spin pad. */
+@media (orientation: landscape){
+  body.touch #snookerAsk{
+    max-height: calc(100vh - max(var(--banner-bottom, 0px), calc(var(--edge) + var(--spin-h))) - 2 * var(--edge));
+    max-height: calc(100dvh - max(var(--banner-bottom, 0px), calc(var(--edge) + var(--spin-h))) - 2 * var(--edge));
+  }
+  body.touch:has(#coachPanel:not(.hide)) #snookerAsk{
+    width: min(470px, calc(100vw - var(--drawer-w) - 3 * var(--edge)));
+    padding: 10px 12px 12px;
+  }
+}
+/* Tablets: above the log, left of the touch buttons. */
+@media (min-width: 601px) and (min-height: 501px){
+  body.touch #snookerAsk{
+    right: calc(2 * var(--edge) + var(--pad-w));
+    bottom: calc(2 * var(--edge) + var(--log-h));
+    width: min(470px, calc(100vw - 3 * var(--edge) - var(--pad-w)));
+    max-height: calc(100vh - var(--banner-bottom, 0px) - 4 * var(--edge) - var(--log-h));
+    max-height: calc(100dvh - var(--banner-bottom, 0px) - 4 * var(--edge) - var(--log-h));
+  }
+  body.touch:has(#snookerAsk:not(.hide)) #gamelog{ visibility: visible; }
+}
+
+/* ---------- The end-of-game banner ----------
+   Its words below the four and the banners, clear of the touch buttons
+   and the spin pad on the right. */
+body.touch #message{
+  box-sizing: border-box;
+  padding-top: max(calc(var(--left-top) + 8px), calc(var(--banner-bottom, 0px) + 16px));
+}
+body.touch #message h1,
+body.touch #message h2,
+body.touch #messageButtons{
+  box-sizing: border-box;
+  max-width: none;
+  margin-left: var(--edge);
+  margin-right: calc(2 * var(--edge) + var(--pad-w));
+}
+body.touch #message h1{ margin-top: 0; margin-bottom: 8px; font-size: 26px; }
+body.touch #message h2{ margin-top: 0; margin-bottom: 0; font-size: 16px; line-height: 1.4; }
+body.touch #messageButtons{ flex-wrap: wrap; gap: 8px; margin-top: 14px; padding: 0; }
+body.touch #messageButtons button,
+body.touch #messageButtons button:hover{ border: none; font-size: 15px; padding: 10px 16px; }
+@media (orientation: portrait) and (max-width: 600px){
+  body.touch #message{ padding-top: calc(var(--banner-bottom, 0px) + 24px); }
+  body.touch #message h1,
+  body.touch #message h2,
+  body.touch #messageButtons{ margin-left: var(--band-left); margin-right: var(--edge); }
+}
+
+/* ---------- The start menu and the match menu ----------
+   Centred as before when they fit; when they don't (the match menu on a
+   phone on its side) they scroll from the top, so the title, the lag
+   option and Back can all be reached. */
+body.touch .menu{
+  justify-content: flex-start;
+  padding: var(--edge) 0;
+  box-sizing: border-box;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+body.touch .menu > :first-child{ margin-top: auto; }
+body.touch .menu > :last-child{ margin-bottom: auto; }
+@media (max-width: 600px), (max-height: 500px){
+  body.touch .menu h1{ font-size: 30px; }
+  body.touch .menu > button:not(.menuBack){ width: 200px; padding: 12px; font-size: 18px; }
+  body.touch #tableChoice button,
+  body.touch #gameChoice button{ width: auto; padding: 7px 14px; font-size: 13px; }
+}
+/* Phones on their side: closer together, so more of it fits. */
+@media (max-height: 500px){
+  body.touch .menu{ gap: 10px; }
+  body.touch .menu h1{ margin-bottom: 6px; font-size: 26px; }
+  body.touch .menu > button:not(.menuBack){ padding: 9px; font-size: 17px; }
+  body.touch #gameChoice,
+  body.touch #framesChoice{ margin-bottom: 4px; }
+}
+body.touch #helpCard{
+  max-height: 100%;
+}
+body.touch #helpModal{ padding: var(--edge); }
