@@ -598,6 +598,15 @@ body.touch #touchPlay{
     bottom: calc(var(--edge) + var(--pad-h) + var(--gap) + var(--spin-h) + var(--gap));
   }
 }
+/* Upright phones: in the top right corner, below the banner along the
+   top when one is up (the 9-ball strip, the snooker scoreboard), out of
+   the way of the spin pad and the touch buttons below. */
+@media (orientation: portrait) and (max-width: 600px){
+  body.touch #touchPlay{
+    top: max(var(--edge), calc(var(--banner-bottom, 0px) + var(--edge)));
+    bottom: auto;
+  }
+}
 body.touch #touchPlay button{
   width: var(--tb);
   height: var(--tb);
