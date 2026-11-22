@@ -26,10 +26,35 @@ class GameUI {
         this.strengthBar = new StrengthBar();
         this.logList = document.getElementById('gamelog');
         this.sidebar = document.getElementById('sidebar');
+        const fit = () => { this.fitSidebar(); this.fitLog(); };
         // The sidebar's height changes as its buttons and the cue settings
-        // show and hide; the log's strip moves with the window's height.
-        new ResizeObserver(() => this.fitLog()).observe(this.sidebar);
-        window.addEventListener('resize', () => this.fitLog());
+        // show and hide (and as the cue settings fold or a label wraps), so
+        // each of them is watched. Not the sidebar itself: fitSidebar changes
+        // its height, and the browser holds such a change to a watched box
+        // over to the next frame (with an error) instead of drawing it now.
+        const sizes = new ResizeObserver(fit);
+        for (const item of this.sidebar.children) sizes.observe(item);
+        // The room the sidebar has follows the window and, on tablets held
+        // upright, the banners above it: a match or the snooker table (the
+        // body's classes) and the 9-ball strip.
+        const classes = new MutationObserver(fit);
+        classes.observe(document.body, { attributes: true, attributeFilter: ['class'] });
+        classes.observe(document.getElementById('nineHud'), { attributes: true, attributeFilter: ['class'] });
+        window.addEventListener('resize', fit);
+    }
+
+    /** With the cue settings open, the sidebar's buttons close up (its class
+        `tight`, styles.css) only when they don't fit at full size in the room
+        the sidebar has. Measured at full size every time, so it never flips
+        back and forth. Not in the touch layout, where the buttons are in the
+        Menu pop-up. */
+    fitSidebar(){
+        const bar = this.sidebar;
+        bar.classList.toggle('tight', false);
+        const tight = !document.body.classList.contains('touch')
+            && !document.getElementById('cuePanel').classList.contains('hide')
+            && bar.scrollHeight > bar.clientHeight;
+        bar.classList.toggle('tight', tight);
     }
 
     /** On the desktop layout the log moves right of the sidebar (the body's

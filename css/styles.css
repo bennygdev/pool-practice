@@ -2079,18 +2079,15 @@ body.snookerTable #message h2{ font-size: 20px; line-height: 1.4; }
        (orientation: portrait) and (min-width: 692px) and (max-width: 1024px) and (max-height: 783px) {
   #sidebar{ overflow-y: auto; scrollbar-width: none; }
 }
-/* Screens too short for the cue settings and all sixteen buttons at full
-   size (838px, or 921px with parallel aim's boxes): under 977px tall on
-   a desktop, where the sidebar runs down to 8px above the bottom, and
-   under 1020px upright, where it stops above the log. The buttons close
-   up while the cue settings are open: 26px tall, 3px apart, as on
-   phones. */
-@media (min-width: 1025px) and (max-height: 976px),
-       (orientation: landscape) and (min-width: 601px) and (min-height: 501px) and (max-height: 976px),
-       (orientation: portrait) and (min-width: 601px) and (max-width: 1024px) and (max-height: 1019px) {
-  #sidebar:has(#cuePanel:not(.hide)){ gap: 3px; }
-  #sidebar:has(#cuePanel:not(.hide)) > button{ padding: 5px 10px; }
-  #sidebar:has(#cuePanel:not(.hide)) > button:hover{ padding: 2px 7px; }
+/* With the cue settings open, the buttons close up only when they and the
+   cue settings don't fit at full size in the room the sidebar has: 26px
+   tall, 3px apart, as on phones. How many buttons show and how tall the
+   cue settings are change as you play, so GameUI.fitSidebar measures and
+   sets the sidebar's class `tight`. */
+@media (min-width: 1025px), (min-width: 601px) and (min-height: 501px) {
+  #sidebar.tight:has(#cuePanel:not(.hide)){ gap: 3px; }
+  #sidebar.tight:has(#cuePanel:not(.hide)) > button{ padding: 5px 10px; }
+  #sidebar.tight:has(#cuePanel:not(.hide)) > button:hover{ padding: 2px 7px; }
 }
 
 /* ---------- Desktops, laptops and tablets on their side ----------
