@@ -2,6 +2,9 @@ import { StrengthBar } from './StrengthBar.js';
 
 // Log lines kept; older ones are dropped.
 const LOG_KEEP = 40;
+// On the desktop layout, the strip along the bottom the log can fill: its
+// 10px margin and at most 104px, then 6px clear (styles.css, --below).
+const LOG_BAND = 120;
 
 // touchPlay: the touch layout's practice buttons (touch.css keeps them
 // hidden on other screens).
@@ -22,6 +25,20 @@ class GameUI {
     constructor(){
         this.strengthBar = new StrengthBar();
         this.logList = document.getElementById('gamelog');
+        this.sidebar = document.getElementById('sidebar');
+        // The sidebar's height changes as its buttons and the cue settings
+        // show and hide; the log's strip moves with the window's height.
+        new ResizeObserver(() => this.fitLog()).observe(this.sidebar);
+        window.addEventListener('resize', () => this.fitLog());
+    }
+
+    /** On the desktop layout the log moves right of the sidebar (the body's
+        class `logBeside`, styles.css) only while the sidebar's buttons reach
+        down into the log's strip; otherwise it keeps to the left edge. */
+    fitLog(){
+        const box = this.sidebar.getBoundingClientRect();
+        const reaches = box.height > 0 && box.bottom > window.innerHeight - LOG_BAND;
+        document.body.classList.toggle('logBeside', reaches);
     }
 
     show(id){ document.getElementById(id).classList.remove('hide'); }

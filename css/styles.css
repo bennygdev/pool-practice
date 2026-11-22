@@ -2103,8 +2103,9 @@ body.snookerTable #message h2{ font-size: 20px; line-height: 1.4; }
      the last twelve;
    - the sidebar runs down to 8px above the bottom of the screen and
      scrolls if its buttons don't fit there, and the log moves right of
-     it whenever it can reach the log: with the cue settings open, or on
-     a screen under 768px tall (all sixteen buttons end 650px down);
+     it only while its buttons reach down to the log (GameUI.fitLog sets
+     the body's class `logBeside`); otherwise the log keeps to the left
+     edge;
    - the drawers and a snooker choice stop --below up from the bottom:
      the log's 10px margin, its 104px and 6px. */
 @media (min-width: 1025px), (orientation: landscape) and (min-width: 601px) and (min-height: 501px) {
@@ -2123,7 +2124,7 @@ body.snookerTable #message h2{ font-size: 20px; line-height: 1.4; }
   .gamelog:hover{ max-height: none; }
   /* 142px: the sidebar's 10px margin and 132px; the log's own 10px
      margin keeps it 10px clear. */
-  body:has(#cuePanel:not(.hide)) .gamelog{ left: 142px; }
+  body.logBeside .gamelog{ left: 142px; }
 
   /* 68px: the drawers' 48px top and 20px of padding (106px: the coach's
      86px top in a match). */
@@ -2143,10 +2144,6 @@ body.snookerTable #message h2{ font-size: 20px; line-height: 1.4; }
     width: var(--ask-width);
     left: max(50%, calc(var(--ask-left) + var(--ask-width) / 2));
   }
-}
-@media (min-width: 1025px) and (max-height: 767px),
-       (orientation: landscape) and (min-width: 601px) and (min-height: 501px) and (max-height: 767px) {
-  .gamelog{ left: 142px; }
 }
 /* Up to 1365px wide (1471px beside the cue settings) the banners along
    the top, centred, reach the coach, so it opens below whichever is up,
