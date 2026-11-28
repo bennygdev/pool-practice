@@ -2,7 +2,7 @@ import * as THREE from '../../libs/three137/three.module.js';
 import { Ball } from '../physics/Ball.js';
 import { MAX_IMPULSE, MAX_TIP, onTableChange } from '../physics/tuning.js';
 import { STICK_LEN, TIP_R, BUTT_R, MAX_ELEV, MAX_PULL, gatherStickConstraints, reachableYMin,
-         elevationFor } from '../physics/CueReach.js';
+         elevationFor, stickRadiusAt } from '../physics/CueReach.js';
 
 const DEG = Math.PI / 180;
 
@@ -31,6 +31,9 @@ const GRAB_RING_POINTS = 16;
 // Drawn over the cloth, rails and balls in the overhead view, as the 2D
 // games draw their cue.
 const ON_TOP_ORDER = 10;
+// The orbit camera stays at least this far above the top of the stick, so
+// it can come right down onto the cue but never into it (Game.keepCameraOffStick).
+const CAMERA_GAP = 0.015;
 
 /** Build the cue's tapered segments into `stick`, tip face at local z = 0,
     butt toward +Z. Shared by the player's stick and the AI opponent's. */
@@ -104,6 +107,7 @@ class CueStick {
         this.raycaster = new THREE.Raycaster();
         this.ndc = new THREE.Vector2();
         this.tmp = new THREE.Vector3();
+        this.toStick = new THREE.Matrix4(); // world -> the stick's own frame
         // Drawn over everything (the overhead view).
         this.onTop = false;
 
@@ -280,6 +284,40 @@ class CueStick {
             if (depth >= camera.near && depth <= camera.far) return true;
         }
         return false;
+    }
+
+    /** The lowest the orbit camera may sit to stay CAMERA_GAP above the
+        stick: its largest polar angle round `target`, at its present
+        distance and heading, or null when the stick isn't in the way (not
+        shown, or off to one side). The stick counts over its whole reach,
+        a full backswing included, so pulling back never runs it into the
+        camera. */
+    orbitFloor(camera, target, maxPolar) {
+        if (!this.enabled || !this.group.visible) return null;
+        this.group.updateMatrixWorld(true);
+        const toStick = this.toStick.copy(this.stick.matrixWorld).invert();
+        const p = this.tmp;
+        const dx = camera.position.x - target.x, dz = camera.position.z - target.z;
+        const dist = camera.position.distanceTo(target);
+        const theta = Math.atan2(dx, dz);
+        const reach = STICK_LEN + MAX_PULL;
+        // In the stick's own frame: x across it, y up off it, z back from the tip.
+        const clear = phi => {
+            const s = Math.sin(phi);
+            p.set(target.x + dist * s * Math.sin(theta), target.y + dist * Math.cos(phi),
+                  target.z + dist * s * Math.cos(theta)).applyMatrix4(toStick);
+            if (p.z < 0 || p.z > reach) return true;
+            const room = stickRadiusAt(Math.min(p.z, STICK_LEN)) + CAMERA_GAP;
+            return Math.abs(p.x) >= room || p.y >= room;
+        };
+        if (clear(maxPolar)) return null;
+        let hi = maxPolar, lo = 0.02;
+        if (!clear(lo)) return lo;
+        for (let i = 0; i < 24; i++) {
+            const mid = (lo + hi) / 2;
+            if (clear(mid)) lo = mid; else hi = mid;
+        }
+        return lo;
     }
 
     /** Map screen-space dragging onto metres of backswing: project the stick

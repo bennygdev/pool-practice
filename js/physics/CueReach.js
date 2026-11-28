@@ -42,7 +42,7 @@ const BALL_ELEV_CAP = 30 * DEG;
 export const MAX_ELEV = 72 * DEG;
 
 /** Stick radius at distance s behind the tip (it tapers tip → butt). */
-function stickRadiusAt(s) {
+export function stickRadiusAt(s) {
     return TIP_R + (BUTT_R - TIP_R) * Math.min(1, s / STICK_LEN);
 }
 

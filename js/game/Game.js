@@ -29,6 +29,14 @@ const VIEWS = { snooker: POOL_VIEW, billiards: POOL_VIEW, snooker12: SNOOKER_VIE
 // line halfway between the brown and yellow spots, where most players break
 // off from.
 const CUE_START_IN_D = { x: BAULK_X, z: D_RADIUS / 2 };
+// The orbit camera's lowest, just above the table's level.
+const ORBIT_MAX_POLAR = 0.49 * Math.PI;
+// When the cue stick comes up under a low camera, the camera rides up with
+// it at once if it is a small step (the elevation slider moving), and over
+// about LIFT_TIME rather than in one jump if it is bigger (the stick
+// appearing behind the ball after a shot).
+const LIFT_SNAP = 0.02; // radians, about 1°
+const LIFT_TIME = 0.08;
 // Spots tried, nearest that start first, when the cue ball goes in hand in
 // the D and the start is taken: a grid this fine (a quarter of a snooker
 // ball) across the D.
@@ -127,11 +135,14 @@ class Game {
 
         // Orbit focus when no cue ball is on the table.
         this._tableCenter = new THREE.Vector3(0, Ball.RADIUS, 0);
+        this._camOffset = new THREE.Vector3();
         this.view = VIEWS[this.mode];
         // Each table size's camera position while another is in play.
         this.savedCameras = new Map();
 
-        this.camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 20);
+        // Drawn from 2 cm out, so a camera brought right down onto the cue
+        // stick still shows the stick under it instead of cutting it off.
+        this.camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.02, 20);
         this.camera.position.set(...this.view.camera);
 
         this.scene = new THREE.Scene();
@@ -154,8 +165,8 @@ class Game {
         this.controls.minDistance = this.view.minDistance;
         this.controls.maxDistance = this.view.maxDistance;
 
-        // Keep the camera above the table.
-        this.controls.maxPolarAngle = 0.49 * Math.PI;
+        // Keep the camera above the table (and above the cue stick: keepCameraOffStick).
+        this.controls.maxPolarAngle = ORBIT_MAX_POLAR;
 
         window.addEventListener('resize', this.resize.bind(this));
     }
@@ -484,6 +495,28 @@ class Game {
         if (this.gameState) this.gameState.overhead.needsFit = true;
     }
 
+    /** The orbit camera stops just above the cue stick, as a player's chin
+        rests on the cue, instead of going into it: the lowest it may go is
+        set from where the stick is this frame. If the stick comes up under
+        it, the camera is lifted clear (see LIFT_SNAP). */
+    keepCameraOffStick(dt) {
+        const controls = this.controls;
+        const overhead = this.gameState.overhead;
+        const floor = overhead && overhead.viewing ? null
+            : this.gameState.cueStick.orbitFloor(this.camera, controls.target, ORBIT_MAX_POLAR);
+        const want = floor === null ? ORBIT_MAX_POLAR : floor;
+        const offset = this._camOffset.copy(this.camera.position).sub(controls.target);
+        const r = offset.length();
+        const phi = r > 1e-9 ? Math.acos(Math.max(-1, Math.min(1, offset.y / r))) : 0;
+        if (phi <= want + 1e-6) {
+            controls.maxPolarAngle = want;
+            return;
+        }
+        controls.maxPolarAngle = phi - want <= LIFT_SNAP ? want
+            : phi - (phi - want) * (1 - Math.exp(-dt / LIFT_TIME));
+        controls.update();
+    }
+
     render() {
         const dt = this.clock.getDelta();
 
@@ -495,6 +528,7 @@ class Game {
             this.controls.update();
         }
         this.gameState.update(dt);
+        if (!(this.freeCam && this.freeCam.enabled)) this.keepCameraOffStick(dt);
         // Fixed substeps from our own accumulator, so a shot plays out the
         // same at any frame rate (cannon's variable-dt stepping drops
         // un-simulated time on slow frames). dt is clamped so a long-hidden
