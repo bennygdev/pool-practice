@@ -289,9 +289,10 @@ class CueStick {
     /** The lowest the orbit camera may sit to stay CAMERA_GAP above the
         stick: its largest polar angle round `target`, at its present
         distance and heading, or null when the stick isn't in the way (not
-        shown, or off to one side). The stick counts over its whole reach,
-        a full backswing included, so pulling back never runs it into the
-        camera. */
+        shown, or off to one side). The stick counts all the way back along
+        its line, past the butt too: a full backswing never runs it into the
+        camera, and the camera never sits behind the butt looking straight
+        down the stick, with the butt's end covering the cue ball. */
     orbitFloor(camera, target, maxPolar) {
         if (!this.enabled || !this.group.visible) return null;
         this.group.updateMatrixWorld(true);
@@ -300,13 +301,12 @@ class CueStick {
         const dx = camera.position.x - target.x, dz = camera.position.z - target.z;
         const dist = camera.position.distanceTo(target);
         const theta = Math.atan2(dx, dz);
-        const reach = STICK_LEN + MAX_PULL;
         // In the stick's own frame: x across it, y up off it, z back from the tip.
         const clear = phi => {
             const s = Math.sin(phi);
             p.set(target.x + dist * s * Math.sin(theta), target.y + dist * Math.cos(phi),
                   target.z + dist * s * Math.cos(theta)).applyMatrix4(toStick);
-            if (p.z < 0 || p.z > reach) return true;
+            if (p.z < 0) return true;
             const room = stickRadiusAt(Math.min(p.z, STICK_LEN)) + CAMERA_GAP;
             return Math.abs(p.x) >= room || p.y >= room;
         };
