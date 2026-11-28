@@ -6,7 +6,6 @@ import { STICK_LEN, TIP_R, BUTT_R, MAX_ELEV, MAX_PULL, gatherStickConstraints, r
 
 const DEG = Math.PI / 180;
 
-const PROXY_R = 0.05;       // the grab cylinder's radius round the stick
 const TIP_GAP = 0.012;      // default resting gap between tip and ball surface
 const MIN_GAP = 0.01;       // closest the tip can address the ball (slider min)
 const MAX_GAP = 0.30;       // farthest address distance (slider max)
@@ -20,9 +19,15 @@ const FINE_SCALE = 0.2;
 // with less than this many pixels of drag for a full backswing, so a small
 // table on a phone still gives about 1% of power per 1.6 pixels.
 const OVERHEAD_FULL_PULL_PX = 160;
-// From above, the stick can be grabbed this many pixels either side of it
-// at least (the grab cylinder is 5 cm either side, thin on a phone).
-const OVERHEAD_GRAB_PX = 22;
+// A press grabs the stick when it lands on the stick as drawn, or this many
+// pixels beside it: a little slack for a mouse, and on touch a fingertip's
+// worth (about a 44 px target across the thin end).
+const GRAB_MARGIN_PX = 6;
+const GRAB_MARGIN_TOUCH_PX = 22;
+// The margin is checked on rings of points round the pointer: this many
+// rings, each of this many points.
+const GRAB_RINGS = 3;
+const GRAB_RING_POINTS = 16;
 // Drawn over the cloth, rails and balls in the overhead view, as the 2D
 // games draw their cue.
 const ON_TOP_ORDER = 10;
@@ -149,13 +154,6 @@ class CueStick {
         this.game.scene.add(this.group);
 
         buildStickMeshes(this.stick);
-
-        // Fat invisible cylinder so the thin stick is easy to grab on touch.
-        const proxyGeo = new THREE.CylinderGeometry(PROXY_R, PROXY_R, STICK_LEN, 8);
-        proxyGeo.rotateX(Math.PI / 2);
-        this.proxy = new THREE.Mesh(proxyGeo, new THREE.MeshBasicMaterial({ visible: false }));
-        this.proxy.position.z = STICK_LEN / 2;
-        this.stick.add(this.proxy);
     }
 
     setGap(m) {
@@ -188,7 +186,7 @@ class CueStick {
     setOnTop(on) {
         this.onTop = on;
         this.stick.traverse(o => {
-            if (!o.isMesh || o === this.proxy) return;
+            if (!o.isMesh) return;
             o.material.depthTest = !on;
             o.renderOrder = on ? ON_TOP_ORDER : 0;
         });
@@ -217,12 +215,8 @@ class CueStick {
         // On a timed break the meter sets the power, not the backswing.
         if (this.gameState.timedBreakArmed) return;
 
-        this.ndc.set(
-            (e.clientX / window.innerWidth) * 2 - 1,
-            -(e.clientY / window.innerHeight) * 2 + 1
-        );
-        this.raycaster.setFromCamera(this.ndc, this.game.viewCamera);
-        if (this.raycaster.intersectObject(this.proxy, false).length === 0) return;
+        const margin = e.pointerType === 'touch' ? GRAB_MARGIN_TOUCH_PX : GRAB_MARGIN_PX;
+        if (!this.onStick(e.clientX, e.clientY, margin)) return;
 
         e.stopPropagation(); // keep OrbitControls from orbiting during the pull
         e.preventDefault();
@@ -255,6 +249,37 @@ class CueStick {
         bar.visible = true;
         bar.strength = 0;
         bar.fine = this.fine !== 1;
+    }
+
+    /** Whether the screen point (x, y) is on the stick as last drawn, or
+        within `margin` pixels of it (checked on rings of points round it),
+        so the grab matches what is seen from any camera angle. */
+    onStick(x, y, margin) {
+        if (!this.group.visible) return false;
+        if (this.drawnAt(x, y)) return true;
+        for (let ring = 1; ring <= GRAB_RINGS; ring++) {
+            const r = margin * ring / GRAB_RINGS;
+            for (let i = 0; i < GRAB_RING_POINTS; i++) {
+                const a = (i / GRAB_RING_POINTS) * 2 * Math.PI;
+                if (this.drawnAt(x + r * Math.cos(a), y + r * Math.sin(a))) return true;
+            }
+        }
+        return false;
+    }
+
+    /** Whether the stick is drawn at the screen point (x, y): the ray
+        there meets its outside between the camera's near and far planes.
+        A camera right beside the stick does not draw the stick's nearest
+        part (closer than its near plane), and sees through the gap. */
+    drawnAt(x, y) {
+        const camera = this.game.viewCamera;
+        this.ndc.set((x / window.innerWidth) * 2 - 1, -(y / window.innerHeight) * 2 + 1);
+        this.raycaster.setFromCamera(this.ndc, camera);
+        for (const hit of this.raycaster.intersectObjects(this.stick.children, false)) {
+            const depth = -this.tmp.copy(hit.point).applyMatrix4(camera.matrixWorldInverse).z;
+            if (depth >= camera.near && depth <= camera.far) return true;
+        }
+        return false;
     }
 
     /** Map screen-space dragging onto metres of backswing: project the stick
@@ -391,14 +416,11 @@ class CueStick {
         this.state = 'striking';
     }
 
-    /** While the overhead view is drawn: the stick over everything, and a
-        grab wide enough for a finger. */
+    /** While the overhead view is drawn, the stick goes over everything. */
     syncOverhead() {
         const overhead = this.gameState.overhead;
         const top = !!overhead && overhead.viewing;
         if (top !== this.onTop) this.setOnTop(top);
-        const k = top && overhead.fitInfo ? Math.max(1, OVERHEAD_GRAB_PX / overhead.fitInfo.scale / PROXY_R) : 1;
-        this.proxy.scale.set(k, k, 1);
     }
 
     update(dt) {
