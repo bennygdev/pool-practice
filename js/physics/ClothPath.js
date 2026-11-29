@@ -110,20 +110,24 @@ function inMouth(x, z, short, mouths){
     return ax < mouths.side || ax > mouths.corner;
 }
 
-/** Earliest t in (0, T] at which x0 + v·t + ½a·t² reaches ±lim. */
+/** Earliest t in (0, T] at which x0 + v·t + ½a·t² reaches ±lim heading
+    out, into that cushion. From the bed that is every time it gets there;
+    a ball starting in a pocket mouth, past a line, crosses it back onto
+    the bed freely. */
 function railTime(x0, v, a, lim, T){
     let best = Infinity;
     for (const L of [lim, -lim]){
         const c = x0 - L;
+        const out = t => t > 1e-9 && t <= T && (v + a * t) * L > 0;
         if (Math.abs(a) < 1e-12){
-            if (Math.abs(v) > 1e-12){ const t = -c / v; if (t > 1e-9 && t <= T) best = Math.min(best, t); }
+            if (Math.abs(v) > 1e-12){ const t = -c / v; if (out(t)) best = Math.min(best, t); }
             continue;
         }
         const disc = v * v - 2 * a * c;
         if (disc < 0) continue;
         const sq = Math.sqrt(disc);
         for (const t of [(-v - sq) / a, (-v + sq) / a]){
-            if (t > 1e-9 && t <= T) best = Math.min(best, t);
+            if (out(t)) best = Math.min(best, t);
         }
     }
     return best;

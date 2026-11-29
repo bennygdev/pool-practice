@@ -258,6 +258,62 @@ export function noseContact(cushion, p){
     return { dist: best, n };
 }
 
+const outlines = new WeakMap();
+
+/** Every cushion's nose outline as straight pieces: the nose between its
+    jaws, each jaw's fillet (12 pieces, well under 0.1 mm inside the curve)
+    and its facing up to the hole. */
+function outlinePieces(layout){
+    let pieces = outlines.get(layout);
+    if (!pieces){
+        pieces = [];
+        for (const cushion of layout.cushions){
+            const [ja, jb] = cushion.ends;
+            pieces.push([ja.T, jb.T]);
+            for (const jw of cushion.ends){
+                const arc = jawArc(jw, 12);
+                for (let i = 0; i + 1 < arc.length; i++) pieces.push([arc[i], arc[i + 1]]);
+                pieces.push([jw.E, jw.fallEnd]);
+            }
+        }
+        outlines.set(layout, pieces);
+    }
+    return pieces;
+}
+
+/** Distance from p to the piece a-b. */
+function toPiece(p, a, b){
+    const d = sub(b, a), len2 = dot(d, d);
+    const t = len2 > 0 ? Math.max(0, Math.min(1, dot(sub(p, a), d) / len2)) : 0;
+    return Math.hypot(p.x - a.x - d.x * t, p.z - a.z - d.z * t);
+}
+
+/** Closest the pieces p-q and a-b come to each other (0 if they cross). */
+function betweenPieces(p, q, a, b){
+    const r = sub(q, p), s = sub(b, a), den = cross(r, s);
+    if (Math.abs(den) > 1e-12){
+        const t = cross(sub(a, p), s) / den, u = cross(sub(a, p), r) / den;
+        if (t >= 0 && t <= 1 && u >= 0 && u <= 1) return 0;
+    }
+    return Math.min(toPiece(p, a, b), toPiece(q, a, b), toPiece(a, p, q), toPiece(b, p, q));
+}
+
+/** Does a ball of `radius` rolled from `from` (its centre) along the unit
+    `dir` for `len` run into a cushion of `layout`, coming within `margin` of
+    touching its nose, a jaw's curve or a facing? Only coming closer than it
+    starts counts, so a ball resting against a jaw is free to roll away
+    from it. */
+export function runsIntoCushion(layout, from, dir, len, radius, margin = 0){
+    const to = add(from, dir, len), near = radius + margin;
+    for (const [a, b] of outlinePieces(layout)){
+        const start = toPiece(from, a, b);
+        if (start > near + len) continue;
+        const closest = betweenPieces(from, to, a, b);
+        if (closest < near && closest < start - 1e-5) return true;
+    }
+    return false;
+}
+
 /** The whole layout for a table mode: pockets, and each cushion as a rail
     tag plus the two jaws that end it. Cushion order matches Table's bodies:
     the four long cushions (+x -z, -x -z, +x +z, -x +z), then foot (+x) and

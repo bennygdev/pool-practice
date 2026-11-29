@@ -232,7 +232,7 @@ class ShotAdvisor {
             const dz = b.mesh.position.z - Q.z;
             const d = Math.hypot(dx, dz);
             if (d < D + 0.01) return true; // frozen to the cue ball
-            return !assist.sweepBlocked(Q, { x: dx / d, z: dz / d }, d - D, throughLegal ? [cue, ...targets] : [cue, b]);
+            return !assist.cueBlocked(Q, { x: dx / d, z: dz / d }, d - D, throughLegal ? [cue, ...targets] : [cue, b]);
         });
         if (!live.length) return null;
         let ball = live[(Math.random() * live.length) | 0];
@@ -278,7 +278,7 @@ class ShotAdvisor {
             ux /= d; uz /= d;
 
             // The cue must reach the contact unobstructed.
-            if (assist.sweepBlocked(Q, { x: ux, z: uz }, d - D, [cue, ball])) continue;
+            if (assist.cueBlocked(Q, { x: ux, z: uz }, d - D, [cue, ball])) continue;
 
             for (const impulse of [0.35, 0.55, 0.8]){
                 const leave = this.safetyLeave(C, ux, uz, d, impulse, mouths);
@@ -341,7 +341,7 @@ class ShotAdvisor {
                 const c = Math.cos(a), s = Math.sin(a);
                 const u = { x: (wx * c - wz * s) / d, z: (wx * s + wz * c) / d };
                 const reach = d * c - Math.sqrt(Math.max(0, D * D - d * d * s * s));
-                if (assist.sweepBlocked(Q, u, reach, [cue, ball])) continue;
+                if (assist.cueBlocked(Q, u, reach, [cue, ball])) continue;
                 const G = { x: Q.x + u.x * reach, z: Q.z + u.z * reach };
                 // Seen from the cue ball, the object ball's centre right of
                 // the line means the cue ball meets its left side.

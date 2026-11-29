@@ -206,7 +206,7 @@ class SafetySearch {
         const ca = Math.cos(a), sa = Math.sin(a);
         const dir = { x: (wx * ca - wz * sa) / d, z: (wx * sa + wz * ca) / d };
         const reach = d * ca - Math.sqrt(Math.max(0, D * D - d * d * sa * sa));
-        if (assist.sweepBlocked(Q, dir, reach, [cue, ball])) return;
+        if (assist.cueBlocked(Q, dir, reach, [cue, ball])) return;
         const G = { x: Q.x + dir.x * reach, z: Q.z + dir.z * reach };
         // Seen from the cue ball, the ball's centre right of the line means
         // the cue ball meets its left side.

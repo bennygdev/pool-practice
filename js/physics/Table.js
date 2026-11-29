@@ -1,8 +1,13 @@
 import * as CANNON from '../../libs/cannon-es.js';
-import { tableLayout, holeOutline, jawArc, noseContact, add, sub, dot, cross } from './Pockets.js';
+import { tableLayout, holeOutline, jawArc, noseContact, runsIntoCushion, add, sub, dot, cross } from './Pockets.js';
 import { TABLE_LENGTH, TABLE_WIDTH, TABLES } from './tuning.js';
 
 const Y_AXIS = new CANNON.Vec3(0, 1, 0);
+// A planned line passing this close to a jaw counts as meeting it: a
+// degree of aim error moves the cue ball under 2 mm in the few centimetres
+// it takes to clear the jaws, and a player wouldn't trust a line that
+// shaves one.
+const JAW_GRAZE = 0.002;
 
 const CUSHION_HEIGHT = 0.04;  // physics cushion top (the nose contact is modelled in Cushion.js)
 const CUSHION_DEPTH = 0.05;   // nose to back of the straight cushion boxes
@@ -98,6 +103,18 @@ class Table {
         line at |z| over `short`, is in a pocket mouth. */
     static mouths(mode){
         return Table.layout(mode).mouths;
+    }
+
+    /** For planning: does a ball sent from `from` (its centre) along the
+        unit `dir` meet a pocket's jaw before it has gone `len`, or pass
+        within JAW_GRAZE of one? Only from a pocket mouth, past a cushion
+        line: from anywhere else on the bed every cushion lies beyond the
+        lines a ball centre can roll on. A ball resting against a jaw may
+        still roll away from it. */
+    static jawInTheWay(mode, from, dir, len){
+        const { length, width, ballRadius } = TABLES[mode];
+        if (Math.abs(from.x) <= length / 2 - ballRadius && Math.abs(from.z) <= width / 2 - ballRadius) return false;
+        return runsIntoCushion(Table.layout(mode), from, dir, len, ballRadius, JAW_GRAZE);
     }
 
     constructor(game){

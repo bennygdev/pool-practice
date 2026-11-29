@@ -6,7 +6,7 @@ import { cueAt, spinVector, rest, traceToBall } from '../physics/ClothPath.js';
 import { potChance, leaveValue, PACE_ERR_GAIN } from '../assist/ShotOdds.js';
 import { ThinkAhead } from '../assist/ThinkAhead.js';
 import { PositionSearch } from '../assist/PositionSearch.js';
-import { EscapeSearch } from '../assist/EscapeSearch.js';
+import { EscapeSearch, jawHides } from '../assist/EscapeSearch.js';
 import { BAULK_X, D_RADIUS, COLOURS, PINK, BLACK, isRed, isColour, valueOf } from './SnookerSpec.js';
 import { isSnookered, touchingBalls, directPaths, effectiveSnookeringBalls } from './SnookerRules.js';
 import { tableView } from './Rules.js';
@@ -286,12 +286,15 @@ class SnookerStrategy {
         return yield* this.lastResort(targets);
     }
 
-    /** A sure contact on a ball on in view, else the escape when snookered,
-        else a soft hit at the nearest ball on. */
+    /** A sure contact on a ball on in view, else the escape when snookered
+        (or hooked by a jaw, the cue ball in a pocket mouth: no snooker by
+        the rules, but no straight line either), else a soft hit at the
+        nearest ball on. */
     *lastResort(targets){
         const contact = this.safeContact(targets);
         if (contact) return contact;
-        if (this.snookered || this.snookeredOn(targets)) return yield* this.escapeFlow(targets);
+        if (this.snookered || this.snookeredOn(targets) ||
+            (targets.length && targets.every(b => jawHides(this.game, b)))) return yield* this.escapeFlow(targets);
         return this.softShot(targets);
     }
 
@@ -399,7 +402,7 @@ class SnookerStrategy {
                     const a = Math.asin(Math.min(1, off * Dd / d));
                     const dir = turn(u, a);
                     const reach = d * Math.cos(a) - Math.sqrt(Math.max(0, Dd * Dd - d * d * Math.sin(a) ** 2));
-                    if (assist.sweepBlocked(Q, dir, reach, [cue, ball])) continue;
+                    if (assist.cueBlocked(Q, dir, reach, [cue, ball])) continue;
                     const G = { x: Q.x + dir.x * reach, z: Q.z + dir.z * reach };
                     for (const pace of SAFETY_PACES){
                         // The line must stay on the ball through the level's error.
@@ -667,7 +670,7 @@ class SnookerStrategy {
                 const dir = { x: (dx * c - dz * s) / d, z: (dx * s + dz * c) / d };
                 const reach = d * c - Math.sqrt(Math.max(0, Dd * Dd - d * d * s * s));
                 // Another ball on in the way is a fair first contact too.
-                if (assist.sweepBlocked(Q, dir, reach, [cue, ...targets])) continue;
+                if (assist.cueBlocked(Q, dir, reach, [cue, ...targets])) continue;
                 if (!this.awayOk(dir, power || CONTACT_POWER)) continue;
                 best = { b, d, dir };
                 break;

@@ -25,6 +25,9 @@ const SWEEP_PIECE = 120;
 // ball can be hit straight. A blocker this close to a line still blocks it.
 const VISIBLE_MIN = 0.5;
 const GRAZE = 0.004;
+// How far along its first stretch a route is checked against the jaws: a
+// cue ball in a pocket mouth is clear of them within a few centimetres.
+const JAW_LOOK = 0.25;
 // A route's hit chance: this many strokes with a club player's error (the
 // medium AI's), at fixed offsets so the same table gets the same answer. A
 // solid player's error passes nearly every route, so it can't tell the
@@ -72,14 +75,26 @@ export function canBeSnookered(matchPlay, rules){
 }
 
 /** Is `ball` snookered from where the cue ball sits: its full-ball line
-    blocked, or less than VISIBLE_MIN of it open to a straight hit? */
+    blocked, or less than VISIBLE_MIN of it open to a straight hit? Other
+    balls block a line, and so does a pocket's jaw with the cue ball in its
+    mouth (corner-hooked). */
 export function isSnookered(game, ball){
+    return hidden(game, ball, true);
+}
+
+/** Is `ball` hidden by a pocket's jaw alone, the cue ball in that pocket's
+    mouth (other balls aside), as isSnookered judges it? */
+export function jawHides(game, ball){
+    return hidden(game, ball, false);
+}
+
+function hidden(game, ball, byBalls){
     const cue = game.cueball;
     const Q = { x: cue.mesh.position.x, z: cue.mesh.position.z };
     const wx = ball.mesh.position.x - Q.x, wz = ball.mesh.position.z - Q.z;
     const d = Math.hypot(wx, wz);
     if (d <= D + 1e-6) return false; // touching it
-    const blockers = game.balls.filter(b => b !== cue && b !== ball && !b.fallen && b.onTable);
+    const blockers = byBalls ? game.balls.filter(b => b !== cue && b !== ball && !b.fallen && b.onTable) : [];
     const reach = D + GRAZE;
     const open = a => {
         const dx = Math.cos(a), dz = Math.sin(a);
@@ -92,7 +107,7 @@ export function isSnookered(game, ball){
             const perpSq = bx * bx + bz * bz - bp * bp;
             if (perpSq < reach * reach && bp - Math.sqrt(reach * reach - perpSq) < toBall) return false;
         }
-        return true;
+        return !Table.jawInTheWay(game.mode, Q, { x: dx, z: dz }, toBall);
     };
     const centre = Math.atan2(wz, wx);
     if (!open(centre)) return true;
@@ -194,11 +209,18 @@ class EscapeSearch {
         return st;
     }
 
-    /** Trace the cue ball sent along `theta` at `power` to the first ball. */
+    /** Trace the cue ball sent along `theta` at `power` to the first ball.
+        The trace's cushions are straight lines, so from a pocket mouth its
+        first stretch (straight: a centre-ball stroke) must also clear the
+        jaws; one that meets a jaw ends there ('jaw'). */
     trace(theta, power){
         const st = this.stroke(theta);
         const s = strike(st.dir, power * MAX_IMPULSE, st.x, st.y, st.elev);
-        return traceToBall(this.cueFrom, s.v, s.w, this.others, this.mouths, this.maxRails);
+        const tr = traceToBall(this.cueFrom, s.v, s.w, this.others, this.mouths, this.maxRails);
+        const P = tr.cushions.length ? tr.cushions[0] : tr.at, from = this.cueFrom;
+        const first = Math.min(JAW_LOOK, Math.hypot(P.x - from.x, P.z - from.z));
+        if (Table.jawInTheWay(this.game.mode, from, st.dir, first)) return { ...tr, end: 'jaw', hit: null };
+        return tr;
     }
 
     /** Which route the trace along `theta` takes: the wanted ball it reaches

@@ -202,6 +202,12 @@ class AimAssist {
         return false;
     }
 
+    /** sweepBlocked for the cue ball's own line from Q: a ball in the way,
+        or, with the cue ball in a pocket mouth, the pocket's jaw. */
+    cueBlocked(Q, dir, maxT, exclude){
+        return this.sweepBlocked(Q, dir, maxT, exclude) || Table.jawInTheWay(this.game.mode, Q, dir, maxT);
+    }
+
     /** Effective aim point inside a pocket for an approach from C. Aiming at
         the hole centre only works dead on the pocket line: the jaw wedges
         block it for off-line approaches. Mapped in-engine: the accepting band
@@ -373,7 +379,7 @@ class AimAssist {
 
         cut = ax * u.x + az * u.z;
         if (cut < minCut) return null;
-        if (this.sweepBlocked(Q, { x: ax, z: az }, distQG, [cue, ball])) return null;
+        if (this.cueBlocked(Q, { x: ax, z: az }, distQG, [cue, ball])) return null;
 
         return { aimDir: { x: ax, z: az }, cut, distQG, Q, G };
     }
