@@ -4,7 +4,7 @@ import { ThinkAhead } from '../assist/ThinkAhead.js';
 import { RackPlan } from '../assist/RackPlan.js';
 import { LEAVE_JUDGE, potChance } from '../assist/ShotOdds.js';
 import { playableStroke } from '../physics/CueReach.js';
-import { tipLabel, escapeRoute, timesInTen, safetyAdvice, coachSafety, shootRule } from '../assist/CoachAdvice.js';
+import { tipLabel, escapeRoute, hookedByJaw, timesInTen, safetyAdvice, coachSafety, shootRule } from '../assist/CoachAdvice.js';
 import { ballName } from '../match/SnookerSpec.js';
 import { leavesSnookered, isBreakOff, breakOffPlan } from '../assist/SnookerCoach.js';
 
@@ -392,7 +392,9 @@ class AimHelp {
             legal: ctx.targets, rules: ctx.rules, opponents: ctx.opponents,
             userElev: gs.cueStick.enabled ? gs.cueStick.userElev : null,
         });
-        gs.ui.log(snooker ? 'Snookered: looking for a way out…' : `The ${ball.id} is snookered — looking for a way out…`);
+        gs.ui.log(snooker ? 'Snookered: looking for a way out…'
+                  : hookedByJaw(gs.game, [ball]) ? `The jaw blocks the ${ball.id} — looking for a way out…`
+                  : `The ${ball.id} is snookered — looking for a way out…`);
     }
 
     /** Apply the escape: aim, tip and pace, with its route drawn. */
@@ -409,7 +411,7 @@ class AimHelp {
         gs.spinControl.setSpin(best.x, best.y);
         gs.ui.strengthBar.hint = best.power;
         gs.shotLines.drawEscape(best);
-        const route = escapeRoute(best, snooker);
+        const route = escapeRoute(best, snooker, hookedByJaw(gs.game, s.balls));
         gs.ui.log(`${route[0].toUpperCase()}${route.slice(1)}${dash(snooker)} power ~${Math.round(best.power * 100)}%, ` +
                   `${tipLabel(best.x, best.y, snooker)}. A legal hit ${timesInTen(best.chance)}`);
     }

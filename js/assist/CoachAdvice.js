@@ -3,7 +3,7 @@ import { MAX_IMPULSE, RAIL_X, RAIL_Z } from '../physics/tuning.js';
 import { playableStroke } from '../physics/CueReach.js';
 import { cueAt } from '../physics/ClothPath.js';
 import { PROFILES } from '../match/AILevels.js';
-import { isSnookered, canBeSnookered } from './EscapeSearch.js';
+import { isSnookered, canBeSnookered, jawHides } from './EscapeSearch.js';
 import { potChance, safetyLeft } from './ShotOdds.js';
 import { ThinkAhead } from './ThinkAhead.js';
 import { SafetySearch } from './SafetySearch.js';
@@ -140,8 +140,9 @@ function withSafety(advisor, ctx, easiest, safety, snk, weighed){
         ? leavesSnookered(advisor.game, targets.map(b => b.id), { 0: cueSpot(advisor.game) })
         : targets.every(b => isSnookered(advisor.game, b));
     if (canBeSnookered(matchPlay, rules) && hidden){
+        const hooked = hookedByJaw(advisor.game, targets) ? 'Hooked by the jaw' : 'Snookered';
         return { kind: 'escape', targets,
-                 headline: `Snookered${dash(!!snk)} working out the way out…`,
+                 headline: `${hooked}${dash(!!snk)} working out the way out…`,
                  detail: '' };
     }
 
@@ -180,7 +181,8 @@ export function adviseBreakOff(advisor, search){
 /** The coach's answer once the escape search started on advise's 'escape'
     result is done: its route, or the foul to accept. */
 export function adviseEscape(advisor, search, ctx){
-    if (search.best) return describeEscape(search.best, ctx.rules, snookerState(advisor, ctx));
+    if (search.best) return describeEscape(search.best, ctx.rules, snookerState(advisor, ctx),
+                                           hookedByJaw(advisor.game, search.balls));
     return lastResort(advisor, ctx.targets);
 }
 
@@ -414,12 +416,21 @@ export function cushionLabel(p, snooker = snookerWords){
 }
 
 /** An escape's route in words: "kick off the foot cushion, then the right
-    side cushion onto the 3", or a thin hit past the ball in the way. */
-export function escapeRoute(esc, snooker = snookerWords){
+    side cushion onto the 3", or a thin hit past the ball in the way (past
+    the jaw, with `jaw`: see hookedByJaw). */
+export function escapeRoute(esc, snooker = snookerWords, jaw = false){
     const name = snooker ? ballName(esc.ball.id) : `${esc.ball.id}`;
     return esc.rails
         ? `kick off the ${esc.cushions.map(p => cushionLabel(p, snooker)).join(', then the ')} onto the ${name}`
-        : `clip the ${name} past the ball in the way`;
+        : `clip the ${name} past ${jaw ? 'the jaw' : 'the ball in the way'}`;
+}
+
+/** Pool: is every one of `balls` hidden by a pocket's jaw alone, the cue
+    ball in that pocket's mouth? The coach then says hooked by the jaw, not
+    snookered. On the snooker table a snooker is the rules' own word (free
+    ball, foul and a miss), so it stays. */
+export function hookedByJaw(game, balls){
+    return !game.onSnooker && balls.length > 0 && balls.every(b => jawHides(game, b));
 }
 
 /** A chance (0-1) as "nearly every time" or "about 7 times in 10". */
@@ -941,17 +952,17 @@ function describeSnookerSafety(safety, pot, snk){
     };
 }
 
-function describeEscape(esc, rules = null, snk = null){
+function describeEscape(esc, rules = null, snk = null, jaw = false){
     const id = nameOf(esc.ball.id);
     const pct = Math.round(esc.power * 100);
     const tip = tipLabel(esc.x, esc.y);
     const lines = [];
     const on = snk ? (isRed(esc.ball.id) ? 'red' : 'ball on') : 'legal ball';
     lines.push(esc.rails
-        ? `Every straight line to a ${on} is blocked. Send the cue ball off the ` +
-          `${esc.cushions.map(p => cushionLabel(p)).join(', then the ')} at ~${pct}% power with ${tip}.`
-        : `The straight line is mostly blocked, but there is a gap: clip the edge of the ${id} ` +
-          `at ~${pct}% power with ${tip}.`);
+        ? `${jaw ? 'The pocket\'s jaw blocks every' : 'Every'} straight line to a ${on}${jaw ? '' : ' is blocked'}. ` +
+          `Send the cue ball off the ${esc.cushions.map(p => cushionLabel(p)).join(', then the ')} at ~${pct}% power with ${tip}.`
+        : `${jaw ? 'The pocket\'s jaw blocks most of the straight line' : 'The straight line is mostly blocked'}, ` +
+          `but there is a gap: clip the edge of the ${id} at ~${pct}% power with ${tip}.`);
     lines.push(`It makes a legal hit${rules && rules.requiresRailAfterContact ? ' (with a cushion after it)' : ''} ` +
                `${timesInTen(esc.chance)} for a club player.`);
     if (esc.cueRest){
@@ -971,7 +982,7 @@ function describeEscape(esc, rules = null, snk = null){
     return {
         kind: 'escape', shot: esc,
         confidence: esc.chance >= 0.9 ? 'good' : esc.chance >= 0.6 ? 'fair' : 'risky',
-        headline: `Snookered${dash(!!snk)} ${escapeRoute(esc)}.`,
+        headline: `${jaw ? 'Hooked by the jaw' : 'Snookered'}${dash(!!snk)} ${escapeRoute(esc, snookerWords, jaw)}.`,
         detail: lines.join(' '),
         aimDir: esc.dir,
         spinX: esc.x,
