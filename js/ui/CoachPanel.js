@@ -105,8 +105,9 @@ class CoachPanel {
     follow(advice, ctx, plan = null){
         const gs = this.gs;
         const userElev = gs.cueStick.enabled ? gs.cueStick.userElev : null;
-        if (advice.kind === 'escape'){
-            // Snookered: the answer comes from the search, a frame at a time.
+        if (advice.kind === 'escape' && !advice.shot){
+            // Snookered: the answer comes from the search, a frame at a time
+            // (and is an escape too, with its shot: that one is shown).
             const search = new EscapeSearch(gs.game, advice.targets, {
                 legal: ctx.targets, rules: ctx.rules, opponents: ctx.opponents, userElev,
             });
