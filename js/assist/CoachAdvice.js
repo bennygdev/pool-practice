@@ -135,14 +135,16 @@ function withSafety(advisor, ctx, easiest, safety, snk, weighed){
 
     // Snooker: balls on never obstruct (def. 17), so a red hidden only by
     // other reds is no snooker; only the rules' test on every ball on
-    // counts, with the cue ball where the advice sees it.
-    const hidden = snk
+    // counts, with the cue ball where the advice sees it. A jaw hiding
+    // every ball on is no snooker by the rules, but it needs the way out
+    // all the same.
+    const hooked = hookedByJaw(advisor.game, targets);
+    const hidden = hooked || (snk
         ? leavesSnookered(advisor.game, targets.map(b => b.id), { 0: cueSpot(advisor.game) })
-        : targets.every(b => isSnookered(advisor.game, b));
+        : targets.every(b => isSnookered(advisor.game, b)));
     if (canBeSnookered(matchPlay, rules) && hidden){
-        const hooked = hookedByJaw(advisor.game, targets) ? 'Hooked by the jaw' : 'Snookered';
         return { kind: 'escape', targets,
-                 headline: `${hooked}${dash(!!snk)} working out the way out…`,
+                 headline: `${hooked ? 'Hooked by the jaw' : 'Snookered'}${dash(!!snk)} working out the way out…`,
                  detail: '' };
     }
 
@@ -425,12 +427,14 @@ export function escapeRoute(esc, snooker = snookerWords, jaw = false){
         : `clip the ${name} past ${jaw ? 'the jaw' : 'the ball in the way'}`;
 }
 
-/** Pool: is every one of `balls` hidden by a pocket's jaw alone, the cue
-    ball in that pocket's mouth? The coach then says hooked by the jaw, not
-    snookered. On the snooker table a snooker is the rules' own word (free
-    ball, foul and a miss), so it stays. */
+/** Is every one of `balls` hidden by a pocket's jaw alone, the cue ball in
+    that pocket's mouth? The coach then says hooked by the jaw, not
+    snookered. On the snooker table only when the rules see no snooker on
+    those balls: there a snooker is the rules' own word (free ball, foul
+    and a miss), and it comes first. */
 export function hookedByJaw(game, balls){
-    return !game.onSnooker && balls.length > 0 && balls.every(b => jawHides(game, b));
+    if (!balls.length || !balls.every(b => jawHides(game, b))) return false;
+    return !game.onSnooker || !leavesSnookered(game, balls.map(b => b.id), { 0: cueSpot(game) });
 }
 
 /** A chance (0-1) as "nearly every time" or "about 7 times in 10". */

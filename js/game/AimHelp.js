@@ -143,8 +143,11 @@ class AimHelp {
         const shot = gs.aimAssist.recommend(ball, !snooker);
         if (!shot){
             // Snooker: a red hidden by other reds is no snooker (any red
-            // will do), so only the rules' snooker on every ball on counts.
-            const hidden = snooker ? leavesSnookered(gs.game, targets.map(b => b.id), {}) : isSnookered(gs.game, ball);
+            // will do), so only the rules' snooker on every ball on counts,
+            // or a pocket's jaw hiding every ball on.
+            const hidden = snooker
+                ? leavesSnookered(gs.game, targets.map(b => b.id), {}) || hookedByJaw(gs.game, targets)
+                : isSnookered(gs.game, ball);
             if (canBeSnookered(gs.matchManager.active, rules) && hidden){
                 this.startEscape(ball);
                 return;
@@ -392,8 +395,9 @@ class AimHelp {
             legal: ctx.targets, rules: ctx.rules, opponents: ctx.opponents,
             userElev: gs.cueStick.enabled ? gs.cueStick.userElev : null,
         });
-        gs.ui.log(snooker ? 'Snookered: looking for a way out…'
-                  : hookedByJaw(gs.game, [ball]) ? `The jaw blocks the ${ball.id} — looking for a way out…`
+        const jaw = hookedByJaw(gs.game, snooker ? ctx.targets : [ball]);
+        gs.ui.log(snooker ? `${jaw ? 'Hooked by the jaw' : 'Snookered'}: looking for a way out…`
+                  : jaw ? `The jaw blocks the ${ball.id} — looking for a way out…`
                   : `The ${ball.id} is snookered — looking for a way out…`);
     }
 
