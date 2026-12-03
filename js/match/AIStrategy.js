@@ -180,7 +180,8 @@ class AIStrategy {
     get brainSelf(){
         const b = this.brain.belief;
         return { aimErrDeg: this.profile.aimErrDeg * b, powerErr: this.profile.powerErr * b,
-                 tipErr: this.profile.tipErr * b, eyeErr: (this.profile.eyeErr || 0) * b };
+                 tipErr: this.profile.tipErr * b, eyeErr: (this.profile.eyeErr || 0) * b,
+                 farErr: (this.profile.farErr || 0) * b };
     }
 
     /** Does this level's plan start with brainPots on every turn, so the

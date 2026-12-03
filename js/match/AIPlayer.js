@@ -8,7 +8,7 @@ import { playableStroke } from '../physics/CueReach.js';
 import { PositionSearch } from '../assist/PositionSearch.js';
 import { EscapeSearch } from '../assist/EscapeSearch.js';
 import { BankLineCache } from '../assist/BankLineCache.js';
-import { PACE_ERR_GAIN, LEAVE_JUDGE, eyeShare, objectRun } from '../assist/ShotOdds.js';
+import { PACE_ERR_GAIN, LEAVE_JUDGE, eyeShare, farDeg, objectRun } from '../assist/ShotOdds.js';
 import { gauss } from './gauss.js';
 import { PROFILES, profileFor } from './AILevels.js';
 import { AIStrategy, PotsAhead } from './AIStrategy.js';
@@ -223,21 +223,30 @@ class AIPlayer {
     }
 
     /** Execution error: on a pot, misjudge where to hit the object ball
-        (the eye, `eyeErr`), then rotate the aim (the stroke), scale the power
-        and nudge the tip. On a timed break the meter sets the power
-        instead. */
+        (the eye, `eyeErr`) and, on a long shot, the line to it (`farErr`),
+        then rotate the aim (the stroke), scale the power and nudge the tip.
+        On a timed break the meter sets the power instead. */
     applyError(plan){
+        const shot = plan.shot;
+        const pot = shot && shot.cuePath && (!plan.kind || plan.kind === 'pot');
+        const turn = a => {
+            const c = Math.cos(a), s = Math.sin(a);
+            plan.dir = { x: plan.dir.x * c - plan.dir.z * s, z: plan.dir.x * s + plan.dir.z * c };
+        };
         // The eye: the cue ball sent to a spot beside the right one, off by
         // a share of the ball's width that grows with the distance to the
         // pocket, however close the cue ball is (ShotOdds.eyeShare).
-        const shot = plan.shot;
-        if (this.profile.eyeErr && shot && shot.cuePath && (!plan.kind || plan.kind === 'pot')){
+        if (this.profile.eyeErr && pot){
             const [Q, G] = shot.cuePath;
             const d = Math.max(Math.hypot(G.x - Q.x, G.z - Q.z), Ball.RADIUS);
             const share = eyeShare(this.profile, objectRun(shot));
-            const off = Math.atan2(gauss() * share * 2 * Ball.RADIUS, d);
-            const c = Math.cos(off), s = Math.sin(off);
-            plan.dir = { x: plan.dir.x * c - plan.dir.z * s, z: plan.dir.x * s + plan.dir.z * c };
+            turn(Math.atan2(gauss() * share * 2 * Ball.RADIUS, d));
+        }
+        // A far object ball is harder to line up: the aim off by degrees
+        // that grow with the distance between the balls (ShotOdds.farDeg).
+        if (this.profile.farErr && pot){
+            const [Q, G] = shot.cuePath;
+            turn(gauss() * farDeg(this.profile, Math.hypot(G.x - Q.x, G.z - Q.z)) * Math.PI / 180);
         }
         // Harder strokes are less accurate. Pace matters on its own too: on the
         // snooker table a perfect aim pots 85% at the advisor's pace, 47% at 2.2×.

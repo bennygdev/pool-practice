@@ -294,6 +294,15 @@ export function eyeShare(profile, run){
     return (profile.eyeErr || 0) * run;
 }
 
+/** σ (degrees) of how far off `profile` lines up an object ball `d` metres
+    from the cue ball: `farErr` with the balls a metre apart, growing with
+    the square of the distance (4× at 2 m, 9× at 3 m), as a far ball is
+    harder to line up. On top of the stroke's own error, short and middle
+    distances barely notice it and the far end of a snooker table does. */
+export function farDeg(profile, d){
+    return (profile.farErr || 0) * d * d;
+}
+
 /** Signed angle (°) of travel `u` off the pocket's axis, as
     AimAssist.pocketTarget measures it. */
 function approachDeg(pocket, u){
@@ -328,7 +337,8 @@ export function potChance(shot, profile, { pace = shot.power || 0.3, x = 0, y = 
     const C = path[0];
     const d = Math.hypot(G.x - Q.x, G.z - Q.z);
     const cosCut = Math.max(0.2, Math.cos(shot.cutDeg * DEG));
-    const sigmaCue = cueSigma(profile, pace, x, errMult);
+    const sigmaCue = profile.farErr ? Math.hypot(cueSigma(profile, pace, x, errMult), farDeg(profile, d) * DEG)
+                                    : cueSigma(profile, pace, x, errMult);
 
     // The leg into the pocket and everything before it.
     const A = path[path.length - 2], P = path[path.length - 1];

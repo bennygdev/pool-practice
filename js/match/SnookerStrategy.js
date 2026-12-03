@@ -140,7 +140,7 @@ class SnookerStrategy {
     get self(){
         const b = this.snk.belief || 1, p = this.profile;
         return { aimErrDeg: p.aimErrDeg * b, powerErr: p.powerErr * b, tipErr: p.tipErr * b,
-                 eyeErr: (p.eyeErr || 0) * b };
+                 eyeErr: (p.eyeErr || 0) * b, farErr: (p.farErr || 0) * b };
     }
 
     /* ---------- The turn ---------- */

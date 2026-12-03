@@ -17,6 +17,14 @@
 //                 Medium is off by 3.5% of the ball's width per metre on the
 //                 pool tables, 2% on the snooker table (its levels are pitched
 //                 finer, as with the stroke); easy by about twice that.
+//   farErr        σ of how far off it lines up a far object ball on a pot, in
+//                 degrees with the cue ball and the object ball a metre
+//                 apart, growing with the square of the distance (4× at 2 m,
+//                 9× at 3 m; snooker easy and medium only; ShotOdds.farDeg),
+//                 on top of the stroke. It barely touches shots up to a metre
+//                 and a half but makes a pot from the far end of the snooker
+//                 table a long shot: medium pots a ball 30 cm from the
+//                 pocket with the cue ball 2.5 m away about 1 time in 5.
 //   think         seconds spent sighting the shot.
 //   pickRandom    plays any pot it sees, not the best one.
 //   minPotScore   below this it defends instead of potting.
@@ -154,14 +162,17 @@ export const PROFILES = {
 //            against medium, pro 5 of 5 against hard: with these gaps in pot
 //            success, a frame of dozens of pots almost always goes to the
 //            better player.
-//   Since the eye (eyeErr, Dec 2026): medium ~52% pot success against the
-//            medium before it (6 frames, won 4), a long pot from close range
-//            about half as likely as before, and it picks easier pots.
+//   Since the eye and the far ball (eyeErr, farErr, Dec 2026; medium's tip
+//            error trimmed 0.08 → 0.06 to keep its potting): against the
+//            medium before them (8 frames) ~45% pot success to its ~47%,
+//            pots from the far end with the ball half a metre or more from
+//            the pocket made half as often, long pots from close range a
+//            quarter as often; it won 2 of the 8.
 const SNOOKER = {
     // A beginner: goes for one of the two likeliest pots it sees, whatever
     // the value; just hits a red when nothing looks on; looks for a way out
     // of a snooker half the time; always plays on after a foul.
-    easy:   { aimErrDeg: 0.083, eyeErr: 0.03, powerErr: 0.16, tipErr: 0.12, bihSamples: 6, think: 1.3,
+    easy:   { aimErrDeg: 0.083, eyeErr: 0.03, farErr: 0.06, powerErr: 0.16, tipErr: 0.09, bihSamples: 6, think: 1.3,
               safetyPool: 4, safetyErrMult: 1.3, sprayChance: 0.7,
               escape: { chance: 0.5, rails: 1, errDeg: 6 },
               snooker: { pick: 'random', shootP: 0, safeGood: 0, safeties: 0, laySnookers: false,
@@ -171,11 +182,11 @@ const SNOOKER = {
     // a shot on the next ball in mind; a safety by eye when nothing is on;
     // escapes off two cushions; puts the balls back after a miss from a
     // snooker.
-    medium: { aimErrDeg: 0.06, eyeErr: 0.02, powerErr: 0.08, tipErr: 0.08, bihSamples: 30, think: 1.1,
+    medium: { aimErrDeg: 0.06, eyeErr: 0.02, farErr: 0.04, powerErr: 0.08, tipErr: 0.06, bihSamples: 30, think: 1.1,
               safetyPool: 3, safetyErrMult: 1.6, sprayChance: 0,
               escape: { chance: 1, rails: 2, errDeg: 2 },
               snooker: { pick: 'easiest', position: 'analytic', shootP: 0.12, safeGood: 0.3, safeties: 0, laySnookers: false,
-                         judge: { aimErrDeg: 0.12, powerErr: 0.08, tipErr: 0.08 },
+                         judge: { aimErrDeg: 0.12, powerErr: 0.08, tipErr: 0.08, eyeErr: 0.02, farErr: 0.04 },
                          breakOff: { z: 0.146, thin: 0.6, side: -0.25, power: 0.45 },
                          foulChoice: 'basic', maxReplace: 2, concede: [4, 3, 2], maxBreak: false } },
     // Two to five years: plans red, colour, red three balls ahead
