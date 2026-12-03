@@ -278,6 +278,22 @@ export function cueSigma(profile, pace, x = 0, errMult = 1){
     return Math.hypot(aim, tip);
 }
 
+/** How far the object ball of `shot` travels to its pocket (m), banks
+    included. */
+export function objectRun(shot){
+    const path = shot.objectPath;
+    let run = 0;
+    for (let k = 1; k < path.length; k++) run += Math.hypot(path[k].x - path[k - 1].x, path[k].z - path[k - 1].z);
+    return run;
+}
+
+/** σ of how far off `profile`'s eye judges where to hit the object ball, as
+    a share of the ball's width, for a pot whose object ball runs `run`
+    metres: `eyeErr` per metre, as a far pocket is harder to line up. */
+export function eyeShare(profile, run){
+    return (profile.eyeErr || 0) * run;
+}
+
 /** Signed angle (°) of travel `u` off the pocket's axis, as
     AimAssist.pocketTarget measures it. */
 function approachDeg(pocket, u){
@@ -294,7 +310,7 @@ function objectPace(vC, cutDeg, run){
 }
 
 /**
- * The chance `profile` ({ aimErrDeg, powerErr, tipErr }) pots `shot` (an
+ * The chance `profile` ({ aimErrDeg, powerErr, tipErr, eyeErr }) pots `shot` (an
  * AimAssist shot) played at `pace` (0-1) with tip (x, y) on a cue raised
  * `elev`; `searched` when the shadow search will refine its line. Returns
  * { p, pLine (goes in if it gets there), pReach, sigmaDeg (σ of the object
@@ -313,14 +329,18 @@ export function potChance(shot, profile, { pace = shot.power || 0.3, x = 0, y = 
     const d = Math.hypot(G.x - Q.x, G.z - Q.z);
     const cosCut = Math.max(0.2, Math.cos(shot.cutDeg * DEG));
     const sigmaCue = cueSigma(profile, pace, x, errMult);
-    const sigmaOb = sigmaCue * (1 + d / (2 * R * cosCut));
 
     // The leg into the pocket and everything before it.
     const A = path[path.length - 2], P = path[path.length - 1];
     const leg = Math.hypot(P.x - A.x, P.z - A.z) || 1e-6;
-    let run = 0;
-    for (let k = 1; k < path.length; k++) run += Math.hypot(path[k].x - path[k - 1].x, path[k].z - path[k - 1].z);
+    const run = objectRun(shot);
     const u = { x: (P.x - A.x) / leg, z: (P.z - A.z) / leg };
+
+    // The eye's misjudged contact (eyeErr of the ball's width per metre to
+    // the pocket) turns the object ball by that over cos cut, however close
+    // the cue ball.
+    const stroke = sigmaCue * (1 + d / (2 * R * cosCut));
+    const sigmaOb = profile.eyeErr ? Math.hypot(stroke, eyeShare(profile, run) / cosCut) : stroke;
 
     const at = cueAt(pace * MAX_IMPULSE, { x, y, elev }, d);
     const vC = at ? at.v : (shot.vContact || 1);

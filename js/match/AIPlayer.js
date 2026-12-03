@@ -8,7 +8,7 @@ import { playableStroke } from '../physics/CueReach.js';
 import { PositionSearch } from '../assist/PositionSearch.js';
 import { EscapeSearch } from '../assist/EscapeSearch.js';
 import { BankLineCache } from '../assist/BankLineCache.js';
-import { PACE_ERR_GAIN, LEAVE_JUDGE } from '../assist/ShotOdds.js';
+import { PACE_ERR_GAIN, LEAVE_JUDGE, eyeShare, objectRun } from '../assist/ShotOdds.js';
 import { gauss } from './gauss.js';
 import { PROFILES, profileFor } from './AILevels.js';
 import { AIStrategy, PotsAhead } from './AIStrategy.js';
@@ -222,9 +222,23 @@ class AIPlayer {
         if (this.onPlanned) this.onPlanned();
     }
 
-    /** Execution error: rotate the aim, scale the power and nudge the tip. On
-        a timed break the meter sets the power instead. */
+    /** Execution error: on a pot, misjudge where to hit the object ball
+        (the eye, `eyeErr`), then rotate the aim (the stroke), scale the power
+        and nudge the tip. On a timed break the meter sets the power
+        instead. */
     applyError(plan){
+        // The eye: the cue ball sent to a spot beside the right one, off by
+        // a share of the ball's width that grows with the distance to the
+        // pocket, however close the cue ball is (ShotOdds.eyeShare).
+        const shot = plan.shot;
+        if (this.profile.eyeErr && shot && shot.cuePath && (!plan.kind || plan.kind === 'pot')){
+            const [Q, G] = shot.cuePath;
+            const d = Math.max(Math.hypot(G.x - Q.x, G.z - Q.z), Ball.RADIUS);
+            const share = eyeShare(this.profile, objectRun(shot));
+            const off = Math.atan2(gauss() * share * 2 * Ball.RADIUS, d);
+            const c = Math.cos(off), s = Math.sin(off);
+            plan.dir = { x: plan.dir.x * c - plan.dir.z * s, z: plan.dir.x * s + plan.dir.z * c };
+        }
         // Harder strokes are less accurate. Pace matters on its own too: on the
         // snooker table a perfect aim pots 85% at the advisor's pace, 47% at 2.2×.
         const pace = Math.min(1, plan.impulse / MAX_IMPULSE);

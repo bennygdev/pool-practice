@@ -139,7 +139,8 @@ class SnookerStrategy {
     /** The error the level believes it has (its pot chances). */
     get self(){
         const b = this.snk.belief || 1, p = this.profile;
-        return { aimErrDeg: p.aimErrDeg * b, powerErr: p.powerErr * b, tipErr: p.tipErr * b };
+        return { aimErrDeg: p.aimErrDeg * b, powerErr: p.powerErr * b, tipErr: p.tipErr * b,
+                 eyeErr: (p.eyeErr || 0) * b };
     }
 
     /* ---------- The turn ---------- */

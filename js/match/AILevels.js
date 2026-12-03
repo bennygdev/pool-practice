@@ -3,7 +3,20 @@
 //   aimErrDeg     σ of the aim error on the cue ball's line. Small values go a
 //                 long way: the object ball's error is ~d/2R times larger
 //                 (~16× over a 0.9 m gap).
-//   powerErr      σ of the multiplicative power error.
+//   eyeErr        σ of how far off it judges where to hit the object ball on
+//                 a pot, as a share of the ball's width for every metre the
+//                 object ball has to travel to its pocket (easy and medium
+//                 only; ShotOdds.eyeShare). The aim error above is the
+//                 stroke; this is the eye. A near pocket is easy to line up,
+//                 a far one isn't. What a player judges is how much of the
+//                 object ball the cue ball covers (1 − sin cut, Dr. Dave),
+//                 and on a thin cut that barely changes with the angle, so
+//                 the same misjudgement sends a thin cut much further off
+//                 line. Unlike the stroke's error it doesn't shrink with the
+//                 cue ball close, so a long pot stays hard from close range.
+//                 Medium is off by 3.5% of the ball's width per metre on the
+//                 pool tables, 2% on the snooker table (its levels are pitched
+//                 finer, as with the stroke); easy by about twice that.
 //   think         seconds spent sighting the shot.
 //   pickRandom    plays any pot it sees, not the best one.
 //   minPotScore   below this it defends instead of potting.
@@ -40,13 +53,13 @@
 // per pairing); "beats" is the stronger level's share of games.
 export const PROFILES = {
     // Pots ~23%: random ball choice, never plays safe. Medium beats it ~87%.
-    easy:   { aimErrDeg: 0.70, powerErr: 0.18, think: 1.5, pickRandom: true,
+    easy:   { aimErrDeg: 0.66, eyeErr: 0.07, powerErr: 0.18, think: 1.5, pickRandom: true,
               minPotScore: 0, sprayChance: 1.0, safetyPool: 3, safetyErrMult: 1,
               bihSamples: 6, position: 'none', tipErr: 0.15, breakTiming: 0.30,
               escape: { chance: 0.6, rails: 1, errDeg: 7 } },
-    // Pots ~46%: reliable up close, weak past a metre, centre ball. Hard beats
-    // it ~83%.
-    medium: { aimErrDeg: 0.35, powerErr: 0.08, think: 1.1, pickRandom: false,
+    // Pots ~46%: reliable up close, weak past a metre and on long pots, centre
+    // ball. Hard beats it ~83%.
+    medium: { aimErrDeg: 0.33, eyeErr: 0.035, powerErr: 0.08, think: 1.1, pickRandom: false,
               minPotScore: 0, sprayChance: 0.5, safetyPool: 3, safetyErrMult: 2,
               bihSamples: 50, position: 'safe', tipErr: 0.10, breakTiming: 0.10,
               escape: { chance: 1, rails: 2, errDeg: 4 } },
@@ -134,11 +147,14 @@ export const PROFILES = {
 //            against medium, pro 5 of 5 against hard: with these gaps in pot
 //            success, a frame of dozens of pots almost always goes to the
 //            better player.
+//   Since the eye (eyeErr, Dec 2026): medium ~52% pot success against the
+//            medium before it (6 frames, won 4), a long pot from close range
+//            about half as likely as before, and it picks easier pots.
 const SNOOKER = {
     // A beginner: goes for one of the two likeliest pots it sees, whatever
     // the value; just hits a red when nothing looks on; looks for a way out
     // of a snooker half the time; always plays on after a foul.
-    easy:   { aimErrDeg: 0.09, powerErr: 0.16, tipErr: 0.12, bihSamples: 6, think: 1.3,
+    easy:   { aimErrDeg: 0.083, eyeErr: 0.03, powerErr: 0.16, tipErr: 0.12, bihSamples: 6, think: 1.3,
               safetyPool: 4, safetyErrMult: 1.3, sprayChance: 0.7,
               escape: { chance: 0.5, rails: 1, errDeg: 6 },
               snooker: { pick: 'random', shootP: 0, safeGood: 0, safeties: 0, laySnookers: false,
@@ -148,7 +164,7 @@ const SNOOKER = {
     // a shot on the next ball in mind; a safety by eye when nothing is on;
     // escapes off two cushions; puts the balls back after a miss from a
     // snooker.
-    medium: { aimErrDeg: 0.065, powerErr: 0.08, tipErr: 0.08, bihSamples: 30, think: 1.1,
+    medium: { aimErrDeg: 0.06, eyeErr: 0.02, powerErr: 0.08, tipErr: 0.08, bihSamples: 30, think: 1.1,
               safetyPool: 3, safetyErrMult: 1.6, sprayChance: 0,
               escape: { chance: 1, rails: 2, errDeg: 2 },
               snooker: { pick: 'easiest', position: 'analytic', shootP: 0.12, safeGood: 0.3, safeties: 0, laySnookers: false,
