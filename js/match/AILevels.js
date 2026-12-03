@@ -20,6 +20,12 @@
 //   think         seconds spent sighting the shot.
 //   pickRandom    plays any pot it sees, not the best one.
 //   minPotScore   below this it defends instead of potting.
+//   shootP        (no brain) below this pot chance, by its own reckoning
+//                 (ShotOdds, its eye included), the pot it picked looks
+//                 hopeless: it takes the likeliest pot that doesn't, else
+//                 plays a safety, if it sees one. `heyball.shootP` instead
+//                 on the heyball table, whose tight pockets put most pots
+//                 lower.
 //   sprayChance   with no pot on, odds of blasting a ball instead of a safety.
 //   safetyPool    how many of the top safeties it can't tell apart.
 //   safetyErrMult extra aim error on safeties.
@@ -57,12 +63,13 @@ export const PROFILES = {
               minPotScore: 0, sprayChance: 1.0, safetyPool: 3, safetyErrMult: 1,
               bihSamples: 6, position: 'none', tipErr: 0.15, breakTiming: 0.30,
               escape: { chance: 0.6, rails: 1, errDeg: 7 } },
-    // Pots ~46%: reliable up close, weak past a metre and on long pots, centre
-    // ball. Hard beats it ~83%.
+    // Pots ~47%: reliable up close, weak past a metre and on long pots, centre
+    // ball; plays safe rather than take a pot it rates under 8% (~1.9
+    // safeties a game). Hard beats it ~83%.
     medium: { aimErrDeg: 0.33, eyeErr: 0.035, powerErr: 0.08, think: 1.1, pickRandom: false,
-              minPotScore: 0, sprayChance: 0.5, safetyPool: 3, safetyErrMult: 2,
+              minPotScore: 0, shootP: 0.08, sprayChance: 0.5, safetyPool: 3, safetyErrMult: 2,
               bihSamples: 50, position: 'safe', tipErr: 0.10, breakTiming: 0.10,
-              escape: { chance: 1, rails: 2, errDeg: 4 } },
+              escape: { chance: 1, rails: 2, errDeg: 4 }, heyball: { shootP: 0.03 } },
     // Pots ~69% (vs medium): an overconfident brain, plays position on the
     // next ball, safe below 50%. Pro beats it ~4 games in 5. Heyball's tight
     // pockets put most pots under 50%, so there it goes for anything above

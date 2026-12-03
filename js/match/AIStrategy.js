@@ -38,6 +38,13 @@ class AIStrategy {
         return this.levelPlan(ctx);
     }
 
+    /** Below this pot chance a level without a brain passes on its pot
+        (`shootP`), on the heyball table its `heyball.shootP`. */
+    get levelShootP(){
+        const h = this.profile.heyball;
+        return h && h.shootP !== undefined && this.game.mode === 'snooker' ? h.shootP : this.profile.shootP;
+    }
+
     /** The level's own choice on the pool tables. */
     levelPlan(ctx){
         if (this.profile.brain) return this.brainPlan(ctx);
@@ -46,9 +53,28 @@ class AIStrategy {
 
         let plan = null;
         if (shots.length){
-            const shot = this.profile.pickRandom
+            let shot = this.profile.pickRandom
                 ? shots[(Math.random() * shots.length) | 0]
                 : shots[0];
+            // A pot that looks hopeless to the level (below its `shootP`, by
+            // its own pot chance) gives way to the likeliest other pot that
+            // doesn't, else to a safety when it sees one.
+            const shootP = this.levelShootP;
+            if (shootP && !tableOpen){
+                const chance = s => potChance(s, this.profile, { pace: s.power, mode: this.game.mode }).p;
+                if (chance(shot) < shootP){
+                    let best = null, bestP = shootP;
+                    for (const s of shots){
+                        const p = chance(s);
+                        if (p >= bestP){ best = s; bestP = p; }
+                    }
+                    if (best) shot = best;
+                    else {
+                        const safe = this.pickSafety(targets, opponents, rules);
+                        if (safe) return safe;
+                    }
+                }
+            }
             // A disciplined level defends rather than take a desperate pot.
             if (shot.score >= this.profile.minPotScore){
                 // 'sim' starts from the analytic answer; AIPlayer.planShot hands it to the search.
